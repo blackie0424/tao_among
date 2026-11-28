@@ -244,17 +244,23 @@ const held = createHeldFish({
 })
 const heldId = ref(held.get())
 const heldFish = computed(() => fishById.value.get(heldId.value) ?? null)
-// 打開海邊對話框時找到的結果 { id, released }（id 沒有任何魚時為 null）；recordFishId 是 record_questions 目前是哪一條魚的
+// 海邊對話框的內容 { key, id, released, confirm }：confirm 是手上已經有魚、先問要不要換（規格修訂 3，id 是手上那條）；
+// 否則是找到的魚（id 沒有任何魚時為 null）。key 每次換內容就加一，對話框依它從第一句重來。
+// recordFishId 是 record_questions 目前是哪一條魚的
 const caughtResult = ref(null)
+let caughtKey = 0
 const caught = computed(() => {
   const result = caughtResult.value
   if (result === null) return null
   return {
+    key: result.key,
+    confirm: result.confirm === true,
     fish: fishById.value.get(result.id) ?? null,
     released: result.released,
     collectedNumber: collectedNumberOf(result.id),
   }
 })
+const showCaught = (result) => (caughtResult.value = { key: ++caughtKey, ...result })
 const recordFishId = ref(null)
 const collectedNumberOf = (id) =>
   props.collection.find((entry) => entry.fish_id === id)?.number ?? null
@@ -265,6 +271,12 @@ const hasOwnRecord = () =>
 const beachActions = computed(() => {
   const fish = caught.value?.fish
   if (!fish) return null
+  if (caught.value.confirm) {
+    return [
+      { key: 'again', label: '再找一條' },
+      { key: 'close', label: '不用了' },
+    ]
+  }
   if (caught.value.collectedNumber !== null) {
     return [
       { key: 'record', label: '改我的記錄' },
@@ -319,17 +331,28 @@ function loadRecord(id) {
 function catchFish() {
   const result = held.catchFish()
   if (result === null) {
-    caughtResult.value = { id: null, released: false }
+    showCaught({ id: null, released: false })
     return
   }
   heldId.value = result.id
-  caughtResult.value = { id: result.id, released: result.released !== null }
+  showCaught({ id: result.id, released: result.released !== null })
   loadRecord(result.id)
+}
+
+// 打開海邊對話框：手上已經有魚就先問要不要放回再找一條（規格修訂 3），沒有就直接找
+function openBeach() {
+  if (heldFish.value) {
+    showCaught({ id: heldId.value, released: false, confirm: true })
+  } else {
+    catchFish()
+  }
 }
 
 function onBeachAction(key) {
   if (key === 'close') {
     dialogOpen.value = false
+  } else if (key === 'again') {
+    catchFish()
   } else if (key === 'retry') {
     loadRecord(caught.value.fish.id)
   } else {
@@ -512,7 +535,7 @@ function toggleDialog() {
   if (currentSpot.value) {
     dialogOpen.value = !dialogOpen.value
   } else if (reachedBeach.value !== null) {
-    if (!dialogOpen.value) catchFish()
+    if (!dialogOpen.value) openBeach()
     dialogOpen.value = !dialogOpen.value
   }
 }

@@ -1073,18 +1073,52 @@ describe('Island/Home 地圖頁', () => {
       expect(npcLine(wrapper)).toBe('你找到一條魚！')
     })
 
-    it('手上已經有魚：先說「你把手上的魚放回海裡。」，按一下才是「你找到一條魚！」', async () => {
+    it('手上已經有魚：先問要不要放回再找一條（手上那條的照片＋「再找一條」「不用了」），不直接換（規格修訂 3）', async () => {
       window.localStorage.setItem(HELD_KEY, '2')
       fixRandom(0.99)
       const wrapper = await mountPage()
       await reachBeach('iratay')
 
       await pressSpace()
+
+      expect(npcLine(wrapper)).toBe('你手上已經有一條魚了，要放回海裡、再找一條嗎？')
+      expect(wrapper.get('[data-testid="found-photo"]').attributes('src')).toBe('/a.jpg')
+      expect(buttonTexts(wrapper)).toEqual(['再找一條', '不用了'])
+      expect(window.localStorage.getItem(HELD_KEY)).toBe('2')
+    })
+
+    it('「再找一條」：先說「你把手上的魚放回海裡。」，按一下才是「你找到一條魚！」＋新的魚（規格修訂 3）', async () => {
+      window.localStorage.setItem(HELD_KEY, '2')
+      fixRandom(0.99)
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+      await pressSpace()
+
+      await wrapper.findAll('[data-testid="beach-actions"] button')[0].trigger('click')
+      await finishTyping()
       expect(npcLine(wrapper)).toBe('你把手上的魚放回海裡。')
 
       await pressSpace()
       expect(npcLine(wrapper)).toBe('你找到一條魚！')
       expect(wrapper.get('[data-testid="found-photo"]').attributes('src')).toBe('/b.jpg')
+      expect(window.localStorage.getItem(HELD_KEY)).toBe('14')
+    })
+
+    it('「不用了」或在這一句按空白鍵：關掉對話框，手上的魚不變（規格修訂 3）', async () => {
+      window.localStorage.setItem(HELD_KEY, '2')
+      fixRandom(0.99)
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+      await pressSpace()
+
+      await wrapper.findAll('[data-testid="beach-actions"] button')[1].trigger('click')
+      expect(dialog(wrapper).exists()).toBe(false)
+
+      await pressSpace()
+      await pressSpace()
+      expect(dialog(wrapper).exists()).toBe(false)
+      expect(window.localStorage.getItem(HELD_KEY)).toBe('2')
+      expect(inertia.reload.mock.calls.some(([o]) => o.data?.record_fish === 14)).toBe(false)
     })
 
     it('找到魚後載入這條魚自己部落的記錄：沒有回答 → 「記下來」「先不記」', async () => {

@@ -60,7 +60,7 @@
             </p>
 
             <!-- #232 找到的那條魚：照片跟著這一句出現，已經在圖鑑裡時多一行、句子跑完才出現按鈕 -->
-            <template v-if="step === STEPS.found">
+            <template v-if="step === STEPS.found || step === STEPS.confirm">
               <img
                 data-testid="found-photo"
                 :src="caught.fish.image_url"
@@ -69,7 +69,10 @@
                 height="128"
                 class="mt-2 aspect-[4/3] w-full rounded-island bg-island-line object-cover min-[801px]:w-[170px]"
               />
-              <p v-if="caught.collectedNumber !== null" class="mt-2 text-elder-body font-bold">
+              <p
+                v-if="step === STEPS.found && caught.collectedNumber !== null"
+                class="mt-2 text-elder-body font-bold"
+              >
                 圖鑑裡已經有這條（第 {{ caught.collectedNumber }} 條）
               </p>
               <div
@@ -278,6 +281,7 @@ const RECORD_STATE_TEXT = { loading: '載入中…', failed: '讀不到你的記
 // #232 海邊
 const BEACH_NAME = '海邊'
 const BEACH_LINES = {
+  confirm: '你手上已經有一條魚了，要放回海裡、再找一條嗎？',
   released: '你把手上的魚放回海裡。',
   found: '你找到一條魚！',
   empty: '海裡現在沒有魚。',
@@ -285,13 +289,14 @@ const BEACH_LINES = {
 // 字一個一個跑時每個字的間隔（毫秒，規格修訂 3）
 const TYPING_INTERVAL_MS = 50
 // 對話的步驟：① 問好、② 你好、③ 選魚、④ 問、⑤ 講那條魚
-// #232 海邊：released 放回手上的魚、found 找到一條魚、empty 海裡沒有魚
+// #232 海邊：confirm 手上已經有魚、問要不要換（規格修訂 3）、released 放回手上的魚、found 找到一條魚、empty 海裡沒有魚
 const STEPS = {
   greet: 'greet',
   hello: 'hello',
   pick: 'pick',
   ask: 'ask',
   answer: 'answer',
+  confirm: 'confirm',
   released: 'released',
   found: 'found',
   empty: 'empty',
@@ -315,6 +320,7 @@ const hello = computed(() =>
 // 打開時的第一句：家人是 ① 問好；海邊依找到的結果
 function firstStep() {
   if (props.spot || !props.caught) return STEPS.greet
+  if (props.caught.confirm) return STEPS.confirm
   if (!props.caught.fish) return STEPS.empty
   return props.caught.released ? STEPS.released : STEPS.found
 }
@@ -433,7 +439,7 @@ defineExpose({ next })
 
 // 關掉對話框或換到別的地方：下次從 ① 重新開始
 watch(
-  () => [props.open, props.spot, props.beach],
+  () => [props.open, props.spot, props.beach, props.caught?.key],
   () => {
     step.value = firstStep()
     askedId.value = null
