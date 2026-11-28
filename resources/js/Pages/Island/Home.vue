@@ -72,11 +72,12 @@
                 height="72"
                 class="aspect-[4/3] w-24 rounded-island bg-island-line object-cover"
               />
+              <span v-if="heldFailed" class="text-elder-aux">讀不到你的記錄</span>
               <button
                 type="button"
                 :disabled="heldLoading"
                 :class="actionButton"
-                @click="openRecord(heldId)"
+                @click="heldFailed ? loadRecord(heldId) : openRecord(heldId)"
               >
                 {{ heldActionLabel }}
               </button>
@@ -105,6 +106,8 @@
       :collectable="collectable"
       :collect-notice="collectNotice"
       :collecting="collecting"
+      :load-failed="recordFailedId === recordTarget"
+      @retry="loadRecord(recordTarget)"
       @close="recordTarget = null"
       @sent="onRecordSent"
       @collect="collect(recordTarget)"
@@ -217,7 +220,7 @@ const currentHeard = computed(() => new Set(heardByTribe.value[reachedSpot.value
 
 function markHeard(id) {
   askedId.value = id
-  changeError.value = null
+  forgetChangeError()
   // 手上還沒收進圖鑑的魚要用自己部落的記錄比對：資料不是這條的就重新載入（未知不當成沒回答）
   if (needsLoadedRecord(id) && !recordLoaded(id)) loadRecord(id)
   const tribe = reachedSpot.value.tribe
@@ -258,7 +261,7 @@ const collectedNumberOf = (id) =>
 const hasOwnRecord = () =>
   (props.record_questions ?? []).some((question) => (question.my_answer ?? '') !== '')
 
-// 找到魚後的按鈕：在圖鑑裡 → 改記錄；不在圖鑑裡要等記錄載入，有自己部落的回答 → 收進圖鑑，沒有 → 記下來
+// 找到魚後的按鈕：在圖鑑裡 → 改記錄；不在圖鑑裡要等記錄載入，有自己部落的回答 → 收進圖鑑，沒有 → 記下來；讀不到 → 再試一次
 const beachActions = computed(() => {
   const fish = caught.value?.fish
   if (!fish) return null
@@ -266,6 +269,12 @@ const beachActions = computed(() => {
     return [
       { key: 'record', label: '改我的記錄' },
       { key: 'close', label: '好' },
+    ]
+  }
+  if (recordFailedId.value === fish.id) {
+    return [
+      { key: 'retry', label: '再試一次' },
+      { key: 'close', label: '先不記' },
     ]
   }
   if (recordFishId.value !== fish.id) return null
@@ -321,6 +330,8 @@ function catchFish() {
 function onBeachAction(key) {
   if (key === 'close') {
     dialogOpen.value = false
+  } else if (key === 'retry') {
+    loadRecord(caught.value.fish.id)
   } else {
     openRecord(caught.value.fish.id)
   }
@@ -349,9 +360,11 @@ const collectable = computed(
 )
 // 還沒收進圖鑑時要看自己部落有沒有回答：記錄還在載入就先不決定（未知不當成沒回答）
 const heldLoading = computed(() => recordStateOf(heldId.value) === 'loading')
+const heldFailed = computed(() => recordStateOf(heldId.value) === 'failed')
 const heldActionLabel = computed(() => {
   if (isCollected(heldId.value)) return '改我的記錄'
   if (heldLoading.value) return '載入中…'
+  if (heldFailed.value) return '再試一次'
   return recordLoaded(heldId.value) && hasOwnRecord() ? '收進圖鑑' : '記下來'
 })
 
@@ -399,6 +412,12 @@ const askedId = ref(null)
 const changing = ref(false)
 // 「改成…」的寫入照作答頁：被拒顯示錯誤、被限流顯示倒數（期間不能再送）
 const changeError = ref(null)
+// 每次換問一條魚或關掉對話框就換一輪；晚回來的錯誤只在還是同一輪時才顯示（錯誤對應原本那一次操作）
+let changeRound = 0
+function forgetChangeError() {
+  changeRound += 1
+  changeError.value = null
+}
 const { waitSeconds: changeWaitSeconds } = useRateLimitCountdown()
 const changeNotice = computed(() => {
   if (changeWaitSeconds.value > 0) return `送出太多次了，請等 ${changeWaitSeconds.value} 秒再試`
@@ -423,7 +442,7 @@ function recordStateOf(id) {
 }
 
 watch(dialogOpen, (open) => {
-  if (!open) changeError.value = null
+  if (!open) forgetChangeError()
 })
 
 const answer = computed(() => {
@@ -468,6 +487,7 @@ function changeToMajority({ question, value }) {
   if (changeWaitSeconds.value > 0) return
   changing.value = true
   changeError.value = null
+  const round = changeRound
   router.post(
     `/island/tribes/${props.character.tribe}/fish/${askedId.value}/answers`,
     { question, value },
@@ -475,7 +495,9 @@ function changeToMajority({ question, value }) {
       preserveState: true,
       preserveScroll: true,
       only: RECORD_RELOAD_ONLY,
-      onError: (errors) => (changeError.value = errors.value ?? errors.question ?? null),
+      onError: (errors) => {
+        if (round === changeRound) changeError.value = errors.value ?? errors.question ?? null
+      },
       onFinish: () => (changing.value = false),
     }
   )

@@ -42,7 +42,11 @@
         </button>
       </div>
 
-      <p v-if="questions === null" class="mt-4 text-elder-body">載入中…</p>
+      <div v-if="questions === null && loadFailed" class="mt-4 space-y-2">
+        <p role="alert" class="text-elder-body">讀不到你的記錄</p>
+        <button type="button" :class="secondaryButton" @click="emit('retry')">再試一次</button>
+      </div>
+      <p v-else-if="questions === null" class="mt-4 text-elder-body">載入中…</p>
       <template v-else>
         <div role="tablist" aria-label="題目" class="mt-3 flex gap-1 rounded-island bg-white p-1">
           <button
@@ -115,8 +119,10 @@ const props = defineProps({
   collectNotice: { type: String, default: null },
   // 上層正在收進圖鑑：收完才能關（送出第一題到收進圖鑑是同一段，中途關掉會漏收）
   collecting: { type: Boolean, default: false },
+  // 三題讀不到（載入失敗）：顯示「讀不到你的記錄」與「再試一次」（發出 retry）
+  loadFailed: { type: Boolean, default: false },
 })
-const emit = defineEmits(['close', 'sent', 'collect'])
+const emit = defineEmits(['close', 'sent', 'collect', 'retry'])
 
 const TAB_LABELS = { name: '叫法', food_category: '分類', processing_method: '處理' }
 const primaryButton =

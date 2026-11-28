@@ -1777,6 +1777,89 @@ describe('Island/Home 地圖頁', () => {
       expect(button().text()).toBe('收進圖鑑')
     })
 
+    it('地圖下方「手上的魚」：記錄讀不到時寫「讀不到你的記錄」並給「再試一次」，不顯示「記下來」（再審三第 1 項）', async () => {
+      window.localStorage.setItem(HELD_KEY, '1')
+      const wrapper = await mountAsking()
+      const held = () => wrapper.get('[data-testid="held-fish"]')
+      inertia.reload.mock.calls.at(-1)[0].onFinish()
+      await flushPromises()
+
+      expect(held().text()).toContain('讀不到你的記錄')
+      expect(held().get('button').text()).toBe('再試一次')
+      expect(held().text()).not.toContain('記下來')
+
+      await held().get('button').trigger('click')
+      expect(inertia.reload).toHaveBeenCalledTimes(2)
+      await reloadReturns(wrapper, answerFor('oyod'))
+      expect(held().get('button').text()).toBe('收進圖鑑')
+      expect(wrapper.find('[data-testid="record-panel"]').exists()).toBe(false)
+    })
+
+    it('「改成…」送出後換問另一條魚，前一條的錯誤才回來：不顯示在新的魚（再審三第 2 項）', async () => {
+      const wrapper = await mountAsking({
+        collection: [
+          { fish_id: 2, number: 1, my: { food_category: 'rahet' } },
+          { fish_id: 14, number: 2, my: {} },
+        ],
+      })
+      await openPhotos('yayo')
+      await askFish(wrapper, 0)
+      await dialogButton(wrapper, '改成 oyod').trigger('click')
+      const options = inertia.post.mock.calls.at(-1)[2]
+
+      await dialog(wrapper).get('[data-testid="ask-another"]').trigger('click')
+      await finishTyping()
+      await askFish(wrapper, 1)
+      options.onError({ value: '請選一個選項' })
+      options.onFinish()
+      await flushPromises()
+
+      expect(dialog(wrapper).find('[data-testid="change-notice"]').exists()).toBe(false)
+    })
+
+    it('海邊找到魚後記錄讀不到：按鈕是「再試一次」「先不記」，不宣稱沒記；記錄視窗讀不到也能再試', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0)
+      const wrapper = await mountAsking()
+      sceneOptions().onBeachChange('yayo')
+      await flushPromises()
+      await pressSpace()
+      inertia.reload.mock.calls.at(-1)[0].onFinish()
+      await flushPromises()
+
+      const labels = () =>
+        wrapper.findAll('[data-testid="beach-actions"] button').map((b) => b.text())
+      expect(labels()).toEqual(['再試一次', '先不記'])
+
+      await wrapper.findAll('[data-testid="beach-actions"] button')[0].trigger('click')
+      expect(inertia.reload).toHaveBeenCalledTimes(2)
+      inertia.reload.mock.calls.at(-1)[0].onFinish()
+      await flushPromises()
+
+      await wrapper.get('[data-testid="held-fish"] button').trigger('click')
+      expect(inertia.reload).toHaveBeenCalledTimes(3)
+      inertia.reload.mock.calls.at(-1)[0].onFinish()
+      await flushPromises()
+      vi.restoreAllMocks()
+    })
+
+    it('從圖鑑打開記錄視窗、三題讀不到：寫「讀不到你的記錄」並可「再試一次」', async () => {
+      const wrapper = await mountAsking()
+      await wrapper.get('[data-testid="open-collection"]').trigger('click')
+      await wrapper.findAll('[data-testid="collection-card"]')[0].get('button').trigger('click')
+      inertia.reload.mock.calls.at(-1)[0].onFinish()
+      await flushPromises()
+      const recordPanel = () => wrapper.get('[data-testid="record-panel"]')
+
+      expect(recordPanel().text()).toContain('讀不到你的記錄')
+      await recordPanel()
+        .findAll('button')
+        .find((b) => b.text() === '再試一次')
+        .trigger('click')
+      expect(inertia.reload).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: { record_fish: 2 } })
+      )
+    })
+
     it('換問另一條魚：不沿用前一條「改成…」的錯誤訊息（再審第 2 項）', async () => {
       const wrapper = await mountAsking({
         collection: [
