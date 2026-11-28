@@ -23,6 +23,14 @@ function nearestOnCoast(point, coast) {
     )
 }
 
+// 剛好在海岸線上的點因為小數誤差會差一點點，差在這個範圍內都算在海岸線上（和 walkable.js 的容許值相同）
+const COAST_TOLERANCE = 1e-9
+
+/** 點在陸地上：海岸線以內，或在海岸線上（容許 COAST_TOLERANCE）。可走範圍與水邊都用這一個判斷 */
+export function isOnLand(point, coast) {
+  return isInPolygon(point, coast) || coastDistance(point, coast) <= COAST_TOLERANCE
+}
+
 /** 點離海岸線多遠 */
 export function coastDistance(point, coast) {
   return distance(point, nearestOnCoast(point, coast).at)
@@ -39,7 +47,7 @@ export function fishingSpotAt(point, map) {
 /** 在水邊（在釣點格內、在陸地上、離海岸線 WATER_EDGE_DISTANCE 以內）時回傳第幾個釣點格，否則 null */
 export function waterEdgeAt(point, map) {
   const index = fishingSpotAt(point, map)
-  if (index === null || !isInPolygon(point, map.coast)) {
+  if (index === null || !isOnLand(point, map.coast)) {
     return null
   }
   return coastDistance(point, map.coast) <= WATER_EDGE_DISTANCE ? index : null
@@ -50,7 +58,7 @@ export function waterEdgeAt(point, map) {
  * （沿著點擊位置到那一點的方向繼續走）；其他情況（陸地上、釣點格外的海）是 null
  */
 export function waterEdgeTarget(tap, map) {
-  if (fishingSpotAt(tap, map) === null || isInPolygon(tap, map.coast)) {
+  if (fishingSpotAt(tap, map) === null || isOnLand(tap, map.coast)) {
     return null
   }
   const { at } = nearestOnCoast(tap, map.coast)

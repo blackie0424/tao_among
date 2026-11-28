@@ -232,6 +232,18 @@ describe('水邊（#233 驗收條件 5）', () => {
     expect(findRoute(farTribe, target)).not.toBeNull()
   })
 
+  it('站在海岸線上（例：朗島 1 格內的海岸頂點）可走、算在水邊；點它不轉換、不會算出 NaN', () => {
+    const vertex = { x: -71.4, z: -142.65 }
+    expect(COAST.some((p) => distance(p, vertex) < 1e-9)).toBe(true)
+    expect(fishingSpotAt(vertex, ISLAND_MAP)).toBe(0)
+    expect(walkable.isWalkable(vertex)).toBe(true)
+    expect(waterEdgeAt(vertex, ISLAND_MAP)).toBe(0)
+    expect(waterEdgeTarget(vertex, ISLAND_MAP)).toBeNull()
+    const midEdge = { x: (COAST[50].x + COAST[51].x) / 2, z: (COAST[50].z + COAST[51].z) / 2 }
+    expect(walkable.isWalkable(midEdge) || fishingSpotAt(midEdge, ISLAND_MAP) === null).toBe(true)
+    expect(waterEdgeTarget(midEdge, ISLAND_MAP)).toBeNull()
+  })
+
   it('點釣點格以外的海、或點在陸地上：沒有轉換（null）', () => {
     const [boat] = ISLAND_DECOR.boats
     expect(waterEdgeTarget(boat, ISLAND_MAP)).toBeNull()
