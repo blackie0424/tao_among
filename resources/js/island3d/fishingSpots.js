@@ -141,3 +141,12 @@ export function seaDirection(point, map) {
   const inward = inwardNormal(edge, map.coast)
   return { x: -inward.x, z: -inward.z }
 }
+
+/**
+ * 點一下畫面要走去哪（#233 驗收條件 5）：ground 是點擊射線碰到地面（y = 0）的位置、sea 是碰到海面的位置
+ * （鏡頭斜看時兩者水平位置不同；海要用畫面上看得到的海面判斷）。海面那一點在某個釣點格的海上 →
+ * 那一點的水邊落點；其他情況 → ground
+ */
+export function tapDestination({ ground, sea }, map) {
+  return (sea && waterEdgeTarget(sea, map)) ?? ground
+}

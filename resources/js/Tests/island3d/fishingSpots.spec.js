@@ -11,6 +11,7 @@ import {
   fishingSpotAt,
   landOutline,
   seaDirection,
+  tapDestination,
   waterEdgeAt,
   waterEdgeTarget,
 } from '@/island3d/fishingSpots'
@@ -304,5 +305,34 @@ describe('釣點格的砂石與面海方向（#233 驗收條件 6、7 的畫面�
       expect(Math.hypot(toward.x, toward.z)).toBeCloseTo(1, 9)
       expect(onLand({ x: landing.x + toward.x * 3, z: landing.z + toward.z * 3 })).toBe(false)
     })
+  })
+})
+
+describe('tapDestination 點擊用畫面上看到的海面判斷（#233 驗收條件 5，宮城第 2 步審查 1）', () => {
+  // 鏡頭斜看時，射線碰到海面（y = -0.35）和碰到地面（y = 0）的水平位置不同：海用海面那一點判斷
+  const spot = fishingSpots[0]
+  const [landing] = fishingLandings(ISLAND_MAP)
+  const toward = seaDirection(landing, ISLAND_MAP)
+  const at = (gap) => ({ x: landing.x + toward.x * gap, z: landing.z + toward.z * gap })
+
+  it('海面那一點在釣點格的海上：照它算水邊落點（就算地面那一點在格外）', () => {
+    const sea = at(4)
+    const ground = { x: spot.x + 40, z: spot.z }
+    expect(fishingSpotAt(ground, ISLAND_MAP)).toBeNull()
+    expect(tapDestination({ ground, sea }, ISLAND_MAP)).toEqual(waterEdgeTarget(sea, ISLAND_MAP))
+  })
+
+  it('海面那一點在釣點格外：不轉換，回傳地面那一點（就算地面那一點在格內的海上）', () => {
+    const ground = at(4)
+    const sea = { x: spot.x + 40, z: spot.z }
+    expect(tapDestination({ ground, sea }, ISLAND_MAP)).toBe(ground)
+  })
+
+  it('點在陸地上：回傳地面那一點', () => {
+    expect(tapDestination({ ground: landing, sea: at(0.5) }, ISLAND_MAP)).toBe(landing)
+  })
+
+  it('海面沒對到（null）：回傳地面那一點', () => {
+    expect(tapDestination({ ground: landing, sea: null }, ISLAND_MAP)).toBe(landing)
   })
 })

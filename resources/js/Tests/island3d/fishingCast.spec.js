@@ -4,6 +4,7 @@ import {
   advanceCast,
   cancelCast,
   createCast,
+  facingWhileCasting,
   startCast,
 } from '@/island3d/fishingCast'
 
@@ -48,5 +49,26 @@ describe('island3d/fishingCast 甩竿的計時', () => {
     expect(advanceCast(cast, 11).progress).toBeCloseTo(0.5)
     expect(advanceCast(cast, 13).progress).toBe(1)
     expect(createCast().progress).toBeUndefined()
+  })
+})
+
+describe('island3d/fishingCast 甩竿中一直面海（宮城第 2 步審查 2）', () => {
+  const seaward = { x: 0, z: 1 }
+  const walking = { x: 1, z: 0 }
+
+  it('甩竿中：就算在水邊範圍裡移動，也面向海', () => {
+    const casting = startCast(createCast(), 0)
+    expect(facingWhileCasting(casting, () => seaward, walking)).toBe(seaward)
+  })
+
+  it('沒在甩竿：照原本的方向（移動方向或面向家人）', () => {
+    expect(facingWhileCasting(createCast(), () => seaward, walking)).toBe(walking)
+    expect(facingWhileCasting(createCast(), () => seaward, null)).toBeNull()
+  })
+
+  it('沒在甩竿時不算面海方向', () => {
+    let asked = 0
+    facingWhileCasting(createCast(), () => (asked += 1), walking)
+    expect(asked).toBe(0)
   })
 })

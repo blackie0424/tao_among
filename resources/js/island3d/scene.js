@@ -37,8 +37,8 @@ import {
   buildLandmarks,
   showSigns,
 } from './landmarkMeshes'
-import { fishingSpotAt, seaDirection, waterEdgeAt, waterEdgeTarget } from './fishingSpots'
-import { advanceCast, cancelCast, createCast, startCast } from './fishingCast'
+import { fishingSpotAt, seaDirection, tapDestination, waterEdgeAt } from './fishingSpots'
+import { advanceCast, cancelCast, createCast, facingWhileCasting, startCast } from './fishingCast'
 import { createFishingGear } from './fishingGear'
 import {
   clearInput,
@@ -54,7 +54,7 @@ import { isBlockedByTerrain, isTapBlocked, tapBlockers } from './occlusion'
 import { createQualityGovernor, initialQuality, pixelRatioFor, sampleFrame } from './quality'
 import { createRouter } from './route'
 import { createTapMarker, markerScale, rejectTap, rejectedPointAt, tapOutcome } from './tapMarker'
-import { bobBoats, buildTerrain, fitModel } from './terrain'
+import { SEA_LEVEL, bobBoats, buildTerrain, fitModel } from './terrain'
 import { createWalkable } from './walkable'
 
 // 整座島的範圍（海岸線以內）：鏡頭拉到最遠時對準它的中心、整個看得到
@@ -167,10 +167,10 @@ function rayThrough({ x, y }, renderer, camera) {
   return raycaster
 }
 
-/** 畫面上的一點（clientX、clientY）對到地面（y = 0）的哪裡；沒對到地面時回傳 null */
-function groundPointAt(point, renderer, camera) {
+/** 畫面上的一點（clientX、clientY）對到高度 level 的水平面的哪裡（預設地面 y = 0）；沒對到時回傳 null */
+function groundPointAt(point, renderer, camera, level = 0) {
   const hit = rayThrough(point, renderer, camera).ray.intersectPlane(
-    new THREE.Plane(new THREE.Vector3(0, 1, 0), 0),
+    new THREE.Plane(new THREE.Vector3(0, 1, 0), -level),
     new THREE.Vector3()
   )
   return hit ? { x: hit.x, z: hit.z } : null
@@ -199,10 +199,10 @@ function bindKeys(state) {
 }
 
 /**
- * 輕點地面上的 point（沒對到地面是 null）：可以走就設路線；
- * 點到山、船或其他不能走的地方就在那裡出現灰色圓圈，角色不動
+ * 輕點地面上的 point（沒對到地面是 null）：可以走就設路線；點到釣點格的海（用射線碰到海面的 sea 判斷）
+ * 改走到水邊（#233）；點到山、船或其他不能走的地方就在那裡出現灰色圓圈，角色不動
  */
-function handleTap(state, point, camera) {
+function handleTap(state, { ground: point, sea }, camera) {
   if (point === null) {
     return
   }
@@ -210,8 +210,7 @@ function handleTap(state, point, camera) {
   const blocked =
     isTapBlocked(camera.position, point, TAP_BLOCKERS) ||
     isBlockedByTerrain(camera.position, point, islandHeightField())
-  // 點到釣點格的海：改走到水邊（#233 驗收條件 5）
-  const destination = waterEdgeTarget(point, ISLAND_MAP) ?? point
+  const destination = tapDestination({ ground: point, sea }, ISLAND_MAP)
   state.input = blocked ? before : tapGround(before, destination, state.position, state.world)
   if (tapOutcome(before, state.input) === 'rejected') {
     state.marker = rejectTap(state.marker, point, state.elapsedSeconds)
@@ -228,7 +227,11 @@ function applyGesture(state, effect, renderer, camera) {
   } else if (effect.type === 'zoom') {
     state.rig = zoomByPinch(state.rig, effect.scale, rangeOf(camera, state.rig))
   } else if (!state.tapMember(rayThrough(effect, renderer, camera))) {
-    handleTap(state, groundPointAt(effect, renderer, camera), camera)
+    const hits = {
+      ground: groundPointAt(effect, renderer, camera),
+      sea: groundPointAt(effect, renderer, camera, SEA_LEVEL),
+    }
+    handleTap(state, hits, camera)
   }
 }
 
@@ -476,7 +479,6 @@ function startFishing(state) {
     return
   }
   state.input = clearInput()
-  state.castFacing = seaDirection(state.position, ISLAND_MAP)
   state.cast = startCast(state.cast, state.elapsedSeconds)
 }
 
@@ -491,7 +493,7 @@ function advanceFishing(world, state, { reducedMotion, onCastDone }) {
     holding: fishingSpotAt(state.position, ISLAND_MAP) !== null,
     cast: state.cast,
     position: state.position,
-    facing: state.castFacing,
+    facing: state.cast.phase === 'casting' ? seaDirection(state.position, ISLAND_MAP) : null,
     reducedMotion,
   })
 }
@@ -563,10 +565,9 @@ function createPlayerState(startTribe, aspect) {
     elapsedSeconds: 0,
     tribe: startTribe,
     spotKey: null,
-    // 在第幾個釣點格的水邊（#233）；甩竿狀態與面海方向
+    // 在第幾個釣點格的水邊（#233）；甩竿狀態
     waterEdge: null,
     cast: createCast(),
-    castFacing: null,
     // 取消甩竿（甩竿中才呼叫 onCastCancel）；在 createIslandScene 接上
     stopCasting: () => {},
     // 點到目前範圍那一件的家人時回傳 true（開對話、不走過去）；在 createIslandScene 接上
@@ -600,12 +601,12 @@ function movePlayer({ player, family }, state, deltaSeconds, onTribeChange) {
   state.position = next.position
   const step = stepBetween(before, next.position)
   // 沒在走時，在某一件的範圍裡就轉向那位家人，兩個人面對面（#219 規格修訂 1）
-  // 甩竿中面向海（#233）
-  const facing = hasMoved(step)
-    ? step
-    : state.cast.phase === 'casting'
-      ? state.castFacing
-      : family.facingFor(state.spotKey, next.position)
+  // 甩竿中一直面海，在水邊範圍裡移動也一樣（#233）
+  const facing = facingWhileCasting(
+    state.cast,
+    () => seaDirection(next.position, ISLAND_MAP),
+    hasMoved(step) ? step : family.facingFor(state.spotKey, next.position)
+  )
   player.update(next.position, facing, isMoving(next.input), deltaSeconds)
 
   // 走在公路上（不在任何格子裡）時，所在部落不變
@@ -613,6 +614,16 @@ function movePlayer({ player, family }, state, deltaSeconds, onTribeChange) {
   if (tribe !== null && tribe !== state.tribe) {
     state.tribe = tribe
     onTribeChange(tribe)
+  }
+}
+
+/** 回傳取消甩竿的函式：甩竿中才取消並呼叫 onCastCancel（#233） */
+function castStopper(state, onCastCancel) {
+  return () => {
+    if (state.cast.phase === 'casting') {
+      state.cast = cancelCast()
+      onCastCancel()
+    }
   }
 }
 
@@ -653,29 +664,19 @@ export function createIslandScene(container, options) {
   const world = buildWorld(spots)
   const state = createPlayerState(startTribe, camera.aspect)
   state.tapMember = memberTapper(state, world.family, onMemberTap)
-  state.stopCasting = () => {
-    if (state.cast.phase === 'casting') {
-      state.cast = cancelCast()
-      onCastCancel()
-    }
-  }
+  state.stopCasting = castStopper(state, onCastCancel)
   const unwatchResize = watchResize(container, renderer, camera)
   const clock = createFrameClock()
   // 失焦或切分頁時暫停時鐘：回來的第一張重新開始，不把離開的時間算進去
   const unbindInput = bindInput(state, renderer, camera, clock.pause)
 
+  const callbacks = { reducedMotion, onTribeChange, onSpotChange, onBeachChange, onCastDone }
   renderer.setAnimationLoop((now) => {
     const frame = clock.tick(now, document.hidden)
     if (frame === null) {
       return // 分頁在背景：不移動、不繪圖
     }
-    advanceWorld(world, state, camera, frame, {
-      reducedMotion,
-      onTribeChange,
-      onSpotChange,
-      onBeachChange,
-      onCastDone,
-    })
+    advanceWorld(world, state, camera, frame, callbacks)
     renderer.render(world.scene, camera)
     trackQuality(renderer, governor, reportStats, now, frame)
   })

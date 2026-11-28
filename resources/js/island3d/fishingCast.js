@@ -28,3 +28,11 @@ export function advanceCast(cast, now) {
 export function cancelCast() {
   return createCast()
 }
+
+/**
+ * 玩家要面向哪裡：甩竿中一直面海（seaward() 算面海方向，在水邊範圍裡移動也一樣），否則照 otherwise
+ *（移動方向或面向家人）
+ */
+export function facingWhileCasting(cast, seaward, otherwise) {
+  return cast.phase === 'casting' ? seaward() : otherwise
+}

@@ -19,7 +19,7 @@ const HEX_THICKNESS = 0.6
 // 海很大：鏡頭拉到最遠也看不到邊
 const SEA_RADIUS = 3000
 const SEA_SEGMENTS = 64
-const SEA_LEVEL = -0.35
+export const SEA_LEVEL = -0.35
 // 陸地比部落格子低一點、公路比格子高一點，重疊的地方才不會閃爍
 const LAND_LEVEL = -0.12
 const LAND_THICKNESS = 0.6
