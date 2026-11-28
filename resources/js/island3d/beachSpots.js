@@ -53,12 +53,12 @@ export function computeBeachSpots(map, coast) {
 
 /** 算好的海邊（computeBeachSpots(ISLAND_MAP, ISLAND_DECOR.coast) 的結果） */
 export const BEACH_SPOTS = [
-  { tribe: 'iraraley', x: -44.5, z: -133.5 },
-  { tribe: 'iranmeilek', x: 60.3, z: -78.8 },
-  { tribe: 'ivalino', x: 46.7, z: -10.2 },
+  { tribe: 'iraraley', x: -47.1, z: -133.1 },
+  { tribe: 'iranmeilek', x: 42.5, z: -36.7 },
+  { tribe: 'ivalino', x: 46.8, z: -10.1 },
   { tribe: 'imowrod', x: 27.7, z: 77.9 },
   { tribe: 'iratay', x: -62.9, z: 52.9 },
-  { tribe: 'yayo', x: -139.6, z: -43.4 },
+  { tribe: 'yayo', x: -139.4, z: -43.2 },
 ]
 
 /** 這一點在哪個部落的海邊範圍裡；不在任何範圍裡是 null */

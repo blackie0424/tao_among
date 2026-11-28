@@ -217,13 +217,14 @@ describe('island3d/islandMap 魚島的部落與公路（#200 驗收條件 1、5�
   })
 
   it('朗島主格與環島公路交界的凹角：相距 0.2 的兩點不能直走（#212 島放大後重找的座標）', () => {
-    const inHex = { x: -73.94, z: -128.2 }
-    const onRoad = { x: -73.76679491924115, z: -128.1 }
+    // #233 朗島第 3 格挪後公路的折點變了，重找的座標
+    const inHex = { x: -73.94, z: -128.19 }
+    const onRoad = { x: -73.76679491924311, z: -128.09 }
 
     expect(walkable.tribeAt(inHex)).toBe('iraraley')
     expect(walkable.tribeAt(onRoad)).toBeNull()
     expect(walkable.isWalkable(onRoad)).toBe(true)
-    expect(walkable.isWalkable({ x: -73.8534, z: -128.15 })).toBe(false)
+    expect(walkable.isWalkable({ x: -73.8534, z: -128.14 })).toBe(false)
     expect(walkable.isStraightWalkable(inHex, onRoad)).toBe(false)
   })
 })
@@ -601,8 +602,9 @@ describe('island3d/islandMap 島放大 1.5 倍（#212 驗收條件 1）', () => 
 
   it('公路的點是 #207 數值的 1.5 倍（手寫的抽樣）', () => {
     // #207：環島公路第 2 點 (-38.2, -87.8)、島的東南端 (115.0, 63.2)；橫貫公路中段 (22.5, 30.5)
-    expect(ringRoad.points).toHaveLength(47)
-    expect(closeTo(ringRoad.points[1], [-57.3, -131.7])).toBe(true)
+    // #233：挪過的 4 格裡的公路跟著平移、在格子邊上接回原路線，多了 16 點；第 2 點跟著朗島第 3 格挪成 (-36.6, -81.8)
+    expect(ringRoad.points).toHaveLength(63)
+    expect(ringRoad.points.some((point) => closeTo(point, [-54.9, -122.7]))).toBe(true)
     expect(ringRoad.points.some((point) => closeTo(point, [172.5, 94.8]))).toBe(true)
     expect(crossRoad.points).toHaveLength(5)
     expect(closeTo(crossRoad.points[2], [33.75, 45.75])).toBe(true)
@@ -656,12 +658,14 @@ describe('island3d/islandMap 每個部落 3 格（#212 驗收條件 2、3）', (
     iraraley: [
       [-82.8, -122.9],
       [-100.8, -112.5],
-      [-58.6, -129.7],
+      // #233 往內陸挪，讓出朗島 1 釣點（原本 (-58.6, -129.7)）
+      [-56.2, -120.7],
     ],
     iranmeilek: [
       [42.9, -53.7],
-      [60.9, -64.1],
-      [41.9, -24.7],
+      // #233 沿相貼的邊錯開 1、第 3 格往內陸挪，讓出東清的兩個釣點（原本 (60.9, -64.1)、(41.9, -24.7)）
+      [60.4, -65.0],
+      [32.6, -22.8],
     ],
     ivalino: [
       [54.0, 29.0],
@@ -681,14 +685,15 @@ describe('island3d/islandMap 每個部落 3 格（#212 驗收條件 2、3）', (
     ],
     yayo: [
       [-122.3, -21.3],
-      [-136.9, -58.0],
+      // #233 往內陸挪，讓出椰油 2 釣點（原本 (-136.9, -58.0)）
+      [-133.4, -60.7],
       [-109.5, 0.2],
     ],
   }
   // 貼著主格的 3 格：[部落, 第幾格, 沿著相貼的邊錯開多遠]（野銀第 3 格在 #201 移走，不再貼著主格）
   const attached = [
     ['iraraley', 1, 0],
-    ['iranmeilek', 1, 0],
+    ['iranmeilek', 1, 1],
     ['ivalino', 1, 1.5],
   ]
   const neighborDistance = 12 * Math.sqrt(3)

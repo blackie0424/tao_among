@@ -141,9 +141,9 @@ export const LANDMARKS = [
   // 紅頭主格與第 2 格之間
   landmark('imowrod', '郵局', 'post-office', [31.9, 72.5, -54], HOUSE_FOOTPRINT),
   // 椰油主格北邊
-  landmark('yayo', '農會', 'farmers', [-131.5, -41.9, -52], HOUSE_FOOTPRINT),
+  landmark('yayo', '農會', 'farmers', [-131.3, -41.4, -52], HOUSE_FOOTPRINT), // #233 椰油第 2 格挪後讓開公路（原本 [-131.5, -41.9, -52]）
   // 東清主格與第 3 格之間
-  landmark('iranmeilek', '便利商店', 'store', [32.9, -39.9, 89], HOUSE_FOOTPRINT),
+  landmark('iranmeilek', '便利商店', 'store', [29.1, -38.4, 49], HOUSE_FOOTPRINT), // #233 東清第 3 格挪後跟著讓開公路（原本 [32.9, -39.9, 89]）
   // 朗島主格與第 3 格之間
   landmark('iraraley', '路邊攤', 'stall', [-72.6, -133.3, 19], [6, 3]),
   // 野銀主格西邊、橫貫公路旁
