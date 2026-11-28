@@ -1,0 +1,84 @@
+// #233 港灣釣點：每個釣點是一個和部落格子一樣大的六角格，中心在海岸線上（一半砂石、一半海）。
+// 座標寫在 islandMap.js 的 ISLAND_MAP.fishingSpots；這裡是用到它的規則：在哪一格、在不在水邊、
+// 點到海上要走去哪。地圖 map 要有 hexRadius、fishingSpots、coast（海岸線的頂點）。不依賴 three.js，
+// 也不 import islandMap（islandMap 的找路點要用這裡算的水邊落點）。
+import { closestOnSegment, isInsideHex } from './hexBounds'
+import { isInPolygon } from './landmarks'
+
+/** 離海岸線多近算「在水邊」（可以釣魚） */
+export const WATER_EDGE_DISTANCE = 2
+/** 點到海上時，目的地從海岸線往陸地內移多少 */
+export const LANDING_INSET = 1
+
+const distance = (a, b) => Math.hypot(a.x - b.x, a.z - b.z)
+const edgesOf = (polygon) =>
+  polygon.map((from, i) => ({ from, to: polygon[(i + 1) % polygon.length] }))
+
+/** 海岸線上離 point 最近的點，和那一段海岸線；等距時取頂點順序在前的那段 */
+function nearestOnCoast(point, coast) {
+  return edgesOf(coast)
+    .map((edge) => ({ edge, at: closestOnSegment(point, edge.from, edge.to) }))
+    .reduce((best, candidate) =>
+      distance(candidate.at, point) < distance(best.at, point) ? candidate : best
+    )
+}
+
+/** 點離海岸線多遠 */
+export function coastDistance(point, coast) {
+  return distance(point, nearestOnCoast(point, coast).at)
+}
+
+/** 這一點在第幾個釣點格裡（0 起算）；不在任何釣點格裡是 null */
+export function fishingSpotAt(point, map) {
+  const index = (map.fishingSpots ?? []).findIndex((spot) =>
+    isInsideHex(point, map.hexRadius, spot)
+  )
+  return index === -1 ? null : index
+}
+
+/** 在水邊（在釣點格內、在陸地上、離海岸線 WATER_EDGE_DISTANCE 以內）時回傳第幾個釣點格，否則 null */
+export function waterEdgeAt(point, map) {
+  const index = fishingSpotAt(point, map)
+  if (index === null || !isInPolygon(point, map.coast)) {
+    return null
+  }
+  return coastDistance(point, map.coast) <= WATER_EDGE_DISTANCE ? index : null
+}
+
+/**
+ * 點擊海面時的目的地：點在某個釣點格的海那一側 → 海岸線上離點擊最近的點，再往陸地內移 LANDING_INSET
+ * （沿著點擊位置到那一點的方向繼續走）；其他情況（陸地上、釣點格外的海）是 null
+ */
+export function waterEdgeTarget(tap, map) {
+  if (fishingSpotAt(tap, map) === null || isInPolygon(tap, map.coast)) {
+    return null
+  }
+  const { at } = nearestOnCoast(tap, map.coast)
+  const gap = distance(at, tap)
+  return {
+    x: at.x + ((at.x - tap.x) / gap) * LANDING_INSET,
+    z: at.z + ((at.z - tap.z) / gap) * LANDING_INSET,
+  }
+}
+
+/**
+ * 每個釣點格的水邊落點（找路用的路線點）：海岸線上離格子中心最近的點，沿那一段海岸線朝陸地的法線
+ * 往內移 LANDING_INSET。依 fishingSpots 的順序
+ */
+export function fishingLandings(map) {
+  const turn = Math.sign(
+    map.coast.reduce((sum, a, i) => {
+      const b = map.coast[(i + 1) % map.coast.length]
+      return sum + a.x * b.z - b.x * a.z
+    }, 0)
+  )
+  return (map.fishingSpots ?? []).map((spot) => {
+    const { edge, at } = nearestOnCoast(spot, map.coast)
+    const length = distance(edge.from, edge.to)
+    const inward = {
+      x: (-(edge.to.z - edge.from.z) / length) * turn,
+      z: ((edge.to.x - edge.from.x) / length) * turn,
+    }
+    return { x: at.x + inward.x * LANDING_INSET, z: at.z + inward.z * LANDING_INSET }
+  })
+}

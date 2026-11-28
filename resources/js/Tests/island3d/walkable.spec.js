@@ -184,3 +184,62 @@ describe('island3d/walkable 擋路的東西（#201 驗收條件 3）', () => {
     expect(createWalkable(ONE_HEX_MAP).isWalkable({ x: 3.5, z: 0 })).toBe(true)
   })
 })
+
+describe('island3d/walkable 海岸線外一律不能走（#233 驗收條件 5）', () => {
+  // 海岸線：z = 5 以北是陸地（x −50～50、z −50～5 的長方形）；部落格子在 (0, −20)；
+  // 公路從格子往東南伸出海岸線；釣點格中心 (30, 5) 在海岸線上
+  const coast = [
+    { x: -50, z: -50 },
+    { x: 50, z: -50 },
+    { x: 50, z: 5 },
+    { x: -50, z: 5 },
+  ]
+  const map = {
+    hexRadius: 10,
+    roadHalfWidth: 2,
+    tribes: [{ code: 'a', center: { x: 0, z: -20 } }],
+    roads: [
+      {
+        points: [
+          { x: 0, z: -20 },
+          { x: 0, z: 20 },
+        ],
+        closed: false,
+      },
+    ],
+    fishingSpots: [{ tribe: 'a', x: 30, z: 5 }],
+    coast,
+  }
+  const coastal = createWalkable(map)
+
+  it('公路伸出海岸線的部分（含路寬）不能走，岸上的可以', () => {
+    expect(coastal.isWalkable({ x: 0, z: 4 })).toBe(true)
+    expect(coastal.isWalkable({ x: 1.5, z: 4.9 })).toBe(true)
+    expect(coastal.isWalkable({ x: 0, z: 6 })).toBe(false)
+    expect(coastal.isWalkable({ x: 1.5, z: 5.5 })).toBe(false)
+  })
+
+  it('沒有 coast 的地圖照舊（不裁切）', () => {
+    const { coast: _omit, ...inland } = map
+    expect(createWalkable(inland).isWalkable({ x: 0, z: 6 })).toBe(true)
+  })
+
+  it('釣點格只有岸上那一半可以走；不屬於任何部落', () => {
+    expect(coastal.isWalkable({ x: 30, z: 0 })).toBe(true)
+    expect(coastal.isWalkable({ x: 30, z: 8 })).toBe(false)
+    expect(coastal.tribeAt({ x: 30, z: 0 })).toBeNull()
+  })
+
+  it('沿公路往海直走：最遠停在海岸線上', () => {
+    expect(coastal.isStraightWalkable({ x: 0, z: 0 }, { x: 0, z: 4 })).toBe(true)
+    expect(coastal.isStraightWalkable({ x: 0, z: 0 }, { x: 0, z: 10 })).toBe(false)
+    const reach = coastal.reachToward({ x: 0, z: 0 }, { x: 0, z: 10 })
+    expect(reach.z).toBeCloseTo(5, 6)
+  })
+
+  it('不可走的海上點拉回岸上可走的位置', () => {
+    const pulled = coastal.clampToWalkable({ x: 30, z: 9 })
+    expect(coastal.isWalkable(pulled)).toBe(true)
+    expect(pulled.z).toBeLessThanOrEqual(5)
+  })
+})

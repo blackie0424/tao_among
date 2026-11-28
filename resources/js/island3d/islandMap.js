@@ -6,6 +6,7 @@
 // 位置照蘭嶼的實際地圖（#207 規格修訂 1）：海岸線、公路、村落的位置取自 OpenStreetMap
 // （© OpenStreetMap contributors，ODbL），以北緯 22.045、東經 121.55 為原點，1 公里＝22.5 單位，
 // 換算、簡化後寫死在這裡；做法見 docs/design.md 8.8。#212 再整座放大（見 ISLAND_SCALE）。
+import { fishingLandings } from './fishingSpots'
 import { closestOnSegment } from './hexBounds'
 import { PADDY_LAYOUTS, paddySize } from './paddyShape'
 
@@ -97,124 +98,6 @@ const CROSS_ROAD = [
   [32.7, 1.6],
 ].map(point)
 
-const HEX_RADIUS = 12
-// 相鄰兩格（共用一條邊）的中心距離
-const HEX_NEIGHBOR_DISTANCE = HEX_RADIUS * Math.sqrt(3)
-const DEGREES_TO_RADIANS = Math.PI / 180
-
-/**
- * 和 center 這一格貼著同一條邊的鄰格中心。degrees 是那條邊的垂直方向（0 是 +x、90 是 +z）；
- * slide 是沿著那條邊錯開多遠（0 是整條邊對齊；錯開後兩格仍貼著，只是共用的那一段變短）。
- * 用算的不手寫座標：手寫的四捨五入會讓兩格之間留下一條走不過去的細縫。
- */
-const neighborHex = (center, degrees, slide = 0) => {
-  const across = degrees * DEGREES_TO_RADIANS
-  const along = across - Math.PI / 2
-  return {
-    x: center.x + HEX_NEIGHBOR_DISTANCE * Math.cos(across) + slide * Math.cos(along),
-    z: center.z + HEX_NEIGHBOR_DISTANCE * Math.sin(across) + slide * Math.sin(along),
-  }
-}
-
-/**
- * 一個部落：center 是主格的中心（環島公路上的點，[x, z] 是放大前的數值）；
- * others(center) 回傳另外幾格的中心（世界單位）。hexes 是全部格子的中心，主格排第一。
- */
-const tribe = (code, [x, z], others) => {
-  const scaled = point([x, z])
-  const center = RING_ROAD.find((p) => p.x === scaled.x && p.z === scaled.z)
-  return { code, center, hexes: [center, ...others(center)] }
-}
-
-/**
- * hexRadius 部落格子中心到頂點的距離；roadHalfWidth 公路中線到路邊的距離。
- * roads 的 points 是公路中線依序經過的點；closed 表示最後一點接回第一點。
- */
-export const ISLAND_MAP = {
-  hexRadius: HEX_RADIUS,
-  roadHalfWidth: 2,
-  tribes: [
-    // 朗島：第 2 格貼著主格的西南邊，第 3 格在東邊的公路上
-    tribe('iraraley', [-55.2, -81.9], (main) => [neighborHex(main, 150), { x: -56.2, z: -120.7 }]),
-    // 東清：第 2 格沿相貼的邊錯開 1、第 3 格往內陸挪（#233，讓出東清的兩個釣點）
-    tribe('iranmeilek', [28.6, -35.8], (main) => [neighborHex(main, -30, 1), { x: 32.6, z: -22.8 }]),
-    // 野銀：第 3 格在東南邊的環島公路旁（#201 規格修訂 1：原本在橫貫公路的接點上，三條公路交會、家屋排不下）
-    tribe('ivalino', [36.0, 19.3], (main) => [neighborHex(main, 30, 1.5), { x: 90.9, z: 53.6 }]),
-    // 紅頭
-    tribe('imowrod', [12.1, 43.0], () => [
-      { x: 39.7, z: 86.9 },
-      { x: 56.7, z: 105.4 },
-    ]),
-    // 漁人
-    tribe('iratay', [-18.3, 39.2], () => [
-      { x: -52.5, z: 63.3 },
-      { x: -71.4, z: 36.3 },
-    ]),
-    // 椰油
-    tribe('yayo', [-81.5, -14.2], () => [
-      { x: -133.4, z: -60.7 },
-      { x: -109.5, z: 0.2 },
-    ]),
-  ],
-  roads: [
-    // 環島公路：朗島 → 東清 → 野銀 → 島的東南端 → 紅頭 → 漁人 → 椰油 → 回朗島
-    { points: RING_ROAD, closed: true },
-    // 橫貫公路：紅頭旁的接點 ↔ 野銀旁的接點
-    { points: CROSS_ROAD, closed: false },
-  ],
-}
-
-/** 一個部落所有格子的中心；只有一格的地圖（測試用的小地圖）可以只寫 center */
-export const tribeHexes = (tribe) => tribe.hexes ?? [tribe.center]
-
-/**
- * 顯示格（#226）：所有部落的所有格子裡，中心離 point 水平距離最近的那一格 { tribe 部落代碼, hex 第幾格（0 是主格） }。
- * 站在格子裡就是那一格；走在兩格之間，過了中間點就換成另一格。距離相同時取順序在前的（部落、再格子）
- */
-export function nearestHex(map, point) {
-  const gap = (center) => Math.hypot(center.x - point.x, center.z - point.z)
-  const { tribe, hex } = map.tribes
-    .flatMap((tribe) =>
-      tribeHexes(tribe).map((center, hex) => ({ tribe: tribe.code, hex, center }))
-    )
-    .reduce((best, candidate) => (gap(candidate.center) < gap(best.center) ? candidate : best))
-  return { tribe, hex }
-}
-
-/** 地圖上所有公路的每一段：[{ from, to }] */
-export function roadSegments(map) {
-  return map.roads.flatMap(({ points, closed }) => {
-    const ends = closed ? [...points, points[0]] : points
-    return ends.slice(1).map((to, i) => ({ from: ends[i], to }))
-  })
-}
-
-/** 公路上離 point 最近的點 */
-function nearestOnRoads(map, point) {
-  const gap = (other) => Math.hypot(other.x - point.x, other.z - point.z)
-  return roadSegments(map)
-    .map(({ from, to }) => closestOnSegment(point, from, to))
-    .reduce((best, candidate) => (gap(candidate) < gap(best) ? candidate : best))
-}
-
-/**
- * 找路用的「路線點」：每個格子的中心、公路的折點，以及每個格子中心在公路上最近的那一點
- * （格子不在折點上時，從格子中心要先走到這一點才上得了公路）。同一個位置只算一次。
- */
-export function routePoints(map) {
-  const centers = map.tribes.flatMap(tribeHexes)
-  const all = [
-    ...centers,
-    ...map.roads.flatMap((road) => road.points),
-    ...(map.roads.length > 0 ? centers.map((center) => nearestOnRoads(map, center)) : []),
-  ]
-  return all.filter(
-    (point, i) => all.findIndex((other) => other.x === point.x && other.z === point.z) === i
-  )
-}
-
-// ── 裝飾（走不進去）：海岸線、沙灘、山、水田、船 ──
-
 // 海岸線：實際的海岸線簡化成多邊形，再整圈往外推 4 單位，讓貼著海邊的公路與部落格子都在陸地上
 const COAST = [
   [-100.5, -29.8],
@@ -274,6 +157,178 @@ const COAST = [
   [-99.2, -46.3],
   [-100.0, -31.8],
 ].map(point)
+
+const HEX_RADIUS = 12
+// 相鄰兩格（共用一條邊）的中心距離
+const HEX_NEIGHBOR_DISTANCE = HEX_RADIUS * Math.sqrt(3)
+const DEGREES_TO_RADIANS = Math.PI / 180
+
+/**
+ * 和 center 這一格貼著同一條邊的鄰格中心。degrees 是那條邊的垂直方向（0 是 +x、90 是 +z）；
+ * slide 是沿著那條邊錯開多遠（0 是整條邊對齊；錯開後兩格仍貼著，只是共用的那一段變短）。
+ * 用算的不手寫座標：手寫的四捨五入會讓兩格之間留下一條走不過去的細縫。
+ */
+const neighborHex = (center, degrees, slide = 0) => {
+  const across = degrees * DEGREES_TO_RADIANS
+  const along = across - Math.PI / 2
+  return {
+    x: center.x + HEX_NEIGHBOR_DISTANCE * Math.cos(across) + slide * Math.cos(along),
+    z: center.z + HEX_NEIGHBOR_DISTANCE * Math.sin(across) + slide * Math.sin(along),
+  }
+}
+
+/**
+ * 一個部落：center 是主格的中心（環島公路上的點，[x, z] 是放大前的數值）；
+ * others(center) 回傳另外幾格的中心（世界單位）。hexes 是全部格子的中心，主格排第一。
+ */
+const tribe = (code, [x, z], others) => {
+  const scaled = point([x, z])
+  const center = RING_ROAD.find((p) => p.x === scaled.x && p.z === scaled.z)
+  return { code, center, hexes: [center, ...others(center)] }
+}
+
+// #233 港灣釣點：每個部落 2 個，和部落格子一樣大（半徑 HEX_RADIUS），中心在海岸線上。
+// 位置是 chung 給的港灣經緯度照 docs/design.md 8.8 換算、移到最近的海岸線上（漁人、東清沿海岸微調；
+// 規格修訂 1：紅頭 1、椰油 1 沿海岸挪，讓主格不用挪）。直接寫世界單位
+const fishingSpot = (tribe, [x, z]) => ({ tribe, x, z })
+const FISHING_SPOTS = [
+  fishingSpot('iraraley', [-61.7, -141.5]),
+  fishingSpot('iraraley', [53.1, -156.1]),
+  fishingSpot('iranmeilek', [68.5, -44.0]),
+  fishingSpot('iranmeilek', [54.1, -27.2]),
+  fishingSpot('ivalino', [67.8, 10.9]),
+  fishingSpot('ivalino', [181.6, 99.7]),
+  fishingSpot('imowrod', [12.2, 85.4]),
+  fishingSpot('imowrod', [108.3, 159.5]),
+  fishingSpot('iratay', [-12.9, 75.8]),
+  fishingSpot('iratay', [-33.8, 82.2]),
+  fishingSpot('yayo', [-143.6, -26.5]),
+  fishingSpot('yayo', [-150.0, -47.7]),
+]
+
+// #233 砂石小路：公路沒穿過的釣點格，從最近的公路接一段直路進去。spot 是第幾個釣點格，points 起點在公路中線上、
+// 終點在那一格的陸地上（世界單位）
+// 起點是公路上離那一格最近、整條路（含路寬）在海岸線內又不壓家屋、特色建築、水田的點；終點在格子裡離海岸線至少 1
+const fishingPath = (spot, [fromX, fromZ], [toX, toZ]) => ({
+  spot,
+  points: [
+    { x: fromX, z: fromZ },
+    { x: toX, z: toZ },
+  ],
+  closed: false,
+})
+const FISHING_PATHS = [
+  fishingPath(0, [-70.3, -127.2], [-66.7, -132.5]),
+  fishingPath(1, [58.6, -144.2], [58.1, -147.1]),
+  fishingPath(2, [50.5, -58.2], [59.5, -49.0]),
+  fishingPath(3, [42.5, -36.7], [45.1, -32.2]),
+  fishingPath(4, [51.0, 12.8], [56.8, 11.9]),
+  fishingPath(6, [26.6, 76.4], [21.2, 80.4]),
+  fishingPath(8, [-7.6, 61.3], [-7.9, 66.8]),
+  fishingPath(9, [-27.4, 58.8], [-28.8, 73.2]),
+  fishingPath(10, [-132.1, -33.8], [-134.6, -31.5]),
+  fishingPath(11, [-138.3, -48.9], [-139.0, -48.7]),
+]
+
+/**
+ * hexRadius 部落格子中心到頂點的距離；roadHalfWidth 公路中線到路邊的距離。
+ * roads 的 points 是公路中線依序經過的點；closed 表示最後一點接回第一點。
+ * fishingSpots 釣點格的中心（#233）；paths 接到釣點格的砂石小路（不封閉，寬度同公路）；coast 海岸線的頂點，
+ * 海岸線外一律不能走。
+ */
+export const ISLAND_MAP = {
+  hexRadius: HEX_RADIUS,
+  roadHalfWidth: 2,
+  tribes: [
+    // 朗島：第 2 格貼著主格的西南邊，第 3 格在東邊的公路上
+    tribe('iraraley', [-55.2, -81.9], (main) => [neighborHex(main, 150), { x: -56.2, z: -120.7 }]),
+    // 東清：第 2 格沿相貼的邊錯開 1、第 3 格往內陸挪（#233，讓出東清的兩個釣點）
+    tribe('iranmeilek', [28.6, -35.8], (main) => [
+      neighborHex(main, -30, 1),
+      { x: 32.6, z: -22.8 },
+    ]),
+    // 野銀：第 3 格在東南邊的環島公路旁（#201 規格修訂 1：原本在橫貫公路的接點上，三條公路交會、家屋排不下）
+    tribe('ivalino', [36.0, 19.3], (main) => [neighborHex(main, 30, 1.5), { x: 90.9, z: 53.6 }]),
+    // 紅頭
+    tribe('imowrod', [12.1, 43.0], () => [
+      { x: 39.7, z: 86.9 },
+      { x: 56.7, z: 105.4 },
+    ]),
+    // 漁人
+    tribe('iratay', [-18.3, 39.2], () => [
+      { x: -52.5, z: 63.3 },
+      { x: -71.4, z: 36.3 },
+    ]),
+    // 椰油
+    tribe('yayo', [-81.5, -14.2], () => [
+      { x: -133.4, z: -60.7 },
+      { x: -109.5, z: 0.2 },
+    ]),
+  ],
+  roads: [
+    // 環島公路：朗島 → 東清 → 野銀 → 島的東南端 → 紅頭 → 漁人 → 椰油 → 回朗島
+    { points: RING_ROAD, closed: true },
+    // 橫貫公路：紅頭旁的接點 ↔ 野銀旁的接點
+    { points: CROSS_ROAD, closed: false },
+  ],
+  fishingSpots: FISHING_SPOTS,
+  paths: FISHING_PATHS,
+  coast: COAST,
+}
+
+/** 一個部落所有格子的中心；只有一格的地圖（測試用的小地圖）可以只寫 center */
+export const tribeHexes = (tribe) => tribe.hexes ?? [tribe.center]
+
+/**
+ * 顯示格（#226）：所有部落的所有格子裡，中心離 point 水平距離最近的那一格 { tribe 部落代碼, hex 第幾格（0 是主格） }。
+ * 站在格子裡就是那一格；走在兩格之間，過了中間點就換成另一格。距離相同時取順序在前的（部落、再格子）
+ */
+export function nearestHex(map, point) {
+  const gap = (center) => Math.hypot(center.x - point.x, center.z - point.z)
+  const { tribe, hex } = map.tribes
+    .flatMap((tribe) =>
+      tribeHexes(tribe).map((center, hex) => ({ tribe: tribe.code, hex, center }))
+    )
+    .reduce((best, candidate) => (gap(candidate.center) < gap(best.center) ? candidate : best))
+  return { tribe, hex }
+}
+
+/** 地圖上所有公路（含砂石小路，#233）的每一段：[{ from, to }] */
+export function roadSegments(map) {
+  return [...map.roads, ...(map.paths ?? [])].flatMap(({ points, closed }) => {
+    const ends = closed ? [...points, points[0]] : points
+    return ends.slice(1).map((to, i) => ({ from: ends[i], to }))
+  })
+}
+
+/** 公路上離 point 最近的點 */
+function nearestOnRoads(map, point) {
+  const gap = (other) => Math.hypot(other.x - point.x, other.z - point.z)
+  return roadSegments(map)
+    .map(({ from, to }) => closestOnSegment(point, from, to))
+    .reduce((best, candidate) => (gap(candidate) < gap(best) ? candidate : best))
+}
+
+/**
+ * 找路用的「路線點」：每個格子的中心、公路（含砂石小路）的折點，以及每個格子中心在公路上最近的那一點
+ * （格子不在折點上時，從格子中心要先走到這一點才上得了公路），再加上每個釣點格的水邊落點（#233）。
+ * 同一個位置只算一次。
+ */
+export function routePoints(map) {
+  const centers = map.tribes.flatMap(tribeHexes)
+  const landings = map.coast && map.fishingSpots ? fishingLandings(map) : []
+  const all = [
+    ...centers,
+    ...landings,
+    ...[...map.roads, ...(map.paths ?? [])].flatMap((road) => road.points),
+    ...(map.roads.length > 0 ? centers.map((center) => nearestOnRoads(map, center)) : []),
+  ]
+  return all.filter(
+    (point, i) => all.findIndex((other) => other.x === point.x && other.z === point.z) === i
+  )
+}
+
+// ── 裝飾（走不進去）：海岸線、沙灘、山、水田、船 ──
 
 // 沙灘：海岸線往內這麼寬是灰白色
 const BEACH_WIDTH = 5

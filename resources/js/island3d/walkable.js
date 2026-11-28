@@ -1,4 +1,5 @@
-// 魚島 3D：哪裡可以走（#200 驗收條件 3）。可走範圍＝所有部落格子 ∪ 所有公路（中線加路寬）。
+// 魚島 3D：哪裡可以走（#200 驗收條件 3）。可走範圍＝所有部落格子 ∪ 釣點格（#233）∪ 所有公路（中線加路寬），
+// 地圖有海岸線（map.coast）時再和海岸線以內取交集（#233：釣點格的海那一半、伸出海岸的路面都不能走）。
 // 不依賴 three.js。地圖資料的格式見 islandMap.js。
 //
 // 「直線整段可走」不用取樣：每個格子、每段公路都是凸的形狀，一條直線和它重疊的部分
@@ -6,6 +7,7 @@
 // 直線上的位置用 0～1 表示（0 是起點、1 是終點），一段寫成 [開始, 結束]。
 import { clampToHex, closestOnSegment, hexVertices, isInsideHex } from './hexBounds'
 import { roadSegments, tribeHexes } from './islandMap'
+import { isInPolygon } from './landmarks'
 
 // 剛好在邊上的點因為小數誤差會差一點點，差在這個範圍內都算在邊上
 const EDGE_TOLERANCE = 1e-9
@@ -122,9 +124,11 @@ function reachAlong(spans, slack) {
 }
 
 /** 不可走的點拉回最近的可走位置：每個格子、每段公路各自最近的邊上那一點裡，取最近的 */
-function nearestEdgePoint(point, { hexRadius, roadHalfWidth, tribes }, roads) {
+function nearestEdgePoint(point, { hexRadius, roadHalfWidth, tribes, fishingSpots = [] }, roads) {
   const candidates = [
-    ...tribes.flatMap(tribeHexes).map((center) => clampToHex(point, hexRadius, center)),
+    ...[...tribes.flatMap(tribeHexes), ...fishingSpots].map((center) =>
+      clampToHex(point, hexRadius, center)
+    ),
     ...roads.map((road) => clampToRoad(point, road, roadHalfWidth)),
   ]
   return candidates.reduce((best, candidate) =>
@@ -165,6 +169,65 @@ function walkableSpans(from, to, hexes, roads, roadHalfWidth) {
   ].filter(Boolean)
 }
 
+/** 直線 from–to 和海岸線每一條邊的交點位置（0～1），由小到大 */
+function coastCrossings(from, to, coast) {
+  const crossings = []
+  coast.forEach((a, i) => {
+    const b = coast[(i + 1) % coast.length]
+    const denominator = (to.x - from.x) * (b.z - a.z) - (to.z - from.z) * (b.x - a.x)
+    if (Math.abs(denominator) < PARALLEL_LIMIT) {
+      return
+    }
+    const t = ((a.x - from.x) * (b.z - a.z) - (a.z - from.z) * (b.x - a.x)) / denominator
+    const u = ((a.x - from.x) * (to.z - from.z) - (a.z - from.z) * (to.x - from.x)) / denominator
+    if (t > 0 && t < 1 && u >= 0 && u <= 1) {
+      crossings.push(t)
+    }
+  })
+  return crossings.sort((p, q) => p - q)
+}
+
+/** 直線 from–to 在海岸線以內的幾段 [[開始, 結束]] */
+function spansInsideCoast(from, to, coast) {
+  const cuts = [0, ...coastCrossings(from, to, coast), 1]
+  return cuts
+    .slice(1)
+    .map((end, i) => [cuts[i], end])
+    .filter(([start, end]) => isInPolygon(pointAt(from, to, (start + end) / 2), coast))
+}
+
+/** 每一段可走的部分再和海岸線以內的部分取交集 */
+function clipSpans(spans, insides) {
+  return spans.flatMap(([start, end]) =>
+    insides
+      .map(([inStart, inEnd]) => [Math.max(start, inStart), Math.min(end, inEnd)])
+      .filter(([clippedStart, clippedEnd]) => clippedStart <= clippedEnd)
+  )
+}
+
+/** 點在海岸線以內（含邊上）；地圖沒有海岸線時都算 */
+function onLand(point, coast, coastEdges) {
+  return (
+    !coast ||
+    isInPolygon(point, coast) ||
+    coastEdges.some(
+      ({ from, to }) => distance(point, closestOnSegment(point, from, to)) <= EDGE_TOLERANCE
+    )
+  )
+}
+
+/** 海上的點拉回海岸線上最近的點（再往陸地內挪一點點，確定在岸上） */
+function pullAshore(point, coastEdges) {
+  const ashore = coastEdges
+    .map(({ from, to }) => closestOnSegment(point, from, to))
+    .reduce((best, candidate) =>
+      distance(candidate, point) < distance(best, point) ? candidate : best
+    )
+  const gap = distance(ashore, point)
+  const nudge = gap === 0 ? 0 : EDGE_TOLERANCE / 2 / gap
+  return { x: ashore.x + (ashore.x - point.x) * nudge, z: ashore.z + (ashore.z - point.z) * nudge }
+}
+
 /** 回傳 tribeAt(point)：這一點在哪個部落格子裡（代碼）；不在任何格子裡是 null */
 function tribeLocator(tribes, hexRadius) {
   return (point) =>
@@ -191,8 +254,14 @@ function isOnAnyRoad(point, roads, roadHalfWidth) {
  * - reachToward(from, to) 從 from 往 to 直走，最遠走得到的那一點（整段可走就是 to）
  */
 export function createWalkable(map, obstacles = []) {
-  const { hexRadius, roadHalfWidth, tribes } = map
-  const hexes = tribes.flatMap(tribeHexes).map((center) => hexVertices(hexRadius, center))
+  const { hexRadius, roadHalfWidth, tribes, coast } = map
+  const fishingCenters = map.fishingSpots ?? []
+  const hexes = [...tribes.flatMap(tribeHexes), ...fishingCenters].map((center) =>
+    hexVertices(hexRadius, center)
+  )
+  const coastEdges = coast
+    ? coast.map((from, i) => ({ from, to: coast[(i + 1) % coast.length] }))
+    : []
   const roads = roadSegments(map).map((segment) => ({
     ...segment,
     corners: roadCorners(segment, roadHalfWidth),
@@ -202,8 +271,12 @@ export function createWalkable(map, obstacles = []) {
   const isOnRoad = (point) => isOnAnyRoad(point, roads, roadHalfWidth)
   const blockingAt = (point) => obstacles.find((vertices) => isInsideObstacle(point, vertices))
 
+  const inFishingSpot = (point) =>
+    fishingCenters.some((center) => isInsideHex(point, hexRadius, center))
   const isWalkable = (point) =>
-    (tribeAt(point) !== null || isOnRoad(point)) && blockingAt(point) === undefined
+    (tribeAt(point) !== null || isOnRoad(point) || inFishingSpot(point)) &&
+    onLand(point, coast, coastEdges) &&
+    blockingAt(point) === undefined
 
   const clampToWalkable = (point) => {
     if (isWalkable(point)) {
@@ -211,7 +284,16 @@ export function createWalkable(map, obstacles = []) {
     }
     const obstacle = blockingAt(point)
     const pushed = obstacle && pushOutOfObstacle(point, obstacle)
-    return pushed && isWalkable(pushed) ? pushed : nearestEdgePoint(point, map, roads)
+    if (pushed && isWalkable(pushed)) {
+      return pushed
+    }
+    const edge = nearestEdgePoint(point, map, roads)
+    if (isWalkable(edge)) {
+      return edge
+    }
+    // 拉回格子或路邊後還在海上（釣點格的海那一半）：再拉到海岸線上
+    const ashore = pullAshore(edge, coastEdges)
+    return isWalkable(ashore) ? ashore : edge
   }
 
   /** 從 from 往 to 直走最遠能到直線的哪裡（0～1）；from 不可走是 null */
@@ -221,7 +303,11 @@ export function createWalkable(map, obstacles = []) {
       return isWalkable(from) ? 1 : null
     }
     const slack = SPAN_TOLERANCE / length
-    const reach = reachAlong(walkableSpans(from, to, hexes, roads, roadHalfWidth), slack)
+    const spans = walkableSpans(from, to, hexes, roads, roadHalfWidth)
+    const reach = reachAlong(
+      coast ? clipSpans(spans, spansInsideCoast(from, to, coast)) : spans,
+      slack
+    )
     return reach === null ? null : Math.min(reach, firstBlock(from, to, obstacles, slack))
   }
 
