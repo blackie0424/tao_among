@@ -144,9 +144,12 @@ export function seaDirection(point, map) {
 
 /**
  * 點一下畫面要走去哪（#233 驗收條件 5）：ground 是點擊射線碰到地面（y = 0）的位置、sea 是碰到海面的位置
- * （鏡頭斜看時兩者水平位置不同；海要用畫面上看得到的海面判斷）。海面那一點在某個釣點格的海上 →
- * 那一點的水邊落點；其他情況 → ground
+ * （鏡頭斜看時兩者水平位置不同）。射線從上往下，先碰到看得到的表面：地面那一點在陸地上 → 點到的是岸上，
+ * 回傳 ground；否則看海面那一點，在某個釣點格的海上 → 那一點的水邊落點；其他情況 → ground
  */
 export function tapDestination({ ground, sea }, map) {
-  return (sea && waterEdgeTarget(sea, map)) ?? ground
+  if (isOnLand(ground, map.coast) || !sea) {
+    return ground
+  }
+  return waterEdgeTarget(sea, map) ?? ground
 }

@@ -316,15 +316,25 @@ describe('tapDestination 點擊用畫面上看到的海面判斷（#233 驗收�
   const at = (gap) => ({ x: landing.x + toward.x * gap, z: landing.z + toward.z * gap })
 
   it('海面那一點在釣點格的海上：照它算水邊落點（就算地面那一點在格外）', () => {
+    // 地面那一點也在海上（射線先經過 y = 0 才到海面），只是落在格外
     const sea = at(4)
-    const ground = { x: spot.x + 40, z: spot.z }
+    const ground = at(15)
     expect(fishingSpotAt(ground, ISLAND_MAP)).toBeNull()
+    expect(onLand(ground)).toBe(false)
     expect(tapDestination({ ground, sea }, ISLAND_MAP)).toEqual(waterEdgeTarget(sea, ISLAND_MAP))
   })
 
   it('海面那一點在釣點格外：不轉換，回傳地面那一點（就算地面那一點在格內的海上）', () => {
     const ground = at(4)
     const sea = { x: spot.x + 40, z: spot.z }
+    expect(tapDestination({ ground, sea }, ISLAND_MAP)).toBe(ground)
+  })
+
+  it('射線先碰到岸上（地面那一點在陸地上），就算延伸到海面落在釣點格的海上，也當成點陸地（宮城第 2 步再審）', () => {
+    const ground = { x: landing.x - toward.x * 0.5, z: landing.z - toward.z * 0.5 }
+    const sea = at(4)
+    expect(onLand(ground)).toBe(true)
+    expect(waterEdgeTarget(sea, ISLAND_MAP)).not.toBeNull()
     expect(tapDestination({ ground, sea }, ISLAND_MAP)).toBe(ground)
   })
 
