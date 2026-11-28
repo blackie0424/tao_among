@@ -55,18 +55,24 @@ export function waterEdgeAt(point, map) {
 
 /**
  * 點擊海面時的目的地：點在某個釣點格的海那一側 → 海岸線上離點擊最近的點，再往陸地內移 LANDING_INSET
- * （沿著點擊位置到那一點的方向繼續走）；其他情況（陸地上、釣點格外的海）是 null
+ * （沿著點擊位置到那一點的方向繼續走）；這樣算出的點不在那一格的陸地上時（規格修訂 2），改用那一格的
+ * 固定水邊落點（fishingLandings）。其他情況（陸地上、釣點格外的海）是 null。釣點格裡沒有障礙物，
+ * 在格內的陸地上就走得到
  */
 export function waterEdgeTarget(tap, map) {
-  if (fishingSpotAt(tap, map) === null || isOnLand(tap, map.coast)) {
+  const index = fishingSpotAt(tap, map)
+  if (index === null || isOnLand(tap, map.coast)) {
     return null
   }
   const { at } = nearestOnCoast(tap, map.coast)
   const gap = distance(at, tap)
-  return {
+  const target = {
     x: at.x + ((at.x - tap.x) / gap) * LANDING_INSET,
     z: at.z + ((at.z - tap.z) / gap) * LANDING_INSET,
   }
+  const usable =
+    isInsideHex(target, map.hexRadius, map.fishingSpots[index]) && isOnLand(target, map.coast)
+  return usable ? target : landingOf(map.fishingSpots[index], map.coast)
 }
 
 /**
@@ -74,19 +80,22 @@ export function waterEdgeTarget(tap, map) {
  * 往內移 LANDING_INSET。依 fishingSpots 的順序
  */
 export function fishingLandings(map) {
+  return (map.fishingSpots ?? []).map((spot) => landingOf(spot, map.coast))
+}
+
+/** 一個釣點格的固定水邊落點（見 fishingLandings） */
+function landingOf(spot, coast) {
   const turn = Math.sign(
-    map.coast.reduce((sum, a, i) => {
-      const b = map.coast[(i + 1) % map.coast.length]
+    coast.reduce((sum, a, i) => {
+      const b = coast[(i + 1) % coast.length]
       return sum + a.x * b.z - b.x * a.z
     }, 0)
   )
-  return (map.fishingSpots ?? []).map((spot) => {
-    const { edge, at } = nearestOnCoast(spot, map.coast)
-    const length = distance(edge.from, edge.to)
-    const inward = {
-      x: (-(edge.to.z - edge.from.z) / length) * turn,
-      z: ((edge.to.x - edge.from.x) / length) * turn,
-    }
-    return { x: at.x + inward.x * LANDING_INSET, z: at.z + inward.z * LANDING_INSET }
-  })
+  const { edge, at } = nearestOnCoast(spot, coast)
+  const length = distance(edge.from, edge.to)
+  const inward = {
+    x: (-(edge.to.z - edge.from.z) / length) * turn,
+    z: ((edge.to.x - edge.from.x) / length) * turn,
+  }
+  return { x: at.x + inward.x * LANDING_INSET, z: at.z + inward.z * LANDING_INSET }
 }

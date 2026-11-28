@@ -244,6 +244,29 @@ describe('水邊（#233 驗收條件 5）', () => {
     expect(waterEdgeTarget(midEdge, ISLAND_MAP)).toBeNull()
   })
 
+  it('照規則算出的落點在格外時，改用那一格的固定水邊落點（規格修訂 2，例：朗島 2 格內的海面）', () => {
+    const tap = { x: 58.1, z: -166.35 }
+    expect(fishingSpotAt(tap, ISLAND_MAP)).toBe(1)
+    const target = waterEdgeTarget(tap, ISLAND_MAP)
+    expect(target).toEqual(fishingLandings(ISLAND_MAP)[1])
+    expect(waterEdgeAt(target, ISLAND_MAP)).toBe(1)
+  })
+
+  it('12 格裡任一個海面點，落點都在那一格的陸地上、可走、算在水邊', () => {
+    fishingSpots.forEach((spot, index) => {
+      for (let dx = -11; dx <= 11; dx += 1) {
+        for (let dz = -11; dz <= 11; dz += 1) {
+          const tap = { x: spot.x + dx, z: spot.z + dz }
+          if (fishingSpotAt(tap, ISLAND_MAP) !== index || onLand(tap)) continue
+          const target = waterEdgeTarget(tap, ISLAND_MAP)
+          expect(isInsideHex(target, hexRadius, spot)).toBe(true)
+          expect(walkable.isWalkable(target)).toBe(true)
+          expect(waterEdgeAt(target, ISLAND_MAP)).toBe(index)
+        }
+      }
+    })
+  })
+
   it('點釣點格以外的海、或點在陸地上：沒有轉換（null）', () => {
     const [boat] = ISLAND_DECOR.boats
     expect(waterEdgeTarget(boat, ISLAND_MAP)).toBeNull()
