@@ -9,12 +9,15 @@
 
     <div class="relative">
       <IslandWorld
+        ref="world"
         :tribe="currentTribe"
         :spots="spots"
         @tribe-change="enterTribe"
         @spot-change="reachSpot"
         @member-tap="toggleDialog"
         @beach-change="reachBeach"
+        @cast-done="onCastDone"
+        @cast-cancel="casting = false"
       />
       <IslandSpotPrompt
         ref="spotPrompt"
@@ -306,9 +309,30 @@ function browserStorage() {
 
 function reachBeach(tribe) {
   reachedBeach.value = tribe
+  if (tribe === null) {
+    casting.value = false
+  }
   if (!currentSpot.value) {
     dialogOpen.value = false
   }
+}
+
+// #233 在釣點的水邊甩竿：叫 3D 畫面甩竿，甩完（cast-done）才打開找到魚的對話框。
+// 被取消（cast-cancel）、離開水邊、分頁切到背景後就不打開
+const world = ref(null)
+const casting = ref(false)
+function startCast() {
+  casting.value = true
+  world.value?.cast()
+}
+function onCastDone() {
+  if (!casting.value || reachedBeach.value === null || currentSpot.value) return
+  casting.value = false
+  openBeach()
+  dialogOpen.value = true
+}
+function stopCastWhenHidden() {
+  if (document.hidden) casting.value = false
 }
 
 // 載入這條魚自己部落的三題（記錄視窗、判斷「收進圖鑑」用）
@@ -535,8 +559,11 @@ function toggleDialog() {
   if (currentSpot.value) {
     dialogOpen.value = !dialogOpen.value
   } else if (reachedBeach.value !== null) {
-    if (!dialogOpen.value) openBeach()
-    dialogOpen.value = !dialogOpen.value
+    if (dialogOpen.value) {
+      dialogOpen.value = false
+    } else {
+      startCast()
+    }
   }
 }
 
@@ -558,8 +585,14 @@ function onKeydown(event) {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+  document.addEventListener('visibilitychange', stopCastWhenHidden)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  document.removeEventListener('visibilitychange', stopCastWhenHidden)
+})
 
 function enterTribe(tribe) {
   currentTribe.value = tribe

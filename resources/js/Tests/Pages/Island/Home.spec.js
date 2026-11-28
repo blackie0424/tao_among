@@ -40,7 +40,7 @@ vi.mock('@inertiajs/vue3', async () => {
 })
 
 // 3D 繪圖模組換成假的：測試環境（jsdom）畫不出 3D，畫面由實機驗證
-const scene = vi.hoisted(() => ({ createIslandScene: vi.fn(), dispose: vi.fn() }))
+const scene = vi.hoisted(() => ({ createIslandScene: vi.fn(), dispose: vi.fn(), cast: vi.fn() }))
 vi.mock('@/island3d/scene', () => ({ createIslandScene: scene.createIslandScene }))
 
 import Home from '@/Pages/Island/Home.vue'
@@ -177,8 +177,11 @@ describe('Island/Home 地圖頁', () => {
   beforeEach(() => {
     // 對話框的字一個一個跑（#216 規格修訂 3）用 setInterval；換成假的，由測試決定何時跑完
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    scene.createIslandScene.mockReset().mockReturnValue({ dispose: scene.dispose })
+    scene.createIslandScene
+      .mockReset()
+      .mockReturnValue({ dispose: scene.dispose, cast: scene.cast })
     scene.dispose.mockReset()
+    scene.cast.mockReset()
     inertia.reload.mockReset()
     inertia.post.mockReset()
     inertia.formPosts.length = 0
@@ -427,6 +430,17 @@ describe('Island/Home 地圖頁', () => {
     await flushPromises()
   }
   const prompt = (wrapper) => wrapper.find('[data-testid="spot-prompt"]')
+  /** 3D 畫面回報甩竿滿 2 秒（#233） */
+  const castDone = async () => {
+    sceneOptions().onCastDone()
+    await flushPromises()
+    await finishTyping()
+  }
+  /** 在水邊按空白鍵甩竿，甩完找到魚（#233） */
+  const castAndCatch = async () => {
+    await pressSpace()
+    await castDone()
+  }
   const dialog = (wrapper) => wrapper.find('[data-testid="spot-dialog"]')
   /** 等這一句的字跑完再點對話框空白的地方，點完也等新的一句跑完 */
   const clickDialog = async (wrapper) => {
@@ -1001,7 +1015,7 @@ describe('Island/Home 地圖頁', () => {
       })
     })
   })
-  describe('#232 海邊找魚、手上的魚', () => {
+  describe('#232 海邊找魚、手上的魚（#233 起在釣點的水邊甩竿，甩完才找到魚）', () => {
     const HELD_KEY = 'island.heldFish.7'
     /** 角色走進或離開海邊的範圍（3D 畫面回報部落代碼或 null） */
     const reachBeach = async (tribe) => {
@@ -1029,24 +1043,90 @@ describe('Island/Home 地圖頁', () => {
 
     afterEach(() => vi.restoreAllMocks())
 
-    it('3D 畫面有海邊的回報；走進海邊出現「海邊」＋「按空白鍵找魚」，走出去消失', async () => {
+    it('走到釣點的水邊出現「釣點」＋「按『釣魚』朝海裡甩竿」＋「釣魚」按鈕，離開水邊消失（#233 驗收條件 6）', async () => {
       const wrapper = await mountPage()
 
       await reachBeach('iratay')
-      expect(prompt(wrapper).text()).toContain('海邊')
-      expect(prompt(wrapper).text()).toContain('按空白鍵找魚')
+      expect(prompt(wrapper).text()).toContain('釣點')
+      expect(prompt(wrapper).text()).toContain('按『釣魚』朝海裡甩竿')
+      expect(prompt(wrapper).get('[data-testid="cast-button"]').text()).toBe('釣魚')
 
       await reachBeach(null)
       expect(prompt(wrapper).exists()).toBe(false)
     })
 
-    it('觸控裝置寫「點一下找魚」', async () => {
+    it('觸控裝置也寫「按『釣魚』朝海裡甩竿」（#233 驗收條件 6）', async () => {
       mockTouch(true)
       const wrapper = await mountPage()
 
       await reachBeach('iratay')
 
-      expect(prompt(wrapper).text()).toContain('點一下找魚')
+      expect(prompt(wrapper).text()).toContain('按『釣魚』朝海裡甩竿')
+    })
+
+    it('在水邊按空白鍵：叫 3D 畫面甩竿，對話框還不開；甩完（cast-done）才打開找到魚（#233 驗收條件 7）', async () => {
+      fixRandom(0)
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+
+      await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(1)
+      expect(dialog(wrapper).exists()).toBe(false)
+
+      await castDone()
+      expect(dialog(wrapper).exists()).toBe(true)
+      expect(wrapper.get('[data-testid="npc-line"]').text()).toBe('你找到一條魚！')
+    })
+
+    it('甩竿中再按空白鍵：不開對話框（3D 畫面不重新甩）', async () => {
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+
+      await pressSpace()
+      await pressSpace()
+      expect(dialog(wrapper).exists()).toBe(false)
+    })
+
+    it('甩竿被取消（cast-cancel）後，晚到的 cast-done 也不開對話框', async () => {
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+      await pressSpace()
+
+      sceneOptions().onCastCancel()
+      await castDone()
+      expect(dialog(wrapper).exists()).toBe(false)
+    })
+
+    it('甩竿中離開水邊：不開對話框', async () => {
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+      await pressSpace()
+
+      await reachBeach(null)
+      await castDone()
+      expect(dialog(wrapper).exists()).toBe(false)
+    })
+
+    it('甩竿中分頁切到背景（visibilitychange）：取消，回來後的 cast-done 不開對話框', async () => {
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+      await pressSpace()
+
+      Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+      document.dispatchEvent(new Event('visibilitychange'))
+      Object.defineProperty(document, 'hidden', { configurable: true, value: false })
+      await castDone()
+      expect(dialog(wrapper).exists()).toBe(false)
+    })
+
+    it('甩竿中離開頁面（卸載）：之後的 cast-done 不出錯', async () => {
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+      await pressSpace()
+      const { onCastDone } = sceneOptions()
+
+      wrapper.unmount()
+      expect(() => onCastDone()).not.toThrow()
     })
 
     it('按空白鍵：「你找到一條魚！」和那條魚的照片（不寫魚名），存在這個角色的瀏覽器儲存', async () => {
@@ -1054,7 +1134,7 @@ describe('Island/Home 地圖頁', () => {
       const wrapper = await mountPage()
       await reachBeach('iratay')
 
-      await pressSpace()
+      await castAndCatch()
 
       expect(npcLine(wrapper)).toBe('你找到一條魚！')
       expect(wrapper.get('[data-testid="found-photo"]').attributes('src')).toBe('/k.jpg')
@@ -1062,12 +1142,14 @@ describe('Island/Home 地圖頁', () => {
       expect(window.localStorage.getItem(HELD_KEY)).toBe('1')
     })
 
-    it('點提示也能找魚', async () => {
+    it('點「釣魚」按鈕也能甩竿找魚（#233 驗收條件 7）', async () => {
       fixRandom(0)
       const wrapper = await mountPage()
       await reachBeach('iratay')
 
-      await prompt(wrapper).trigger('click')
+      await prompt(wrapper).get('[data-testid="cast-button"]').trigger('click')
+      expect(scene.cast).toHaveBeenCalledTimes(1)
+      await castDone()
       await finishTyping()
 
       expect(npcLine(wrapper)).toBe('你找到一條魚！')
@@ -1079,7 +1161,7 @@ describe('Island/Home 地圖頁', () => {
       const wrapper = await mountPage()
       await reachBeach('iratay')
 
-      await pressSpace()
+      await castAndCatch()
 
       expect(npcLine(wrapper)).toBe('你手上已經有一條魚了，要放回海裡、再找一條嗎？')
       expect(wrapper.get('[data-testid="found-photo"]').attributes('src')).toBe('/a.jpg')
@@ -1092,7 +1174,7 @@ describe('Island/Home 地圖頁', () => {
       fixRandom(0.99)
       const wrapper = await mountPage()
       await reachBeach('iratay')
-      await pressSpace()
+      await castAndCatch()
 
       await wrapper.findAll('[data-testid="beach-actions"] button')[0].trigger('click')
       await finishTyping()
@@ -1109,7 +1191,7 @@ describe('Island/Home 地圖頁', () => {
       fixRandom(0.99)
       const wrapper = await mountPage()
       await reachBeach('iratay')
-      await pressSpace()
+      await castAndCatch()
 
       await wrapper.findAll('[data-testid="beach-actions"] button')[1].trigger('click')
       expect(dialog(wrapper).exists()).toBe(false)
@@ -1125,7 +1207,7 @@ describe('Island/Home 地圖頁', () => {
       fixRandom(0)
       const wrapper = await mountPage()
       await reachBeach('iratay')
-      await pressSpace()
+      await castAndCatch()
 
       expect(inertia.reload).toHaveBeenCalledWith(
         expect.objectContaining({ only: ['record_questions'], data: { record_fish: 1 } })
@@ -1139,7 +1221,7 @@ describe('Island/Home 地圖頁', () => {
       fixRandom(0)
       const wrapper = await mountPage()
       await reachBeach('iratay')
-      await pressSpace()
+      await castAndCatch()
 
       await answerReload(wrapper, QUESTIONS({ food_category: 'oyod' }))
 
@@ -1150,7 +1232,7 @@ describe('Island/Home 地圖頁', () => {
       fixRandom(0)
       const wrapper = await mountPage()
       await reachBeach('iratay')
-      await pressSpace()
+      await castAndCatch()
 
       expect(buttonTexts(wrapper)).toEqual([])
     })
@@ -1164,7 +1246,7 @@ describe('Island/Home 地圖頁', () => {
         ],
       })
       await reachBeach('iratay')
-      await pressSpace()
+      await castAndCatch()
 
       expect(dialog(wrapper).text()).toContain('圖鑑裡已經有這條（第 2 條）')
       expect(buttonTexts(wrapper)).toEqual(['改我的記錄', '好'])
@@ -1174,7 +1256,7 @@ describe('Island/Home 地圖頁', () => {
       fixRandom(0)
       const wrapper = await mountPage()
       await reachBeach('iratay')
-      await pressSpace()
+      await castAndCatch()
       await answerReload(wrapper, QUESTIONS())
 
       await wrapper.findAll('[data-testid="beach-actions"] button')[1].trigger('click')
@@ -1187,7 +1269,7 @@ describe('Island/Home 地圖頁', () => {
       fixRandom(0)
       const wrapper = await mountPage()
       await reachBeach('iratay')
-      await pressSpace()
+      await castAndCatch()
 
       await pressSpace()
 
@@ -1198,7 +1280,7 @@ describe('Island/Home 地圖頁', () => {
       const wrapper = await mountPage({ island_fish: [] })
       await reachBeach('iratay')
 
-      await pressSpace()
+      await castAndCatch()
 
       expect(npcLine(wrapper)).toBe('海裡現在沒有魚。')
       expect(buttonTexts(wrapper)).toEqual([])
@@ -1213,7 +1295,7 @@ describe('Island/Home 地圖頁', () => {
       expect(held().text()).toContain('還沒有，去海邊找一條')
 
       await reachBeach('iratay')
-      await pressSpace()
+      await castAndCatch()
 
       expect(held().get('img').attributes('src')).toBe('/k.jpg')
     })
@@ -1257,7 +1339,7 @@ describe('Island/Home 地圖頁', () => {
     /** 在海邊找到第一條魚（編號 1；亂數在 beforeEach 固定為 0），載入記錄後停在找到魚的對話 */
     const catchFirstFish = async (wrapper, answers = {}) => {
       await reachBeach('iratay')
-      await pressSpace()
+      await castAndCatch()
       await answerReload(wrapper, QUESTIONS(answers))
     }
     const beachButton = (wrapper, label) =>
@@ -1358,7 +1440,7 @@ describe('Island/Home 地圖頁', () => {
     it('已經在圖鑑裡的魚改記錄：送出不再收進圖鑑', async () => {
       const wrapper = await mountPage({ collection: [{ fish_id: 1, number: 1, my: {} }] })
       await reachBeach('iratay')
-      await pressSpace()
+      await castAndCatch()
 
       await beachButton(wrapper, '改我的記錄').trigger('click')
       await answerReload(wrapper, QUESTIONS())
@@ -1372,7 +1454,7 @@ describe('Island/Home 地圖頁', () => {
     it('記錄還沒載入完成：視窗寫「載入中…」', async () => {
       const wrapper = await mountPage({ collection: [{ fish_id: 1, number: 1, my: {} }] })
       await reachBeach('iratay')
-      await pressSpace()
+      await castAndCatch()
 
       await beachButton(wrapper, '改我的記錄').trigger('click')
 
@@ -1856,7 +1938,7 @@ describe('Island/Home 地圖頁', () => {
       const wrapper = await mountAsking()
       sceneOptions().onBeachChange('yayo')
       await flushPromises()
-      await pressSpace()
+      await castAndCatch()
       inertia.reload.mock.calls.at(-1)[0].onFinish()
       await flushPromises()
 
