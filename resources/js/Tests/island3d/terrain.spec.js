@@ -1,10 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { hexVertices } from '@/island3d/hexBounds'
-import { ISLAND_DECOR, ISLAND_MAP, tribeHexes } from '@/island3d/islandMap'
+import { ISLAND_DECOR, ISLAND_MAP, roadSegments, tribeHexes } from '@/island3d/islandMap'
 import { LANDMARKS, footprintCorners, footprintGapToPoint } from '@/island3d/landmarks'
 import { paddyShape } from '@/island3d/paddyShape'
-import { INLAND_LEVEL, buildPaddies, buildRivers, buildTerrainMesh } from '@/island3d/terrain'
+import {
+  INLAND_LEVEL,
+  buildFishingGrounds,
+  buildPaddies,
+  buildRivers,
+  buildRoads,
+  buildTerrainMesh,
+} from '@/island3d/terrain'
+import { landOutline } from '@/island3d/fishingSpots'
 import {
   heightAt,
   islandHeightField,
@@ -208,5 +216,32 @@ describe('island3d/terrain 溪流（#223 驗收條件 4）', () => {
       const [left, right] = [vertexAt(i), vertexAt(i + 1)]
       expect(Math.hypot(left.x - right.x, left.z - right.z)).toBeCloseTo(1.6, 5)
     }
+  })
+})
+
+describe('island3d/terrain 釣點格的砂石與砂石小路（#233）', () => {
+  const GRAVEL = '#c9bfae'
+  const ROAD = '#ead9ae'
+
+  it('12 個釣點格各畫一塊砂石：形狀是格子裡陸地那一塊，砂石色，蓋在格子頂面上、在公路下', () => {
+    const grounds = buildFishingGrounds()
+    expect(grounds.children).toHaveLength(12)
+    grounds.children.forEach((mesh, i) => {
+      expect('#' + mesh.material.color.getHexString()).toBe(GRAVEL)
+      expect(mesh.position.y).toBeGreaterThan(0)
+      expect(mesh.position.y).toBeLessThan(0.05)
+      const position = mesh.geometry.getAttribute('position')
+      expect(position.count).toBeGreaterThanOrEqual(
+        landOutline(ISLAND_MAP.fishingSpots[i], ISLAND_MAP).length
+      )
+    })
+  })
+
+  it('公路是沙色、砂石小路是砂石色', () => {
+    const colors = buildRoads().children.map((mesh) => '#' + mesh.material.color.getHexString())
+    const roadPieces = roadSegments({ roads: ISLAND_MAP.roads }).length * 2
+    const pathPieces = roadSegments({ roads: ISLAND_MAP.paths }).length * 2
+    expect(colors.filter((c) => c === ROAD)).toHaveLength(roadPieces)
+    expect(colors.filter((c) => c === GRAVEL)).toHaveLength(pathPieces)
   })
 })

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import * as THREE from 'three'
 import {
+  buildFishingSigns,
   buildHouseholdSigns,
   buildHouseholds,
   buildLandmarks,
@@ -8,6 +9,7 @@ import {
   unitGeometry,
 } from '@/island3d/landmarkMeshes'
 import { HOUSEHOLD_KINDS, HOUSEHOLD_KIND_ORDER, HOUSEHOLDS } from '@/island3d/households'
+import { ISLAND_MAP } from '@/island3d/islandMap'
 
 // 零件的形狀（和 landmarks.spec.js 的 PART_SHAPES 一樣）
 const SHAPES = [
@@ -158,6 +160,31 @@ describe('island3d/landmarkMeshes 每一塊招牌照所在格與距離顯示（#
     showSigns(signs, { ...nearFarmers, zoom: 0 })
 
     expect(shownTexts(signs)).toEqual(['農會'])
+  })
+
+  it('釣點招牌（#233 驗收條件 9）：12 塊「釣點」在釣點格中心，照特色建築的規則（30 以內）顯示', () => {
+    const signs = buildFishingSigns(ISLAND_MAP.fishingSpots)
+    expect(signs.children).toHaveLength(12)
+    signs.children.forEach((sign, i) => {
+      expect(sign.userData.sign).toMatchObject({
+        kind: 'landmark',
+        text: '釣點',
+        x: ISLAND_MAP.fishingSpots[i].x,
+        z: ISLAND_MAP.fishingSpots[i].z,
+      })
+    })
+    const [first] = ISLAND_MAP.fishingSpots
+    const at = (gap) => ({
+      player: { x: first.x + gap, z: first.z },
+      hex: { tribe: 'iraraley', hex: 2 },
+    })
+
+    showSigns(signs, { ...at(30), zoom: 0 })
+    expect(signs.children[0].visible).toBe(true)
+    showSigns(signs, { ...at(30.1), zoom: 0 })
+    expect(signs.children[0].visible).toBe(false)
+    showSigns(signs, { ...at(0), zoom: 0.9 })
+    expect(shownTexts(signs)).toEqual([])
   })
 
   it('拉遠超過一半：每一塊都隱藏；拉回來再照所在格顯示', () => {

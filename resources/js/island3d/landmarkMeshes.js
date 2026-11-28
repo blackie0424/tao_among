@@ -11,7 +11,7 @@ const PYRAMID_RADIUS = Math.SQRT1_2
 const PYRAMID_SIDES = 4
 // 招牌在畫面上這麼大（畫面高度的比例）
 const SIGN_SCREEN_HEIGHT = 0.03
-const BEACH_SIGN_TEXT = '海邊'
+const FISHING_SIGN_TEXT = '釣點'
 
 // 平放的圓框：管子的半徑是外徑的這個比例
 const RING_TUBE = 0.1
@@ -230,21 +230,21 @@ export function buildHouseholds(households = HOUSEHOLDS) {
   return group
 }
 
-// #232 海邊招牌離地多高
-const BEACH_SIGN_HEIGHT = 2
+// #233 釣點招牌離地多高（同 #232 的海邊招牌）
+const FISHING_SIGN_HEIGHT = 2
 
 /**
- * 海邊的招牌（#232 驗收條件 1）：每個海邊一塊「海邊」，和特色建築一樣只在附近顯示（kind landmark）。
- * 回傳招牌的群組（給 showSigns 用）
+ * 釣點的招牌（#233 驗收條件 9，取代 #232 的海邊招牌）：每個釣點格中心一塊「釣點」，和特色建築一樣只在附近顯示
+ * （kind landmark）。回傳招牌的群組（給 showSigns 用）
  */
-export function buildBeachSigns(beaches) {
-  const material = signMaterial(BEACH_SIGN_TEXT)
+export function buildFishingSigns(fishingSpots) {
+  const material = signMaterial(FISHING_SIGN_TEXT)
   const signs = new THREE.Group()
-  beaches.forEach(({ tribe, x, z }) =>
+  fishingSpots.forEach(({ tribe, x, z }) =>
     signs.add(
-      signSprite(material, BEACH_SIGN_HEIGHT, {
+      signSprite(material, FISHING_SIGN_HEIGHT, {
         kind: 'landmark',
-        text: BEACH_SIGN_TEXT,
+        text: FISHING_SIGN_TEXT,
         tribe,
         x,
         z,

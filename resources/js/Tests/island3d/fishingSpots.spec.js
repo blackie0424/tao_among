@@ -9,6 +9,8 @@ import {
   WATER_EDGE_DISTANCE,
   fishingLandings,
   fishingSpotAt,
+  landOutline,
+  seaDirection,
   waterEdgeAt,
   waterEdgeTarget,
 } from '@/island3d/fishingSpots'
@@ -271,5 +273,36 @@ describe('水邊（#233 驗收條件 5）', () => {
     const [boat] = ISLAND_DECOR.boats
     expect(waterEdgeTarget(boat, ISLAND_MAP)).toBeNull()
     expect(waterEdgeTarget(landing, ISLAND_MAP)).toBeNull()
+  })
+})
+
+describe('釣點格的砂石與面海方向（#233 驗收條件 6、7 的畫面）', () => {
+  const polygonArea = (polygon) =>
+    Math.abs(
+      polygon.reduce((sum, a, i) => {
+        const b = polygon[(i + 1) % polygon.length]
+        return sum + a.x * b.z - b.x * a.z
+      }, 0)
+    ) / 2
+  const hexArea = (3 * Math.sqrt(3) * hexRadius * hexRadius) / 2
+
+  it('砂石的形狀＝格子和海岸線以內的交集：每個頂點在格子裡、在陸地上，面積和陸地比例相差 5% 內', () => {
+    fishingSpots.forEach((spot) => {
+      const outline = landOutline(spot, ISLAND_MAP)
+      expect(outline.length).toBeGreaterThanOrEqual(3)
+      outline.forEach((p) => {
+        expect(isInsideHex(p, hexRadius + 1e-6, spot)).toBe(true)
+        expect(onLand(p) || coastGap(p) < 1e-6).toBe(true)
+      })
+      expect(Math.abs(polygonArea(outline) / hexArea - landShare(spot))).toBeLessThan(0.05)
+    })
+  })
+
+  it('面海方向：從水邊落點朝最近的海岸點，長度 1；往那個方向 3 單位是海', () => {
+    fishingLandings(ISLAND_MAP).forEach((landing) => {
+      const toward = seaDirection(landing, ISLAND_MAP)
+      expect(Math.hypot(toward.x, toward.z)).toBeCloseTo(1, 9)
+      expect(onLand({ x: landing.x + toward.x * 3, z: landing.z + toward.z * 3 })).toBe(false)
+    })
   })
 })
