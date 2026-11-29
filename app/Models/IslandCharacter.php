@@ -37,55 +37,66 @@ class IslandCharacter extends Model
     }
 
     /**
-     * #232 把海邊拿到的魚收進圖鑑：自己部落要有這條魚的記錄才收（回傳 false）；
-     * 已經收過的不變（收集時間維持第一次）。
+     * #232 把海邊看過的魚收進圖鑑（#247 起不必先寫過）；已經收過的不變（收集時間維持第一次）。
      */
-    public function collect(Fish $fish): bool
+    public function collect(Fish $fish): void
     {
-        // 檢查時鎖住那一筆記錄：同時在清空或刪除它的寫入會先完成，這裡才判斷，檢查與新增之間不會被改掉
-        return DB::transaction(function () use ($fish) {
-            if (! FishTribeResponse::hasRecord($this->user_id, $fish->id, $this->tribe, lock: true)) {
-                return false;
-            }
-            IslandCollectedFish::insertOrIgnore([[
-                'island_character_id' => $this->id,
-                'fish_id' => $fish->id,
-                'collected_at' => now(),
-                'created_at' => now(),
-                'updated_at' => now(),
-            ]]);
-            // #243 收進圖鑑的魚離開網袋（已經收過、重複呼叫時也是）
-            $this->netFish()->where('fish_id', $fish->id)->delete();
-
-            return true;
-        });
+        $this->collectAt($fish->id, now());
     }
 
-    /** #243 網袋：釣起、還不認得、帶回部落問的魚 */
+    /** #243 網袋：釣起、帶回去問家人的魚，一筆一格 */
     public function netFish(): HasMany
     {
         return $this->hasMany(IslandNetFish::class);
     }
 
     /**
-     * #243 放進網袋：滿了（未軟刪除的魚已有 NET_CAPACITY 條）回傳 false；
-     * 已經在網袋的不變（不重複、不改放進的時間，也不算新的一條）。
+     * #243 放進網袋：滿了（未軟刪除的魚已有 NET_CAPACITY 格）回傳 false。
+     * #247 同一條魚也是新的一格；還不在圖鑑的同一次寫入一起收進圖鑑（收集時間＝放進時間）。
      */
     public function putInNet(Fish $fish): bool
     {
         // 鎖住角色那一列再數：兩個分頁同時放進時，後到的要等先到的提交後才數，不會超過容量
         return DB::transaction(function () use ($fish) {
             self::whereKey($this->id)->lockForUpdate()->first();
-            if ($this->netFish()->where('fish_id', $fish->id)->exists()) {
-                return true;
-            }
             if ($this->netFish()->whereHas('fish')->count() >= self::NET_CAPACITY) {
                 return false;
             }
-            IslandNetFish::create(['island_character_id' => $this->id, 'fish_id' => $fish->id, 'netted_at' => now()]);
+            $now = now();
+            IslandNetFish::create(['island_character_id' => $this->id, 'fish_id' => $fish->id, 'netted_at' => $now]);
+            $this->collectAt($fish->id, $now);
 
             return true;
         });
+    }
+
+    /**
+     * #247 從網袋拿出這條魚一格（放回海裡、問家人）：最早放進的那一格，同時間依網袋紀錄編號；
+     * 不在網袋時不做事。鎖住角色那一列再挑，兩個請求同時拿同一條時各拿一格。
+     */
+    public function takeFromNet(int $fishId): void
+    {
+        DB::transaction(function () use ($fishId) {
+            self::whereKey($this->id)->lockForUpdate()->first();
+            $this->netFish()
+                ->where('fish_id', $fishId)
+                ->orderBy('netted_at')
+                ->orderBy('id')
+                ->first()
+                ?->delete();
+        });
+    }
+
+    /** 收進圖鑑；已經收過的略過（角色＋魚唯一），收集時間維持第一次 */
+    private function collectAt(int $fishId, \DateTimeInterface $at): void
+    {
+        IslandCollectedFish::insertOrIgnore([[
+            'island_character_id' => $this->id,
+            'fish_id' => $fishId,
+            'collected_at' => $at,
+            'created_at' => $at,
+            'updated_at' => $at,
+        ]]);
     }
 
     /**

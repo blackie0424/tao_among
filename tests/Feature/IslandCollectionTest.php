@@ -10,7 +10,7 @@ use Illuminate\Support\Carbon;
 
 uses(RefreshDatabase::class);
 
-// #232：初學者的圖鑑——海邊拿到的魚，自己部落記下至少一題就收進圖鑑
+// #232：圖鑑——海邊看過的魚收進圖鑑（#247 起不必先寫過）
 
 function collector(string $tribe = 'yayo', string $name = '阿海'): User
 {
@@ -70,16 +70,16 @@ it('#232 「有回答」＝叫法、分類、處理方式至少一欄有值；�
     '只有處理方式「我不知道」' => [['processing_method' => '我不知道']],
 ]);
 
-it('#232 只有錄音、三欄都空、或只有別的部落的回答：拒收，顯示「先記下至少一題」', function (?array $answer, string $tribe) {
+it('#247 AC 1 沒寫過也收進圖鑑：沒有回答、只有錄音、三欄都空、只有別的部落的回答', function (?array $answer, string $tribe) {
     $player = collector('yayo');
     $fish = Fish::factory()->create();
     if ($answer !== null) {
         recordOf($player, $fish, $tribe, $answer);
     }
 
-    collect232($player, $fish->id)->assertSessionHasErrors(['fish' => '先記下至少一題']);
+    collect232($player, $fish->id)->assertRedirect()->assertSessionHasNoErrors();
 
-    expect(collectedIds($player))->toBe([]);
+    expect(collectedIds($player))->toBe([$fish->id]);
 })->with([
     '沒有回答' => [null, 'yayo'],
     '只有錄音' => [['recording_filename' => 'a.webm', 'recording_seconds' => 3], 'yayo'],
@@ -101,15 +101,15 @@ it('#232 同一條魚再收一次：不新增、不改收集時間', function ()
         ->and(IslandCollectedFish::first()->collected_at->toDateTimeString())->toBe('2026-11-28 20:00:00');
 });
 
-it('#232 只收進自己的角色：別人的回答不能讓我收', function () {
+it('#232 只收進自己的角色：別人的圖鑑不變', function () {
     $player = collector('yayo', '甲');
     $other = collector('yayo', '乙');
     $fish = Fish::factory()->create();
-    recordOf($other, $fish, 'yayo', ['food_category' => 'oyod']);
 
-    collect232($player, $fish->id)->assertSessionHasErrors('fish');
+    collect232($player, $fish->id)->assertSessionHasNoErrors();
 
-    expect(IslandCollectedFish::count())->toBe(0);
+    expect(collectedIds($player))->toBe([$fish->id])
+        ->and(collectedIds($other))->toBe([]);
 });
 
 it('#232 軟刪除或不存在的魚回 404', function () {

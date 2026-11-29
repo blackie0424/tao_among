@@ -1,7 +1,7 @@
 <template>
   <!-- #232 記錄視窗：玩家用自己的方式記這條魚（叫法、分類、處理方式），算進角色自己的部落；
-       只列選項、不顯示這個部落的結果。點選項就送出那一題（同作答頁），成功發出 sent。
-       collectable 時上方有「收進圖鑑」（發出 collect）；collectNotice 是收進圖鑑失敗或被拒的提示 -->
+       只列選項、不顯示這個部落的結果。點選項就送出那一題（同作答頁）。
+       #247 不再有「收進圖鑑」：看過的魚釣起時就在圖鑑 -->
   <div
     data-testid="record-panel"
     role="dialog"
@@ -25,21 +25,6 @@
           </h2>
           <p class="text-elder-aux">你自己怎麼說這條魚？點一下就記下</p>
         </div>
-      </div>
-
-      <div v-if="collectable || collectNotice" class="mt-3 rounded-island bg-white p-3">
-        <p v-if="collectNotice" role="alert" class="mb-2 text-elder-body font-bold text-red-700">
-          {{ collectNotice }}
-        </p>
-        <button
-          v-if="collectable"
-          type="button"
-          :disabled="locked"
-          :class="primaryButton"
-          @click="emit('collect')"
-        >
-          {{ waitSeconds > 0 ? submitLabel : '收進圖鑑' }}
-        </button>
       </div>
 
       <div v-if="questions === null && loadFailed" class="mt-4 space-y-2">
@@ -115,18 +100,12 @@ const props = defineProps({
   nameMaxLength: { type: Number, required: true },
   // 寫入後要重新拿的資料
   reloadOnly: { type: Array, required: true },
-  collectable: { type: Boolean, default: false },
-  collectNotice: { type: String, default: null },
-  // 上層正在收進圖鑑：收完才能關（送出第一題到收進圖鑑是同一段，中途關掉會漏收）
-  collecting: { type: Boolean, default: false },
   // 三題讀不到（載入失敗）：顯示「讀不到你的記錄」與「再試一次」（發出 retry）
   loadFailed: { type: Boolean, default: false },
 })
-const emit = defineEmits(['close', 'sent', 'collect', 'retry'])
+const emit = defineEmits(['close', 'retry'])
 
 const TAB_LABELS = { name: '叫法', food_category: '分類', processing_method: '處理' }
-const primaryButton =
-  'flex min-h-touch-primary w-full items-center justify-center rounded-island bg-island-accent px-4 text-elder-body font-bold text-white disabled:opacity-50'
 const secondaryButton =
   'flex min-h-touch-primary items-center justify-center rounded-island border-2 border-island-line bg-white px-4 text-elder-body font-bold disabled:opacity-50'
 
@@ -136,8 +115,8 @@ const form = useForm({ question: '', value: '' })
 const { waitSeconds, initialWaitSeconds } = useRateLimitCountdown()
 
 const current = computed(() => props.questions.find((q) => q.key === activeKey.value))
-const locked = computed(() => form.processing || props.collecting || waitSeconds.value > 0)
-const closable = computed(() => !form.processing && !props.collecting)
+const locked = computed(() => form.processing || waitSeconds.value > 0)
+const closable = computed(() => !form.processing)
 
 function close() {
   if (closable.value) emit('close')
@@ -165,7 +144,6 @@ function send(value) {
     only: props.reloadOnly,
     onSuccess: () => {
       supplementing.value = false
-      emit('sent')
     },
   })
 }

@@ -31,10 +31,10 @@ class IslandNetController extends Controller
         return back();
     }
 
-    /** 放回海裡：不在網袋時不做事 */
+    /** 拿出一格（放回海裡、#247 問家人）：最早放進的那一格；不在網袋時不做事 */
     public function destroy(Request $request, int $fish): RedirectResponse
     {
-        $this->characterOf($request)->netFish()->where('fish_id', $fish)->delete();
+        $this->characterOf($request)->takeFromNet($fish);
 
         return back();
     }

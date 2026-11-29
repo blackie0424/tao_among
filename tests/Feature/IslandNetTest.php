@@ -11,7 +11,8 @@ use Illuminate\Support\Carbon;
 
 uses(RefreshDatabase::class);
 
-// #243：網袋——釣起不認得的魚放進網袋（最多 3 條、存伺服器），帶回部落問，收進圖鑑時離開網袋
+// #243：網袋——釣起的魚放進網袋（最多 3 格、存伺服器），帶回部落問
+// #247：同一條魚可佔好幾格、放進時一起收進圖鑑、問家人或放回海裡一次拿出最早的一格
 
 function netPlayer(string $tribe = 'yayo', string $name = '阿海'): User
 {
@@ -88,7 +89,7 @@ it('#243 網袋裡被軟刪除的魚不佔容量：另外 2 條加上軟刪除�
     expect(netFishIds($player))->toContain($fourth->id);
 });
 
-it('#243 同一條魚已在網袋：不重複、不改放進的時間', function () {
+it('#247 AC 2 同一條魚已在網袋再放：新的一格，原本那格的時間不變', function () {
     $player = netPlayer();
     $fish = Fish::factory()->create();
     netAt($player, $fish, '2026-11-29 08:00:00');
@@ -96,20 +97,58 @@ it('#243 同一條魚已在網袋：不重複、不改放進的時間', function
 
     putInNet($player, $fish->id)->assertSessionHasNoErrors();
 
-    expect(IslandNetFish::count())->toBe(1)
-        ->and(IslandNetFish::first()->netted_at->toDateTimeString())->toBe('2026-11-29 08:00:00');
+    expect(netFishIds($player))->toBe([$fish->id, $fish->id])
+        ->and(IslandNetFish::orderBy('id')->pluck('netted_at')->map->toDateTimeString()->all())
+        ->toBe(['2026-11-29 08:00:00', '2026-11-29 09:00:00']);
 });
 
-it('#243 網袋滿了時再放已在網袋的那條：不算新的一條，不拒收', function () {
+it('#247 AC 2 網袋滿了時再放已在網袋的那條：也拒收', function () {
     $player = netPlayer();
     $fish = Fish::factory()->count(3)->create();
     foreach ($fish as $one) {
         netAt($player, $one, '2026-11-29 08:00:00');
     }
 
-    putInNet($player, $fish[0]->id)->assertSessionHasNoErrors();
+    putInNet($player, $fish[0]->id)->assertSessionHasErrors(['fish' => '網袋滿了，先回部落問問看']);
 
     expect(IslandNetFish::count())->toBe(3);
+});
+
+it('#247 AC 2 放進網袋時還不在圖鑑：一起收進圖鑑，收集時間是放進的時間', function () {
+    Carbon::setTestNow('2026-11-29 09:00:00');
+    $player = netPlayer();
+    $fish = Fish::factory()->create();
+
+    putInNet($player, $fish->id)->assertSessionHasNoErrors();
+
+    $row = IslandCollectedFish::firstOrFail();
+    expect($row->island_character_id)->toBe(netCharacterOf($player)->id)
+        ->and($row->fish_id)->toBe($fish->id)
+        ->and($row->collected_at->toDateTimeString())->toBe('2026-11-29 09:00:00');
+});
+
+it('#247 AC 2 放進網袋時已在圖鑑：收集時間不變、不重複', function () {
+    $player = netPlayer();
+    $fish = Fish::factory()->create();
+    IslandCollectedFish::create(['island_character_id' => netCharacterOf($player)->id, 'fish_id' => $fish->id, 'collected_at' => '2026-11-28 10:00:00']);
+    Carbon::setTestNow('2026-11-29 09:00:00');
+
+    putInNet($player, $fish->id)->assertSessionHasNoErrors();
+
+    expect(IslandCollectedFish::count())->toBe(1)
+        ->and(IslandCollectedFish::first()->collected_at->toDateTimeString())->toBe('2026-11-28 10:00:00');
+});
+
+it('#247 AC 2 網袋滿了被拒收：圖鑑也不新增', function () {
+    $player = netPlayer();
+    foreach (Fish::factory()->count(3)->create() as $fish) {
+        netAt($player, $fish, '2026-11-29 08:00:00');
+    }
+    $fourth = Fish::factory()->create();
+
+    putInNet($player, $fourth->id)->assertSessionHasErrors('fish');
+
+    expect(IslandCollectedFish::count())->toBe(0);
 });
 
 it('#243 軟刪除的魚不能放進網袋：驗證錯誤「這條魚已經不在了」', function () {
@@ -182,6 +221,30 @@ it('#243 放回海裡：那條離開網袋、回上一頁；不在網袋時不�
     expect(netFishIds($player))->toBe([$b->id]);
 });
 
+it('#247 AC 3 同一條魚有好幾格：一次只拿出最早放進的那一格', function () {
+    $player = netPlayer();
+    $fish = Fish::factory()->create();
+    netAt($player, $fish, '2026-11-29 09:00:00');
+    netAt($player, $fish, '2026-11-29 08:00:00');
+
+    releaseFromNet($player, $fish->id)->assertRedirect()->assertSessionHasNoErrors();
+
+    expect(IslandNetFish::pluck('netted_at')->map->toDateTimeString()->all())->toBe(['2026-11-29 09:00:00']);
+});
+
+it('#247 AC 3 同一秒放進的兩格：先拿紀錄編號小的', function () {
+    $player = netPlayer();
+    $fish = Fish::factory()->create();
+    netAt($player, $fish, '2026-11-29 08:00:00');
+    netAt($player, $fish, '2026-11-29 08:00:00');
+    [$first, $second] = IslandNetFish::orderBy('id')->pluck('id')->all();
+
+    releaseFromNet($player, $fish->id);
+
+    expect(IslandNetFish::pluck('id')->all())->toBe([$second])
+        ->and($first)->toBeLessThan($second);
+});
+
 it('#243 放回海裡只動自己的網袋', function () {
     $player = netPlayer('yayo', '甲');
     $other = netPlayer('yayo', '乙');
@@ -193,43 +256,21 @@ it('#243 放回海裡只動自己的網袋', function () {
     expect(netFishIds($other))->toBe([$fish->id]);
 });
 
-// AC 2：收進圖鑑時離開網袋
+// #247 AC 1：收進圖鑑不再讓魚離開網袋（#243 AC 2 前半拿掉）
 
-it('#243 收進圖鑑成功：那條魚同時離開網袋', function () {
+it('#247 AC 1 收進圖鑑（有寫、沒寫都一樣）：網袋不變', function (bool $written) {
     $player = netPlayer('yayo');
     $fish = Fish::factory()->create();
     netAt($player, $fish, '2026-11-29 08:00:00');
-    FishTribeResponse::create(['user_id' => $player->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'food_category' => 'oyod']);
+    if ($written) {
+        FishTribeResponse::create(['user_id' => $player->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'food_category' => 'oyod']);
+    }
 
     test()->actingAs($player)->post("/island/collection/{$fish->id}")->assertSessionHasNoErrors();
 
-    expect(netFishIds($player))->toBe([])
+    expect(netFishIds($player))->toBe([$fish->id])
         ->and(IslandCollectedFish::where('fish_id', $fish->id)->exists())->toBeTrue();
-});
-
-it('#243 收進圖鑑被拒（自己部落沒有回答）：網袋不變', function () {
-    $player = netPlayer('yayo');
-    $fish = Fish::factory()->create();
-    netAt($player, $fish, '2026-11-29 08:00:00');
-
-    test()->actingAs($player)->post("/island/collection/{$fish->id}")->assertSessionHasErrors('fish');
-
-    expect(netFishIds($player))->toBe([$fish->id]);
-});
-
-it('#243 已在圖鑑的魚再收一次：離開網袋，收集時間不變', function () {
-    $player = netPlayer('yayo');
-    $fish = Fish::factory()->create();
-    IslandCollectedFish::create(['island_character_id' => netCharacterOf($player)->id, 'fish_id' => $fish->id, 'collected_at' => '2026-11-28 10:00:00']);
-    netAt($player, $fish, '2026-11-29 08:00:00');
-    FishTribeResponse::create(['user_id' => $player->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'food_category' => 'oyod']);
-    Carbon::setTestNow('2026-11-29 09:00:00');
-
-    test()->actingAs($player)->post("/island/collection/{$fish->id}")->assertSessionHasNoErrors();
-
-    expect(netFishIds($player))->toBe([])
-        ->and(IslandCollectedFish::first()->collected_at->toDateTimeString())->toBe('2026-11-28 10:00:00');
-});
+})->with(['有寫' => [true], '沒寫' => [false]]);
 
 it('#243 魚被硬刪除：網袋那一筆跟著刪除', function () {
     $player = netPlayer();
@@ -257,6 +298,16 @@ it('#243 /island 帶網袋：依放進的時間排（同時間依編號），不
     $c->delete();
 
     expect(netHomeProps($player)['net'])->toBe([$b->id, $a->id]);
+});
+
+it('#247 AC 4 /island 的網袋一格一筆：同一條魚可出現多次，依放進的時間、同時間依編號排', function () {
+    $player = netPlayer();
+    [$a, $b] = Fish::factory()->count(2)->create()->all();
+    netAt($player, $a, '2026-11-29 09:00:00');
+    netAt($player, $b, '2026-11-29 08:00:00');
+    netAt($player, $a, '2026-11-29 08:00:00');
+
+    expect(netHomeProps($player)['net'])->toBe([$b->id, $a->id, $a->id]);
 });
 
 it('#243 /island 的網袋只有自己角色的；沒放過是空的', function () {

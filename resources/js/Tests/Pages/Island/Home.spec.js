@@ -1119,6 +1119,8 @@ describe('Island/Home 地圖頁', () => {
     /** 亂數固定：0 抽到第一條（編號 1）、0.99 抽到最後一條（編號 14） */
     const fixRandom = (value) => vi.spyOn(Math, 'random').mockReturnValue(value)
     const npcLine = (wrapper) => wrapper.get('[data-testid="npc-line"]').text()
+    // 規格修訂 1：「這條要帶回去嗎？」與選完之後的話是玩家自己說
+    const playerLine = (wrapper) => wrapper.get('[data-testid="player-line"]').text()
     const buttonTexts = (wrapper) =>
       wrapper.findAll('[data-testid="beach-actions"] button').map((button) => button.text())
     const beachButton = (wrapper, label) =>
@@ -1132,25 +1134,20 @@ describe('Island/Home 地圖頁', () => {
       netArea(wrapper)
         .findAll('[data-testid="net-fish"] img')
         .map((img) => img.attributes('src'))
-    /** #243 甩竿釣起一條魚，按到 ② 叔叔「這條你認得嗎？」 */
+    const catchNoticeOf = (wrapper) => wrapper.get('[data-testid="catch-notice"]').text()
+    /** #247 釣起時的圖鑑寫入成功：回應帶回 collection */
+    const collectReturns = async (wrapper, collection) => {
+      const options = inertia.post.mock.calls.at(-1)[2]
+      await wrapper.setProps({ collection })
+      options.onSuccess()
+      options.onFinish()
+      await flushPromises()
+    }
+    /** #243 甩竿釣起一條魚，按到 ② 叔叔「這條要帶回去嗎？」 */
     const catchAndAsk = async () => {
       await castAndCatch()
       await pressSpace()
     }
-    /** 記錄視窗資料的 partial reload 回來：setProps 換成這條魚的三題，再呼叫 onSuccess */
-    const answerReload = async (wrapper, questions) => {
-      const options = inertia.reload.mock.calls.at(-1)[0]
-      await wrapper.setProps({ record_questions: questions })
-      options.onSuccess?.()
-      options.onFinish?.()
-      await flushPromises()
-    }
-    const QUESTIONS = (answers = {}) =>
-      ['name', 'food_category', 'processing_method'].map((key) => ({
-        key,
-        options: ['x'],
-        my_answer: answers[key] ?? null,
-      }))
 
     afterEach(() => vi.restoreAllMocks())
 
@@ -1283,7 +1280,7 @@ describe('Island/Home 地圖頁', () => {
       expect(() => onCastDone()).not.toThrow()
     })
 
-    it('#243 釣起一條魚：①「你找到一條魚！」＋照片（不寫魚名）→ ② 釣魚的叔叔「這條你認得嗎？」，句子跑完才出現按鈕（AC 4）', async () => {
+    it('#247 釣起一條魚：①「你找到一條魚！」＋照片（不寫魚名）→ ② 自己說「這條要帶回去嗎？」，句子跑完才出現「帶回去」「放回海裡」（AC 5）', async () => {
       fixRandom(0)
       const wrapper = await mountPage()
       await reachBeach('iratay')
@@ -1293,36 +1290,199 @@ describe('Island/Home 地圖頁', () => {
       expect(wrapper.get('[data-testid="found-photo"]').attributes('src')).toBe('/k.jpg')
       expect(dialog(wrapper).text()).not.toContain('魚K')
       expect(buttonTexts(wrapper)).toEqual([])
+      await collectReturns(wrapper, [{ fish_id: 1, number: 1, my: {} }])
 
       await pressSpaceOnce()
       expect(buttonTexts(wrapper)).toEqual([])
       await finishTyping()
-      expect(npcLine(wrapper)).toBe('這條你認得嗎？')
-      expect(dialog(wrapper).text()).toContain('釣魚的叔叔')
+      expect(playerLine(wrapper)).toBe('這條要帶回去嗎？')
+      // 規格修訂 1：自己對自己說，說話的人是角色名、叔叔不插話
+      expect(dialog(wrapper).get('[data-testid="spot-dialog-speaker"]').text()).toBe('阿海')
+      expect(dialog(wrapper).text()).not.toContain('釣魚的叔叔')
       expect(wrapper.get('[data-testid="found-photo"]').attributes('src')).toBe('/k.jpg')
-      expect(buttonTexts(wrapper)).toEqual(['我認得，記下來', '不認得，放進網袋'])
+      expect(buttonTexts(wrapper)).toEqual(['帶回去', '放回海裡'])
     })
 
-    it('#243 釣到的魚在玩家選擇之前不存瀏覽器、不寫伺服器（AC 4）', async () => {
+    it('#247 照片出現時寫入圖鑑：送 POST /island/collection/{fish}、只重新取圖鑑；不存瀏覽器、不寫網袋（AC 1、5）', async () => {
       fixRandom(0)
-      const wrapper = await mountPage()
+      await mountPage()
       await reachBeach('iratay')
 
-      await catchAndAsk()
+      await castAndCatch()
 
+      expect(inertia.post).toHaveBeenCalledTimes(1)
+      const [url, , options] = inertia.post.mock.calls[0]
+      expect(url).toBe('/island/collection/1')
+      expect(options.only).toEqual(['collection'])
+      // 不被接著按的「帶回去」（另一個寫入）中斷
+      expect(options.async).toBe(true)
       expect(window.localStorage.length).toBe(0)
-      expect(inertia.post).not.toHaveBeenCalled()
-      expect(inertia.reload).not.toHaveBeenCalled()
-      expect(wrapper.text()).not.toContain('你手上已經有一條魚了')
     })
 
-    it('#243「不認得，放進網袋」：送到網袋、只重新取網袋與圖鑑；成功後叔叔說「放進網袋了，帶回去問家裡的人。」，再按關掉（AC 4、6）', async () => {
+    it('#247 寫入成功、這一頁原本的圖鑑沒有這條：照片下一行「記進圖鑑了（第 N 條）」，N 是取回的圖鑑裡的編號（AC 5）', async () => {
+      fixRandom(0)
+      const wrapper = await mountPage({ collection: COLLECTION_A_B })
+      await reachBeach('iratay')
+      await castAndCatch()
+      expect(wrapper.find('[data-testid="catch-notice"]').exists()).toBe(false)
+
+      await collectReturns(wrapper, [...COLLECTION_A_B, { fish_id: 1, number: 3, my: {} }])
+
+      expect(catchNoticeOf(wrapper)).toBe('記進圖鑑了（第 3 條）')
+      await pressSpace()
+      expect(catchNoticeOf(wrapper)).toBe('記進圖鑑了（第 3 條）')
+    })
+
+    it('#247 這一頁原本的圖鑑就有這條：不送寫入，照片下一行「圖鑑第 N 條」（AC 5）', async () => {
+      fixRandom(0)
+      const wrapper = await mountPage({
+        collection: [
+          { fish_id: 2, number: 1, my: {} },
+          { fish_id: 1, number: 2, my: { food_category: 'oyod' } },
+        ],
+      })
+      await reachBeach('iratay')
+
+      await castAndCatch()
+
+      expect(inertia.post).not.toHaveBeenCalled()
+      expect(catchNoticeOf(wrapper)).toBe('圖鑑第 2 條')
+    })
+
+    it('#247 圖鑑寫入被拒（驗證錯誤）：「沒記進圖鑑」＋伺服器訊息，按鈕照常能按（AC 5）', async () => {
+      fixRandom(0)
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+      await castAndCatch()
+
+      const options = inertia.post.mock.calls.at(-1)[2]
+      options.onError({ fish: '這條魚找不到了' })
+      options.onFinish()
+      await flushPromises()
+      await pressSpace()
+
+      expect(catchNoticeOf(wrapper)).toBe('沒記進圖鑑：這條魚找不到了')
+      expect(inertia.reload).not.toHaveBeenCalled()
+      expect(beachButton(wrapper, '帶回去').attributes('disabled')).toBeUndefined()
+      expect(beachButton(wrapper, '放回海裡').attributes('disabled')).toBeUndefined()
+    })
+
+    it('#247 圖鑑寫入被限流：「沒記進圖鑑」＋倒數，不重新取；倒數只出現在照片下一行（AC 5）', async () => {
+      fixRandom(0)
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+      await castAndCatch()
+
+      limitedBy(30)
+      inertia.post.mock.calls.at(-1)[2].onFinish()
+      await flushPromises()
+
+      expect(catchNoticeOf(wrapper)).toBe('沒記進圖鑑：送出太多次了，請等 30 秒再試')
+      expect(inertia.reload).not.toHaveBeenCalled()
+      // 到 ② 叔叔問：倒數仍只在照片下一行（字跑完要快轉時間，倒數會結束，所以不等字跑完）
+      await pressSpaceOnce()
+      expect(wrapper.find('[data-testid="beach-notice"]').exists()).toBe(false)
+      expect(catchNoticeOf(wrapper)).toBe('沒記進圖鑑：送出太多次了，請等 30 秒再試')
+    })
+
+    it('#247 圖鑑寫入被限流：倒數期間「帶回去」「放回海裡」照常能按，按「帶回去」照樣送網袋（AC 5，安西第 2 步審查 1）', async () => {
+      fixRandom(0)
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+      await castAndCatch()
+      limitedBy(30)
+      inertia.post.mock.calls.at(-1)[2].onFinish()
+      await flushPromises()
+
+      // 字跑完要快轉時間會讓倒數結束，所以直接按到 ② 並把句子整句顯示，不快轉
+      await pressSpaceOnce()
+      await pressSpaceOnce()
+      expect(catchNoticeOf(wrapper)).toBe('沒記進圖鑑：送出太多次了，請等 30 秒再試')
+      expect(beachButton(wrapper, '帶回去').attributes('disabled')).toBeUndefined()
+      expect(beachButton(wrapper, '放回海裡').attributes('disabled')).toBeUndefined()
+
+      await beachButton(wrapper, '帶回去').trigger('click')
+      expect(inertia.post.mock.calls.at(-1)[0]).toBe('/island/net/1')
+    })
+
+    it('#247 圖鑑寫入結果不知道、重新取回有這條：一律寫「圖鑑第 N 條」，不說是這次記進的（AC 5、質疑 4）', async () => {
+      fixRandom(0)
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+      await castAndCatch()
+
+      inertia.post.mock.calls.at(-1)[2].onFinish()
+      await flushPromises()
+      const reload = inertia.reload.mock.calls.at(-1)[0]
+      expect(reload.only).toEqual(['collection'])
+      await wrapper.setProps({ collection: [{ fish_id: 1, number: 1, my: {} }] })
+      reload.onSuccess()
+      reload.onFinish()
+      await flushPromises()
+
+      expect(catchNoticeOf(wrapper)).toBe('圖鑑第 1 條')
+    })
+
+    it('#247 圖鑑寫入結果不知道、重新取回沒有這條：「沒記進圖鑑」（AC 5）', async () => {
+      fixRandom(0)
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+      await castAndCatch()
+
+      inertia.post.mock.calls.at(-1)[2].onFinish()
+      await flushPromises()
+      const reload = inertia.reload.mock.calls.at(-1)[0]
+      reload.onSuccess()
+      reload.onFinish()
+      await flushPromises()
+
+      expect(catchNoticeOf(wrapper)).toBe('沒記進圖鑑')
+    })
+
+    it('#247 圖鑑寫入結果不知道、重新取也失敗：照片下一行不顯示，按鈕照常能按（AC 5）', async () => {
+      fixRandom(0)
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+      await castAndCatch()
+
+      inertia.post.mock.calls.at(-1)[2].onFinish()
+      await flushPromises()
+      inertia.reload.mock.calls.at(-1)[0].onFinish()
+      await flushPromises()
+      await pressSpace()
+
+      expect(wrapper.find('[data-testid="catch-notice"]').exists()).toBe(false)
+      expect(buttonTexts(wrapper)).toEqual(['帶回去', '放回海裡'])
+      expect(beachButton(wrapper, '帶回去').attributes('disabled')).toBeUndefined()
+    })
+
+    it('#247 上一條的圖鑑寫入晚回來時已經釣起下一條：不顯示在下一條', async () => {
+      const random = fixRandom(0)
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+      await castAndCatch()
+      const first = inertia.post.mock.calls.at(-1)[2]
+      await pressSpace()
+      await pressSpace()
+
+      random.mockReturnValue(0.99)
+      await castAndCatch()
+      await wrapper.setProps({ collection: [{ fish_id: 1, number: 1, my: {} }] })
+      first.onSuccess()
+      first.onFinish()
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="catch-notice"]').exists()).toBe(false)
+      expect(inertia.post.mock.calls.at(-1)[0]).toBe('/island/collection/14')
+    })
+
+    it('#247「帶回去」：送到網袋、只重新取網袋與圖鑑；成功後自己說「放進網袋了，帶回去問家裡的人。」，再按關掉（AC 2、5）', async () => {
       fixRandom(0)
       const wrapper = await mountPage()
       await reachBeach('iratay')
       await catchAndAsk()
 
-      await beachButton(wrapper, '不認得，放進網袋').trigger('click')
+      await beachButton(wrapper, '帶回去').trigger('click')
       const [url, , options] = inertia.post.mock.calls.at(-1)
       expect(url).toBe('/island/net/1')
       expect(options.only).toEqual(['net', 'collection'])
@@ -1333,8 +1493,10 @@ describe('Island/Home 地圖頁', () => {
       await flushPromises()
       await finishTyping()
 
-      expect(npcLine(wrapper)).toBe('放進網袋了，帶回去問家裡的人。')
-      expect(dialog(wrapper).text()).toContain('釣魚的叔叔')
+      expect(playerLine(wrapper)).toBe('放進網袋了，帶回去問家裡的人。')
+      // 規格修訂 1：自己對自己說，說話的人是角色名、叔叔不插話
+      expect(dialog(wrapper).get('[data-testid="spot-dialog-speaker"]').text()).toBe('阿海')
+      expect(dialog(wrapper).text()).not.toContain('釣魚的叔叔')
       expect(buttonTexts(wrapper)).toEqual([])
       expect(netArea(wrapper).text()).toContain('網袋 1 / 3')
 
@@ -1342,28 +1504,28 @@ describe('Island/Home 地圖頁', () => {
       expect(dialog(wrapper).exists()).toBe(false)
     })
 
-    it('#243 放進後網袋滿 3 條：叔叔接著說「網袋滿了，帶回部落問問看吧。」（AC 5）', async () => {
+    it('#243 放進後網袋滿 3 條：自己接著說「網袋滿了，帶回部落問問看吧。」（AC 5）', async () => {
       fixRandom(0)
       const wrapper = await mountPage({ net: [2, 14] })
       await reachBeach('iratay')
       await catchAndAsk()
 
-      await beachButton(wrapper, '不認得，放進網袋').trigger('click')
+      await beachButton(wrapper, '帶回去').trigger('click')
       const options = inertia.post.mock.calls.at(-1)[2]
       await wrapper.setProps({ net: [2, 14, 1] })
       options.onSuccess()
       options.onFinish()
       await flushPromises()
       await finishTyping()
-      expect(npcLine(wrapper)).toBe('放進網袋了，帶回去問家裡的人。')
+      expect(playerLine(wrapper)).toBe('放進網袋了，帶回去問家裡的人。')
 
       await pressSpace()
-      expect(npcLine(wrapper)).toBe('網袋滿了，帶回部落問問看吧。')
+      expect(playerLine(wrapper)).toBe('網袋滿了，帶回部落問問看吧。')
       await pressSpace()
       expect(dialog(wrapper).exists()).toBe(false)
     })
 
-    it('#243 已在網袋（也在圖鑑時以網袋優先）：多一行「網袋裡已經有這條」，只有「放回海裡」，按了關掉、不寫入（AC 4、已決 2）', async () => {
+    it('#247 已在網袋也在圖鑑：照樣是「帶回去」「放回海裡」，不再有「網袋裡已經有這條」；帶回去送網袋（同一條可以再放一格）（AC 2、5）', async () => {
       fixRandom(0)
       const wrapper = await mountPage({
         net: [1],
@@ -1372,16 +1534,21 @@ describe('Island/Home 地圖頁', () => {
       await reachBeach('iratay')
       await catchAndAsk()
 
-      expect(dialog(wrapper).text()).toContain('網袋裡已經有這條')
+      expect(dialog(wrapper).text()).not.toContain('網袋裡已經有這條')
       expect(dialog(wrapper).text()).not.toContain('圖鑑裡已經有這條')
-      expect(buttonTexts(wrapper)).toEqual(['放回海裡'])
+      expect(buttonTexts(wrapper)).toEqual(['帶回去', '放回海裡'])
 
-      await beachButton(wrapper, '放回海裡').trigger('click')
-      expect(dialog(wrapper).exists()).toBe(false)
-      expect(inertia.post).not.toHaveBeenCalled()
+      await beachButton(wrapper, '帶回去').trigger('click')
+      const [url, , options] = inertia.post.mock.calls.at(-1)
+      expect(url).toBe('/island/net/1')
+      await wrapper.setProps({ net: [1, 1] })
+      options.onSuccess()
+      options.onFinish()
+      await flushPromises()
+      expect(netArea(wrapper).text()).toContain('網袋 2 / 3')
     })
 
-    it('#243 已在圖鑑：多一行「圖鑑裡已經有這條（第 N 條）」，只有「放回海裡」；放回時叔叔說「這條你認得了，放回去讓牠長大。」（AC 4、已決 3）', async () => {
+    it('#247「放回海裡」：不寫網袋，自己說「放回去讓牠長大。」，再按關掉（AC 5）', async () => {
       fixRandom(0)
       const wrapper = await mountPage({
         collection: [
@@ -1391,41 +1558,31 @@ describe('Island/Home 地圖頁', () => {
       })
       await reachBeach('iratay')
       await catchAndAsk()
-
-      expect(dialog(wrapper).text()).toContain('圖鑑裡已經有這條（第 2 條）')
-      expect(buttonTexts(wrapper)).toEqual(['放回海裡'])
+      expect(buttonTexts(wrapper)).toEqual(['帶回去', '放回海裡'])
 
       await beachButton(wrapper, '放回海裡').trigger('click')
       await finishTyping()
-      expect(npcLine(wrapper)).toBe('這條你認得了，放回去讓牠長大。')
+      expect(playerLine(wrapper)).toBe('放回去讓牠長大。')
+      // 規格修訂 1：自己對自己說，說話的人是角色名、叔叔不插話
+      expect(dialog(wrapper).get('[data-testid="spot-dialog-speaker"]').text()).toBe('阿海')
+      expect(dialog(wrapper).text()).not.toContain('釣魚的叔叔')
       expect(inertia.post).not.toHaveBeenCalled()
+      expect(inertia.delete).not.toHaveBeenCalled()
       await pressSpace()
       expect(dialog(wrapper).exists()).toBe(false)
     })
 
-    it('#243「我認得，記下來」打開記錄視窗；沒記就關掉：回到「這條你認得嗎？」可以重選（AC 4）', async () => {
+    it('#247 海邊不再有「我認得，記下來」', async () => {
       fixRandom(0)
       const wrapper = await mountPage()
       await reachBeach('iratay')
       await catchAndAsk()
 
-      await beachButton(wrapper, '我認得，記下來').trigger('click')
-      expect(wrapper.find('[data-testid="record-panel"]').exists()).toBe(true)
-      expect(dialog(wrapper).exists()).toBe(false)
-      await answerReload(wrapper, QUESTIONS())
-
-      await wrapper
-        .findAll('[data-testid="record-panel"] button')
-        .find((b) => b.text() === '好了')
-        .trigger('click')
-      await finishTyping()
-
+      expect(buttonTexts(wrapper)).not.toContain('我認得，記下來')
       expect(wrapper.find('[data-testid="record-panel"]').exists()).toBe(false)
-      expect(npcLine(wrapper)).toBe('這條你認得嗎？')
-      expect(buttonTexts(wrapper)).toEqual(['我認得，記下來', '不認得，放進網袋'])
     })
 
-    it('#243 還沒選就關掉對話框或離開水邊：不寫入，下一次甩竿重新開始（AC 4）', async () => {
+    it('#247 還沒選就關掉對話框或離開水邊：不寫網袋（已寫入的圖鑑不收回），下一次甩竿重新開始（AC 5）', async () => {
       const random = fixRandom(0)
       const wrapper = await mountPage()
       await reachBeach('iratay')
@@ -1442,7 +1599,10 @@ describe('Island/Home 地圖頁', () => {
       await reachBeach(null)
       await reachBeach('iratay')
       expect(dialog(wrapper).exists()).toBe(false)
-      expect(inertia.post).not.toHaveBeenCalled()
+      expect(inertia.post.mock.calls.map(([url]) => url)).toEqual([
+        '/island/collection/1',
+        '/island/collection/14',
+      ])
     })
 
     it('沒有任何魚：「海裡現在沒有魚。」，沒有按鈕', async () => {
@@ -1484,26 +1644,30 @@ describe('Island/Home 地圖頁', () => {
       expect(netPhotos(two)).toEqual(['/b.jpg', '/a.jpg'])
     })
 
-    it('#243 資訊區點網袋裡的一條魚：選那條、載入它的記錄，記錄按鈕依那條的狀態（AC 6）', async () => {
+    it('#247 網袋一格一張照片：同一條魚放了兩格就有兩張、算兩格（AC 6 顯示值）', async () => {
+      const wrapper = await mountPage({ net: [2, 14, 2] })
+
+      expect(netArea(wrapper).text()).toContain('網袋 3 / 3')
+      expect(netPhotos(wrapper)).toEqual(['/a.jpg', '/b.jpg', '/a.jpg'])
+      expect(netArea(wrapper).findAll('[data-testid="net-release"]')).toHaveLength(3)
+    })
+
+    it('#247 網袋區只有「放回海裡」：不再有「記下來／收進圖鑑」與選取框，也不載入記錄（AC 6）', async () => {
       const wrapper = await mountPage({ net: [14, 2] })
-      expect(inertia.reload).toHaveBeenLastCalledWith(
-        expect.objectContaining({ data: { record_fish: 14 } })
-      )
-      await answerReload(wrapper, QUESTIONS())
-      const fishButtons = () =>
-        netArea(wrapper).findAll('[data-testid="net-fish"] button[aria-pressed]')
-      expect(fishButtons()[0].attributes('aria-pressed')).toBe('true')
 
-      await fishButtons()[1].trigger('click')
-      await flushPromises()
+      expect(wrapper.find('[data-testid="net-record"]').exists()).toBe(false)
+      expect(netArea(wrapper).find('[aria-pressed]').exists()).toBe(false)
+      expect(netArea(wrapper).text()).not.toContain('記下來')
+      expect(netArea(wrapper).text()).not.toContain('收進圖鑑')
+      expect(inertia.reload).not.toHaveBeenCalled()
+    })
 
-      expect(fishButtons()[1].attributes('aria-pressed')).toBe('true')
-      expect(inertia.reload).toHaveBeenLastCalledWith(
-        expect.objectContaining({ data: { record_fish: 2 } })
-      )
-      expect(wrapper.get('[data-testid="net-record"]').text()).toBe('載入中…')
-      await answerReload(wrapper, QUESTIONS({ food_category: 'oyod' }))
-      expect(wrapper.get('[data-testid="net-record"]').text()).toBe('收進圖鑑')
+    it('#247 網袋區同一條魚有兩格，按第二格的「放回海裡」：送 DELETE /island/net/{fish}（伺服器拿最早一格）', async () => {
+      const wrapper = await mountPage({ net: [2, 2] })
+
+      await netArea(wrapper).findAll('[data-testid="net-release"]')[1].trigger('click')
+
+      expect(inertia.delete.mock.calls.at(-1)[0]).toBe('/island/net/2')
     })
 
     it('#243 網袋裡已經不在魚清單的魚（軟刪除）不列、不算（AC 6 顯示值）', async () => {
@@ -1529,28 +1693,46 @@ describe('Island/Home 地圖頁', () => {
       expect(inertia.reload.mock.calls.some(([o]) => o.only?.includes('net'))).toBe(false)
     })
 
-    it('#243 放回海裡結果不知道：重新取網袋，還在網袋就寫「沒放回去，再按一次」（AC 6a）', async () => {
-      const wrapper = await mountPage({ net: [14] })
-      await netArea(wrapper).get('[data-testid="net-release"]').trigger('click')
+    it('#247 放回海裡結果不知道（原本 2 格）：重新取網袋，照取回的格數顯示，另寫「不確定有沒有拿出來，請看網袋的格數」，不自動重送（AC 6a、質疑 1）', async () => {
+      const wrapper = await mountPage({ net: [14, 14] })
+      await netArea(wrapper).findAll('[data-testid="net-release"]')[0].trigger('click')
       inertia.delete.mock.calls.at(-1)[1].onFinish()
       await flushPromises()
 
       const reload = inertia.reload.mock.calls.at(-1)[0]
       expect(reload.only).toEqual(['net', 'collection'])
+      await wrapper.setProps({ net: [14] })
       reload.onSuccess()
       reload.onFinish()
       await flushPromises()
 
-      expect(netArea(wrapper).text()).toContain('沒放回去，再按一次')
+      expect(netArea(wrapper).text()).toContain('網袋 1 / 3')
+      expect(netArea(wrapper).text()).toContain('不確定有沒有拿出來，請看網袋的格數')
+      expect(netArea(wrapper).text()).not.toContain('沒放回去')
+      expect(inertia.delete).toHaveBeenCalledTimes(1)
     })
 
-    it('#243 放進被拒（驗證錯誤）：叔叔說伺服器的訊息，網袋與圖鑑跟著回應重新取；再按關掉（AC 6a）', async () => {
+    it('#247 放回海裡結果不知道、取回的格數沒變：也不斷定沒拿出來（AC 6a）', async () => {
+      const wrapper = await mountPage({ net: [14, 14] })
+      await netArea(wrapper).findAll('[data-testid="net-release"]')[0].trigger('click')
+      inertia.delete.mock.calls.at(-1)[1].onFinish()
+      await flushPromises()
+      const reload = inertia.reload.mock.calls.at(-1)[0]
+      reload.onSuccess()
+      reload.onFinish()
+      await flushPromises()
+
+      expect(netArea(wrapper).text()).toContain('網袋 2 / 3')
+      expect(netArea(wrapper).text()).toContain('不確定有沒有拿出來，請看網袋的格數')
+    })
+
+    it('#243 放進被拒（驗證錯誤）：自己說伺服器的訊息，網袋與圖鑑跟著回應重新取；再按關掉（AC 6a）', async () => {
       fixRandom(0)
       const wrapper = await mountPage({ net: [2, 14] })
       await reachBeach('iratay')
       await catchAndAsk()
 
-      await beachButton(wrapper, '不認得，放進網袋').trigger('click')
+      await beachButton(wrapper, '帶回去').trigger('click')
       const options = inertia.post.mock.calls.at(-1)[2]
       // 別的分頁已經放滿：回應帶回 3 條
       await wrapper.setProps({ net: [2, 14, 99] })
@@ -1559,7 +1741,7 @@ describe('Island/Home 地圖頁', () => {
       await flushPromises()
       await finishTyping()
 
-      expect(npcLine(wrapper)).toBe('網袋滿了，先回部落問問看')
+      expect(playerLine(wrapper)).toBe('網袋滿了，先回部落問問看')
       expect(buttonTexts(wrapper)).toEqual([])
       expect(inertia.reload.mock.calls.some(([o]) => o.only?.includes('net'))).toBe(false)
       await pressSpace()
@@ -1572,7 +1754,7 @@ describe('Island/Home 地圖頁', () => {
       await reachBeach('iratay')
       await catchAndAsk()
 
-      await beachButton(wrapper, '不認得，放進網袋').trigger('click')
+      await beachButton(wrapper, '帶回去').trigger('click')
       const options = inertia.post.mock.calls.at(-1)[2]
       await wrapper.setProps({ net: [2, 14, 99] })
       options.onError({ fish: '網袋滿了，先回部落問問看' })
@@ -1589,13 +1771,13 @@ describe('Island/Home 地圖頁', () => {
       ).toBeDefined()
     })
 
-    it('#243 放進被限流：顯示還要等幾秒，倒數期間「不認得，放進網袋」停用（AC 6a）', async () => {
+    it('#243 放進被限流：顯示還要等幾秒，倒數期間「帶回去」停用（AC 6a）', async () => {
       fixRandom(0)
       const wrapper = await mountPage()
       await reachBeach('iratay')
       await catchAndAsk()
 
-      await beachButton(wrapper, '不認得，放進網袋').trigger('click')
+      await beachButton(wrapper, '帶回去').trigger('click')
       const event = {
         detail: { response: { status: 429, headers: { 'retry-after': '30' } } },
         preventDefault: vi.fn(),
@@ -1607,17 +1789,18 @@ describe('Island/Home 地圖頁', () => {
       expect(wrapper.get('[data-testid="beach-notice"]').text()).toBe(
         '送出太多次了，請等 30 秒再試'
       )
-      expect(beachButton(wrapper, '不認得，放進網袋').attributes('disabled')).toBeDefined()
-      expect(npcLine(wrapper)).toBe('這條你認得嗎？')
+      expect(beachButton(wrapper, '帶回去').attributes('disabled')).toBeDefined()
+      expect(beachButton(wrapper, '放回海裡').attributes('disabled')).toBeUndefined()
+      expect(playerLine(wrapper)).toBe('這條要帶回去嗎？')
     })
 
-    it('#243 放進被限流：也重新取網袋與圖鑑；別的分頁已放進這條就當成已放進（審查第 2 步 1）', async () => {
+    it('#247 放進被限流（確定沒放進）、重新取回的網袋多了這條（別的分頁放的）：不推測成功，自己不接「放進網袋了」（AC 6a）', async () => {
       fixRandom(0)
       const wrapper = await mountPage({ net: [2] })
       await reachBeach('iratay')
       await catchAndAsk()
 
-      await beachButton(wrapper, '不認得，放進網袋').trigger('click')
+      await beachButton(wrapper, '帶回去').trigger('click')
       limitedBy(30)
       inertia.post.mock.calls.at(-1)[2].onFinish()
       await flushPromises()
@@ -1632,8 +1815,9 @@ describe('Island/Home 地圖頁', () => {
       expect(beachNoticeOf(wrapper)).toBe('送出太多次了，請等 30 秒再試')
       await finishTyping()
 
-      expect(npcLine(wrapper)).toBe('放進網袋了，帶回去問家裡的人。')
+      expect(playerLine(wrapper)).toBe('這條要帶回去嗎？')
       expect(netArea(wrapper).text()).toContain('網袋 2 / 3')
+      expect(beachNoticeOf(wrapper)).not.toBe('不確定有沒有放進網袋，請看網袋的格數')
     })
 
     it('#243 放進被限流、重新取別的分頁已放滿：數字與「釣魚」按鈕依取回的清單（審查第 2 步 1）', async () => {
@@ -1642,7 +1826,7 @@ describe('Island/Home 地圖頁', () => {
       await reachBeach('iratay')
       await catchAndAsk()
 
-      await beachButton(wrapper, '不認得，放進網袋').trigger('click')
+      await beachButton(wrapper, '帶回去').trigger('click')
       limitedBy(30)
       inertia.post.mock.calls.at(-1)[2].onFinish()
       await flushPromises()
@@ -1714,34 +1898,38 @@ describe('Island/Home 地圖頁', () => {
       expect(netArea(wrapper).text()).toContain('送出太多次了，請等 20 秒再試')
     })
 
-    it('#243 放進結果不知道（逾時）：重新取網袋與圖鑑，取回有這條就當成已放進（AC 6a）', async () => {
+    it('#247 放進結果不知道（逾時，原本已有 1 格）：重新取網袋與圖鑑，照取回的格數顯示，另寫「不確定有沒有放進網袋，請看網袋的格數」；不接話、不自動重送（AC 6a、質疑 1）', async () => {
       fixRandom(0)
-      const wrapper = await mountPage()
+      const wrapper = await mountPage({ net: [1], collection: [{ fish_id: 1, number: 1, my: {} }] })
       await reachBeach('iratay')
       await catchAndAsk()
 
-      await beachButton(wrapper, '不認得，放進網袋').trigger('click')
+      await beachButton(wrapper, '帶回去').trigger('click')
       inertia.post.mock.calls.at(-1)[2].onFinish()
       await flushPromises()
 
       const reload = inertia.reload.mock.calls.at(-1)[0]
       expect(reload.only).toEqual(['net', 'collection'])
-      await wrapper.setProps({ net: [1] })
+      await wrapper.setProps({ net: [1, 1] })
       reload.onSuccess()
       reload.onFinish()
       await flushPromises()
       await finishTyping()
 
-      expect(npcLine(wrapper)).toBe('放進網袋了，帶回去問家裡的人。')
+      expect(playerLine(wrapper)).toBe('這條要帶回去嗎？')
+      expect(beachNoticeOf(wrapper)).toBe('不確定有沒有放進網袋，請看網袋的格數')
+      expect(netArea(wrapper).text()).toContain('網袋 2 / 3')
+      expect(buttonTexts(wrapper)).toEqual(['帶回去', '放回海裡'])
+      expect(inertia.post.mock.calls.filter(([url]) => url === '/island/net/1')).toHaveLength(1)
     })
 
-    it('#243 放進結果不知道、取回沒有這條：寫「沒放進去，再按一次」，按鈕還在（AC 6a）', async () => {
+    it('#247 放進結果不知道、取回的網袋沒有這條：也不斷定沒放進，寫「不確定有沒有放進網袋，請看網袋的格數」，按鈕還在（AC 6a）', async () => {
       fixRandom(0)
       const wrapper = await mountPage()
       await reachBeach('iratay')
       await catchAndAsk()
 
-      await beachButton(wrapper, '不認得，放進網袋').trigger('click')
+      await beachButton(wrapper, '帶回去').trigger('click')
       inertia.post.mock.calls.at(-1)[2].onFinish()
       await flushPromises()
       const reload = inertia.reload.mock.calls.at(-1)[0]
@@ -1750,9 +1938,9 @@ describe('Island/Home 地圖頁', () => {
       await flushPromises()
       await finishTyping()
 
-      expect(npcLine(wrapper)).toBe('這條你認得嗎？')
-      expect(wrapper.get('[data-testid="beach-notice"]').text()).toBe('沒放進去，再按一次')
-      expect(buttonTexts(wrapper)).toEqual(['我認得，記下來', '不認得，放進網袋'])
+      expect(playerLine(wrapper)).toBe('這條要帶回去嗎？')
+      expect(beachNoticeOf(wrapper)).toBe('不確定有沒有放進網袋，請看網袋的格數')
+      expect(buttonTexts(wrapper)).toEqual(['帶回去', '放回海裡'])
     })
 
     it('#243 放進結果不知道、重新取也失敗：資訊區「讀不到網袋，請稍後再試」，不顯示數字、不當成空袋，「釣魚」仍可按（AC 6a）', async () => {
@@ -1761,7 +1949,7 @@ describe('Island/Home 地圖頁', () => {
       await reachBeach('iratay')
       await catchAndAsk()
 
-      await beachButton(wrapper, '不認得，放進網袋').trigger('click')
+      await beachButton(wrapper, '帶回去').trigger('click')
       inertia.post.mock.calls.at(-1)[2].onFinish()
       await flushPromises()
       inertia.reload.mock.calls.at(-1)[0].onFinish()
@@ -1792,10 +1980,6 @@ describe('Island/Home 地圖頁', () => {
         my_answer: answers.processing_method ?? null,
       },
     ]
-    const reachBeach = async (tribe, name = '釣點') => {
-      sceneOptions().onBeachChange(tribe && { tribe, name })
-      await flushPromises()
-    }
     /** 最近一次 partial reload 回來：換成 questions，再呼叫 onSuccess */
     const answerReload = async (wrapper, questions) => {
       const options = inertia.reload.mock.calls.at(-1)[0]
@@ -1804,35 +1988,26 @@ describe('Island/Home 地圖頁', () => {
       options.onFinish?.()
       await flushPromises()
     }
-    /** 在海邊釣起第一條魚（編號 1；亂數在 beforeEach 固定為 0），按「我認得，記下來」打開記錄視窗並載入記錄（#243） */
-    const recordCatch = async (wrapper, answers = {}) => {
-      await reachBeach('iratay')
-      await castAndCatch()
-      await pressSpace()
-      await beachButton(wrapper, '我認得，記下來').trigger('click')
-      await answerReload(wrapper, QUESTIONS(answers))
-    }
     /** 從圖鑑打開第一張卡的記錄 */
     const recordFromCollection = async (wrapper) => {
       await wrapper.get('[data-testid="open-collection"]').trigger('click')
       await wrapper.findAll('[data-testid="collection-card"]')[0].get('button').trigger('click')
     }
-    const beachButton = (wrapper, label) =>
-      wrapper.findAll('[data-testid="beach-actions"] button').find((b) => b.text() === label)
+    /** #247 圖鑑裡有魚K（編號 1），從圖鑑打開它的記錄視窗並載入記錄 */
+    const IN_COLLECTION = { collection: [{ fish_id: 1, number: 1, my: {} }] }
+    const recordFromBook = async (wrapper, answers = {}) => {
+      await recordFromCollection(wrapper)
+      await answerReload(wrapper, QUESTIONS(answers))
+    }
     const panel = (wrapper) => wrapper.find('[data-testid="record-panel"]')
     const panelButton = (wrapper, label) =>
       panel(wrapper)
         .findAll('button')
         .find((b) => b.text().replace(/[›✎✓]/g, '').trim() === label)
-    const lastCollectCall = () => inertia.post.mock.calls.at(-1)
 
-    // 亂數要在頁面掛上前固定：0 抽到第一條（編號 1）
-    beforeEach(() => vi.spyOn(Math, 'random').mockReturnValue(0))
-    afterEach(() => vi.restoreAllMocks())
-
-    it('「我認得，記下來」打開記錄視窗：記到自己的部落、三個分頁、只列選項不顯示結果', async () => {
-      const wrapper = await mountPage()
-      await recordCatch(wrapper)
+    it('從圖鑑打開記錄視窗：記到自己的部落、三個分頁、只列選項不顯示結果', async () => {
+      const wrapper = await mountPage(IN_COLLECTION)
+      await recordFromBook(wrapper)
 
       expect(panel(wrapper).text()).toContain('記到 yayo（椰油）')
       expect(
@@ -1849,9 +2024,9 @@ describe('Island/Home 地圖頁', () => {
       expect(panel(wrapper).text()).not.toContain('人')
     })
 
-    it('點選項就送出那一題，記到自己的部落；第一題成功後收進圖鑑', async () => {
-      const wrapper = await mountPage()
-      await recordCatch(wrapper)
+    it('點選項就送出那一題，記到自己的部落，寫入後重新拿記錄、魚、家人的話與圖鑑；#247 不再收進圖鑑（AC 11）', async () => {
+      const wrapper = await mountPage(IN_COLLECTION)
+      await recordFromBook(wrapper)
       await panel(wrapper).findAll('[role="tab"]')[1].trigger('click')
 
       await panelButton(wrapper, 'oyod').trigger('click')
@@ -1861,69 +2036,29 @@ describe('Island/Home 地圖頁', () => {
         question: 'food_category',
         value: 'oyod',
       })
+      expect(inertia.formPosts.at(-1).options.only).toEqual([
+        'record_questions',
+        'island_fish',
+        'fish_speech',
+        'collection',
+      ])
       inertia.formPosts.at(-1).options.onSuccess()
       await flushPromises()
-      expect(lastCollectCall()[0]).toBe('/island/collection/1')
-    })
-
-    it('收進圖鑑失敗：顯示「記錄已存好，還沒收進圖鑑」，按「收進圖鑑」再試一次', async () => {
-      const wrapper = await mountPage()
-      await recordCatch(wrapper)
-      await panelButton(wrapper, '魚K').trigger('click')
-      inertia.formPosts.at(-1).options.onSuccess()
-      await flushPromises()
-
-      // 結果不知道：重新取網袋與圖鑑也沒有這條（#243 AC 6a）
-      lastCollectCall()[2].onFinish()
-      await flushPromises()
-      expect(inertia.reload.mock.calls.at(-1)[0].only).toEqual(['net', 'collection'])
-      inertia.reload.mock.calls.at(-1)[0].onSuccess()
-      inertia.reload.mock.calls.at(-1)[0].onFinish()
-      await flushPromises()
-
-      expect(panel(wrapper).text()).toContain('記錄已存好，還沒收進圖鑑')
-      await panelButton(wrapper, '收進圖鑑').trigger('click')
-      expect(inertia.post).toHaveBeenCalledTimes(2)
-    })
-
-    it('收進圖鑑成功（圖鑑多了這條）：不顯示失敗的提示', async () => {
-      const wrapper = await mountPage()
-      await recordCatch(wrapper)
-      await panelButton(wrapper, '魚K').trigger('click')
-      inertia.formPosts.at(-1).options.onSuccess()
-      await flushPromises()
-
-      await wrapper.setProps({ collection: [{ fish_id: 1, number: 1, my: { name: '魚K' } }] })
-      lastCollectCall()[2].onFinish()
-      await flushPromises()
-
-      expect(panel(wrapper).text()).not.toContain('還沒收進圖鑑')
-    })
-
-    it('在 among 答過的魚：「我認得，記下來」打開記錄視窗，標出原本的答案，上方「收進圖鑑」按了就收', async () => {
-      const wrapper = await mountPage()
-      await recordCatch(wrapper, { name: 'kakan' })
-
-      expect(panel(wrapper).find('[aria-pressed="true"]').text()).toContain('kakan')
-      await panelButton(wrapper, '收進圖鑑').trigger('click')
-      expect(lastCollectCall()[0]).toBe('/island/collection/1')
-      expect(inertia.formPosts).toEqual([])
-    })
-
-    it('已經在圖鑑裡的魚改記錄：送出不再收進圖鑑', async () => {
-      const wrapper = await mountPage({ collection: [{ fish_id: 1, number: 1, my: {} }] })
-
-      await recordFromCollection(wrapper)
-      await answerReload(wrapper, QUESTIONS())
-      await panelButton(wrapper, '魚K').trigger('click')
-      inertia.formPosts.at(-1).options.onSuccess()
-      await flushPromises()
-
       expect(inertia.post).not.toHaveBeenCalled()
     })
 
+    it('#247 記錄視窗沒有「收進圖鑑」按鈕與它的提示（在 among 答過的魚也沒有）（AC 11）', async () => {
+      const wrapper = await mountPage(IN_COLLECTION)
+      await recordFromBook(wrapper, { name: 'kakan' })
+
+      expect(panel(wrapper).find('[aria-pressed="true"]').text()).toContain('kakan')
+      expect(panelButton(wrapper, '收進圖鑑')).toBeUndefined()
+      expect(panel(wrapper).text()).not.toContain('收進圖鑑')
+      expect(panel(wrapper).text()).not.toContain('還沒收進圖鑑')
+    })
+
     it('記錄還沒載入完成：視窗寫「載入中…」', async () => {
-      const wrapper = await mountPage({ collection: [{ fish_id: 1, number: 1, my: {} }] })
+      const wrapper = await mountPage(IN_COLLECTION)
 
       await recordFromCollection(wrapper)
 
@@ -1931,27 +2066,17 @@ describe('Island/Home 地圖頁', () => {
     })
 
     it('「好了」關掉記錄視窗', async () => {
-      const wrapper = await mountPage()
-      await recordCatch(wrapper)
+      const wrapper = await mountPage(IN_COLLECTION)
+      await recordFromBook(wrapper)
 
       await panelButton(wrapper, '好了').trigger('click')
 
       expect(panel(wrapper).exists()).toBe(false)
     })
 
-    it('#243 地圖下方網袋那條魚的「記下來」也能打開記錄視窗', async () => {
-      const wrapper = await mountPage({ net: [2] })
-      await answerReload(wrapper, QUESTIONS())
-
-      expect(wrapper.get('[data-testid="net-record"]').text()).toBe('記下來')
-      await wrapper.get('[data-testid="net-record"]').trigger('click')
-
-      expect(panel(wrapper).exists()).toBe(true)
-    })
-
-    it('第一題送出中：「好了」停用、按 Esc 也不關，成功後照樣收進圖鑑（review 第 1 項）', async () => {
-      const wrapper = await mountPage()
-      await recordCatch(wrapper)
+    it('第一題送出中：「好了」停用、按 Esc 也不關；送出成功後才能關（review 第 1 項）', async () => {
+      const wrapper = await mountPage(IN_COLLECTION)
+      await recordFromBook(wrapper)
       await panelButton(wrapper, '魚K').trigger('click')
       const pending = inertia.formPosts.at(-1)
       await flushPromises()
@@ -1962,107 +2087,9 @@ describe('Island/Home 地圖頁', () => {
 
       pending.options.onSuccess()
       await flushPromises()
-      expect(lastCollectCall()[0]).toBe('/island/collection/1')
-    })
-
-    it('收進圖鑑送出中：「好了」停用；結束後才能關（review 第 1 項）', async () => {
-      const wrapper = await mountPage()
-      await recordCatch(wrapper)
-      await panelButton(wrapper, '魚K').trigger('click')
-      inertia.formPosts.at(-1).options.onSuccess()
-      await flushPromises()
-
-      expect(panelButton(wrapper, '好了').attributes('disabled')).toBeDefined()
-
-      lastCollectCall()[2].onFinish()
-      await flushPromises()
-      // 結果不知道時重新取清單，回來前仍在送出中
-      expect(panelButton(wrapper, '好了').attributes('disabled')).toBeDefined()
-      inertia.reload.mock.calls.at(-1)[0].onFinish()
-      await flushPromises()
       expect(panelButton(wrapper, '好了').attributes('disabled')).toBeUndefined()
-    })
-
-    it('#243 收進圖鑑結果不知道（逾時）：重新取網袋與圖鑑，取回已收進圖鑑就不顯示失敗的提示（AC 6a）', async () => {
-      const wrapper = await mountPage()
-      await recordCatch(wrapper)
-      await panelButton(wrapper, '魚K').trigger('click')
-      inertia.formPosts.at(-1).options.onSuccess()
-      await flushPromises()
-
-      lastCollectCall()[2].onFinish()
-      await flushPromises()
-      const reload = inertia.reload.mock.calls.at(-1)[0]
-      await wrapper.setProps({ collection: [{ fish_id: 1, number: 1, my: { name: '魚K' } }] })
-      reload.onSuccess()
-      reload.onFinish()
-      await flushPromises()
-
-      expect(panel(wrapper).text()).not.toContain('還沒收進圖鑑')
-    })
-
-    it('#243 收進圖鑑結果不知道、重新取也失敗：不斷定沒收進，寫「讀不到圖鑑，請稍後再試」（審查第 2 步 2）', async () => {
-      const wrapper = await mountPage()
-      await recordCatch(wrapper)
-      await panelButton(wrapper, '魚K').trigger('click')
-      inertia.formPosts.at(-1).options.onSuccess()
-      await flushPromises()
-
-      lastCollectCall()[2].onFinish()
-      await flushPromises()
-      inertia.reload.mock.calls.at(-1)[0].onFinish()
-      await flushPromises()
-
-      expect(panel(wrapper).text()).toContain('讀不到圖鑑，請稍後再試')
-      expect(panel(wrapper).text()).not.toContain('還沒收進圖鑑')
-    })
-
-    it('#243 收進圖鑑被限流：也重新取網袋與圖鑑，別的分頁已收進就不顯示失敗的提示（審查第 2 步 1）', async () => {
-      const wrapper = await mountPage()
-      await recordCatch(wrapper)
-      await panelButton(wrapper, '魚K').trigger('click')
-      inertia.formPosts.at(-1).options.onSuccess()
-      await flushPromises()
-
-      limitedBy(30)
-      lastCollectCall()[2].onFinish()
-      await flushPromises()
-      const reload = inertia.reload.mock.calls.at(-1)[0]
-      expect(reload.only).toEqual(['net', 'collection'])
-      await wrapper.setProps({ collection: [{ fish_id: 1, number: 1, my: { name: '魚K' } }] })
-      reload.onSuccess()
-      reload.onFinish()
-      await flushPromises()
-
-      expect(panel(wrapper).text()).not.toContain('還沒收進圖鑑')
-    })
-
-    it('#243 收進圖鑑被拒（驗證錯誤）：顯示伺服器的訊息，不另外重新取', async () => {
-      const wrapper = await mountPage()
-      await recordCatch(wrapper)
-      await panelButton(wrapper, '魚K').trigger('click')
-      inertia.formPosts.at(-1).options.onSuccess()
-      await flushPromises()
-      const reloads = inertia.reload.mock.calls.length
-
-      lastCollectCall()[2].onError({ fish: '先記下這條魚再收進圖鑑' })
-      lastCollectCall()[2].onFinish()
-      await flushPromises()
-
-      expect(panel(wrapper).text()).toContain('先記下這條魚再收進圖鑑')
-      expect(inertia.reload.mock.calls.length).toBe(reloads)
-    })
-
-    it('#243 網袋裡的魚在記錄視窗第一題送出成功：收進圖鑑，並重新取網袋（AC 2、8）', async () => {
-      const wrapper = await mountPage({ net: [2] })
-      await answerReload(wrapper, QUESTIONS())
-      await wrapper.get('[data-testid="net-record"]').trigger('click')
-      await panelButton(wrapper, '魚K').trigger('click')
-      inertia.formPosts.at(-1).options.onSuccess()
-      await flushPromises()
-
-      expect(lastCollectCall()[0]).toBe('/island/collection/2')
-      expect(lastCollectCall()[2].only).toContain('net')
+      await panelButton(wrapper, '好了').trigger('click')
+      expect(panel(wrapper).exists()).toBe(false)
     })
 
     it('寫入後重新拿到的魚資料（照片）直接用在網袋與圖鑑，不用重新整理（review 第 2 項）', async () => {
@@ -2108,6 +2135,103 @@ describe('Island/Home 地圖頁', () => {
         expect(cards[1].text()).toContain('處理去魚鱗')
       })
 
+      describe('#247 寫好與還沒寫（AC 10）', () => {
+        // 魚K 三題都空、魚A 只答一題、無名魚只有空字串
+        const MIXED = [
+          {
+            fish_id: 1,
+            number: 1,
+            my: { name: null, food_category: null, processing_method: null },
+          },
+          {
+            fish_id: 2,
+            number: 2,
+            my: { name: null, food_category: 'oyod', processing_method: null },
+          },
+          { fish_id: 14, number: 3, my: { name: '', food_category: '', processing_method: '' } },
+        ]
+        const openBook = async (collection) => {
+          const wrapper = await mountPage({ collection })
+          await wrapper.get('[data-testid="open-collection"]').trigger('click')
+          return wrapper
+        }
+        const cards = (wrapper) => book(wrapper).findAll('[data-testid="collection-card"]')
+
+        it('標題「已收集 N 條・寫好 M 條」：至少一題有答才算寫好，空字串當成沒答', async () => {
+          const wrapper = await openBook(MIXED)
+
+          expect(book(wrapper).get('h2').text()).toBe('已收集 3 條・寫好 1 條')
+        })
+
+        it('圖鑑沒有魚：「已收集 0 條・寫好 0 條」', async () => {
+          const wrapper = await openBook([])
+
+          expect(book(wrapper).get('h2').text()).toBe('已收集 0 條・寫好 0 條')
+        })
+
+        it('魚清單裡找不到的（軟刪除）不算進已收集與寫好', async () => {
+          const wrapper = await openBook([
+            ...MIXED,
+            {
+              fish_id: 99,
+              number: 4,
+              my: { name: 'x', food_category: null, processing_method: null },
+            },
+          ])
+
+          expect(book(wrapper).get('h2').text()).toBe('已收集 3 條・寫好 1 條')
+        })
+
+        it('寫好的卡：第 N 條、三題（沒答寫「還沒記」）、按鈕「改我的說法」，照片不是灰的', async () => {
+          const wrapper = await openBook(MIXED)
+          const card = cards(wrapper)[1]
+
+          expect(card.text()).toContain('第 2 條')
+          expect(card.text()).toContain('分類oyod')
+          expect(card.text()).toContain('叫法還沒記')
+          expect(card.get('button').text()).toBe('改我的說法')
+          expect(card.get('img').classes()).not.toContain('grayscale')
+        })
+
+        it('還沒寫的卡（三題都空、只有空字串）：照片灰階、三題寫「還沒寫」、按鈕「寫我的說法」', async () => {
+          const wrapper = await openBook(MIXED)
+
+          for (const card of [cards(wrapper)[0], cards(wrapper)[2]]) {
+            expect(card.get('img').classes()).toContain('grayscale')
+            expect(card.text()).toContain('叫法還沒寫')
+            expect(card.text()).toContain('分類還沒寫')
+            expect(card.text()).toContain('處理還沒寫')
+            expect(card.text()).not.toContain('還沒記')
+            expect(card.get('button').text()).toBe('寫我的說法')
+          }
+        })
+
+        it('「寫我的說法」打開那條魚的記錄視窗', async () => {
+          const wrapper = await openBook(MIXED)
+
+          await cards(wrapper)[0].get('button').trigger('click')
+
+          expect(inertia.reload).toHaveBeenLastCalledWith(
+            expect.objectContaining({ data: { record_fish: 1 } })
+          )
+          expect(wrapper.find('[data-testid="record-panel"]').exists()).toBe(true)
+        })
+
+        it('寫完重新取回的圖鑑有答：再打開時那張卡變成寫好', async () => {
+          const wrapper = await openBook(MIXED)
+          await wrapper.setProps({
+            collection: [
+              { ...MIXED[0], my: { name: 'arayo', food_category: null, processing_method: null } },
+              MIXED[1],
+              MIXED[2],
+            ],
+          })
+
+          expect(book(wrapper).get('h2').text()).toBe('已收集 3 條・寫好 2 條')
+          expect(cards(wrapper)[0].get('button').text()).toBe('改我的說法')
+        })
+      })
+
       it('圖鑑是空的：「還沒有魚，去海邊找一條」', async () => {
         const wrapper = await mountPage()
 
@@ -2117,7 +2241,7 @@ describe('Island/Home 地圖頁', () => {
         expect(book(wrapper).text()).toContain('還沒有魚，去海邊找一條')
       })
 
-      it('「改我的記錄」載入那條魚的記錄並打開記錄視窗', async () => {
+      it('「改我的說法」載入那條魚的記錄並打開記錄視窗', async () => {
         const wrapper = await mountPage({ collection: COLLECTION })
         await wrapper.get('[data-testid="open-collection"]').trigger('click')
 
@@ -2223,6 +2347,246 @@ describe('Island/Home 地圖頁', () => {
       expect(photos(wrapper)[1].find('[data-testid="net-tag"]').exists()).toBe(false)
     })
 
+    it('#247 網袋裡同一條有 2 格以上：照片列只出現一次並標「網袋 ×K」，1 格只寫「網袋」（AC 7）', async () => {
+      const wrapper = await mountAsking({ net: [14, 2, 14] })
+
+      await openPhotos('iratay')
+
+      expect(photos(wrapper).map((p) => p.get('img').attributes('src'))).toEqual([
+        '/b.jpg',
+        '/a.jpg',
+      ])
+      expect(photos(wrapper)[0].get('[data-testid="net-tag"]').text()).toBe('網袋 ×2')
+      expect(photos(wrapper)[1].get('[data-testid="net-tag"]').text()).toBe('網袋')
+    })
+
+    describe('#247 問網袋裡的魚：家人的回答出現時拿出一格（AC 8）', () => {
+      const deletes = () => inertia.delete.mock.calls
+      // 魚A 在 ivalino 沒有說法、iratay 與 yayo 有
+      const A_IVALINO_LINE = '我不知道這條魚。你去問 iratay（漁人）、yayo（椰油）的人看看。'
+      const familyNetNotice = (wrapper) => dialog(wrapper).find('[data-testid="family-net-notice"]')
+      /** 在 ivalino（不是自己的部落）問照片列第 index 條 */
+      const askInIvalino = async (wrapper, index) => {
+        await openPhotos('ivalino')
+        await askFish(wrapper, index)
+      }
+
+      it('在別的部落問網袋的魚：回答出現時才送 DELETE /island/net/{fish}，只重新取網袋與圖鑑', async () => {
+        const wrapper = await mountAsking({ net: [14, 2] })
+        await openPhotos('ivalino')
+
+        await photos(wrapper)[0].trigger('click')
+        expect(deletes()).toHaveLength(0)
+        await pressSpace()
+
+        expect(npcLine(wrapper)).toBe(NOWHERE_LINE)
+        expect(deletes()).toHaveLength(1)
+        expect(deletes()[0][0]).toBe('/island/net/14')
+        expect(deletes()[0][1].only).toEqual(['net', 'collection'])
+      })
+
+      it('回答成功拿出後照片列的標記跟著更新（網袋 ×2 → 網袋）', async () => {
+        const wrapper = await mountAsking({ net: [14, 14] })
+        await askInIvalino(wrapper, 0)
+
+        await wrapper.setProps({ net: [14] })
+        deletes()[0][1].onSuccess()
+        deletes()[0][1].onFinish()
+        await flushPromises()
+        await dialog(wrapper)
+          .findAll('button')
+          .find((b) => b.text() === '問別條')
+          .trigger('click')
+        await finishTyping()
+
+        expect(photos(wrapper)[0].get('[data-testid="net-tag"]').text()).toBe('網袋')
+      })
+
+      it('問不在網袋的魚：不送拿出', async () => {
+        const wrapper = await mountAsking({ net: [14] })
+        await askInIvalino(wrapper, 1)
+
+        expect(npcLine(wrapper)).toBe(A_IVALINO_LINE)
+        expect(deletes()).toHaveLength(0)
+      })
+
+      it('一次問答只送一次：整句顯示、看「誰說的？」、打開記錄視窗都不再送；關掉再問同一條是新的一次（質疑 2）', async () => {
+        const wrapper = await mountAsking({ net: [2, 2] })
+        await openPhotos('iratay')
+        await photos(wrapper)[0].trigger('click')
+        await finishTyping()
+        await pressSpaceOnce()
+        // 回答的字還在跑時再按：整句顯示
+        await pressSpaceOnce()
+        expect(npcLine(wrapper)).toBe(SPEECH_A_IRATAY)
+        await dialogButton(wrapper, '誰說的？').trigger('click')
+        await flushPromises()
+        await dialogButton(wrapper, '打開圖鑑寫').trigger('click')
+        await flushPromises()
+        expect(deletes()).toHaveLength(1)
+        await wrapper.get('[data-testid="record-panel"]').trigger('keydown', { key: 'Escape' })
+
+        await dialogButton(wrapper, '好').trigger('click')
+        await flushPromises()
+        expect(dialog(wrapper).exists()).toBe(false)
+        await openPhotos('iratay')
+        await askFish(wrapper, 0)
+
+        expect(deletes()).toHaveLength(2)
+      })
+
+      it('拿出確定成功、取回的網袋是空的：回答之後家人接著說「網袋空了，再去海邊看看吧。」，再按一下關掉', async () => {
+        const wrapper = await mountAsking({ net: [2] })
+        await askInIvalino(wrapper, 0)
+
+        await wrapper.setProps({ net: [] })
+        deletes()[0][1].onSuccess()
+        deletes()[0][1].onFinish()
+        await flushPromises()
+        expect(npcLine(wrapper)).toBe(A_IVALINO_LINE)
+
+        await pressSpace()
+        expect(npcLine(wrapper)).toBe('網袋空了，再去海邊看看吧。')
+        await pressSpace()
+        expect(dialog(wrapper).exists()).toBe(false)
+      })
+
+      it('拿出確定成功、按「好」：也是家人先說「網袋空了」', async () => {
+        const wrapper = await mountAsking({ net: [2] })
+        await askInIvalino(wrapper, 0)
+        await wrapper.setProps({ net: [] })
+        deletes()[0][1].onSuccess()
+        deletes()[0][1].onFinish()
+        await flushPromises()
+
+        await dialogButton(wrapper, '好').trigger('click')
+        await finishTyping()
+
+        expect(npcLine(wrapper)).toBe('網袋空了，再去海邊看看吧。')
+      })
+
+      it('拿出後網袋空了、接著問別條（圖鑑的魚，沒有拿出）：按「好」直接關掉，不說「網袋空了」（審查第 3 步）', async () => {
+        const wrapper = await mountAsking({ net: [2] })
+        await askInIvalino(wrapper, 0)
+        await wrapper.setProps({ net: [] })
+        deletes()[0][1].onSuccess()
+        deletes()[0][1].onFinish()
+        await flushPromises()
+
+        await dialogButton(wrapper, '問別條').trigger('click')
+        await finishTyping()
+        await askFish(wrapper, 1)
+        expect(deletes()).toHaveLength(1)
+        await dialogButton(wrapper, '好').trigger('click')
+        await finishTyping()
+
+        expect(dialog(wrapper).exists()).toBe(false)
+        expect(wrapper.text()).not.toContain('網袋空了')
+      })
+
+      it('拿出後網袋還有魚：不說「網袋空了」，回答之後照常關掉', async () => {
+        const wrapper = await mountAsking({ net: [2, 14] })
+        await askInIvalino(wrapper, 0)
+        await wrapper.setProps({ net: [14] })
+        deletes()[0][1].onSuccess()
+        deletes()[0][1].onFinish()
+        await flushPromises()
+
+        await pressSpace()
+
+        expect(dialog(wrapper).exists()).toBe(false)
+      })
+
+      it('拿出還沒有結果：家人不接「網袋空了」，回答之後照常關掉', async () => {
+        const wrapper = await mountAsking({ net: [2] })
+        await askInIvalino(wrapper, 0)
+
+        await pressSpace()
+
+        expect(dialog(wrapper).exists()).toBe(false)
+        expect(wrapper.text()).not.toContain('網袋空了')
+      })
+
+      it('拿出被拒（驗證錯誤）：回答下方「沒從網袋拿出來：{伺服器訊息}」，不自動重送', async () => {
+        const wrapper = await mountAsking({ net: [2] })
+        await askInIvalino(wrapper, 0)
+
+        deletes()[0][1].onError({ fish: '找不到這條魚' })
+        deletes()[0][1].onFinish()
+        await flushPromises()
+
+        expect(familyNetNotice(wrapper).text()).toBe('沒從網袋拿出來：找不到這條魚')
+        expect(deletes()).toHaveLength(1)
+      })
+
+      it('拿出被限流：「沒從網袋拿出來：送出太多次了，請等 N 秒再試」並倒數，網袋重新取一次', async () => {
+        const wrapper = await mountAsking({ net: [2] })
+        await askInIvalino(wrapper, 0)
+
+        limitedBy(30)
+        deletes()[0][1].onFinish()
+        await flushPromises()
+        const reload = inertia.reload.mock.calls.at(-1)[0]
+        expect(reload.only).toEqual(['net', 'collection'])
+        reload.onSuccess()
+        reload.onFinish()
+        await flushPromises()
+
+        expect(familyNetNotice(wrapper).text()).toBe('沒從網袋拿出來：送出太多次了，請等 30 秒再試')
+        expect(
+          dialog(wrapper)
+            .text()
+            .match(/請等 30 秒/g)
+        ).toHaveLength(1)
+        expect(deletes()).toHaveLength(1)
+      })
+
+      it('拿出結果不知道：重新取網袋，取回網袋是空的也不說「網袋空了」，寫「不確定有沒有拿出來，請看網袋的格數」，不自動重送（AC 6a）', async () => {
+        const wrapper = await mountAsking({ net: [2] })
+        await askInIvalino(wrapper, 0)
+
+        deletes()[0][1].onFinish()
+        await flushPromises()
+        const reload = inertia.reload.mock.calls.at(-1)[0]
+        expect(reload.only).toEqual(['net', 'collection'])
+        await wrapper.setProps({ net: [] })
+        reload.onSuccess()
+        reload.onFinish()
+        await flushPromises()
+
+        expect(familyNetNotice(wrapper).text()).toBe('不確定有沒有拿出來，請看網袋的格數')
+        await pressSpace()
+        expect(dialog(wrapper).exists()).toBe(false)
+        expect(deletes()).toHaveLength(1)
+      })
+
+      it('拿出結果不知道、重新取也失敗：回答下方「讀不到網袋，請稍後再試」', async () => {
+        const wrapper = await mountAsking({ net: [2] })
+        await askInIvalino(wrapper, 0)
+
+        deletes()[0][1].onFinish()
+        await flushPromises()
+        inertia.reload.mock.calls.at(-1)[0].onFinish()
+        await flushPromises()
+
+        expect(familyNetNotice(wrapper).text()).toBe('讀不到網袋，請稍後再試')
+      })
+
+      it('換問別條後前一條的拿出結果才回來：不顯示在新的魚', async () => {
+        const wrapper = await mountAsking({ net: [2] })
+        await askInIvalino(wrapper, 0)
+        await dialogButton(wrapper, '問別條').trigger('click')
+        await finishTyping()
+        await askFish(wrapper, 1)
+
+        deletes()[0][1].onError({ fish: '找不到這條魚' })
+        deletes()[0][1].onFinish()
+        await flushPromises()
+
+        expect(familyNetNotice(wrapper).exists()).toBe(false)
+      })
+    })
+
     it('網袋的魚不在圖鑑裡：排在圖鑑前面', async () => {
       const wrapper = await mountAsking({ net: [1] })
 
@@ -2290,7 +2654,7 @@ describe('Island/Home 地圖頁', () => {
         '/island/tribes/yayo/fish/2/answers',
         { question: 'food_category', value: 'oyod' },
         expect.objectContaining({
-          only: ['record_questions', 'island_fish', 'fish_speech', 'collection', 'net'],
+          only: ['record_questions', 'island_fish', 'fish_speech', 'collection'],
         })
       )
 
@@ -2341,94 +2705,24 @@ describe('Island/Home 地圖頁', () => {
       expect(dialog(wrapper).get('[data-testid="change-notice"]').text()).toBe('請選一個選項')
     })
 
-    it('#243 網袋的魚自己部落已經有回答、還沒收進圖鑑：問自己部落時回答下方是「收進圖鑑」（AC 8）', async () => {
-      const wrapper = await mountAsking({ net: [1] })
-      const options = inertia.reload.mock.calls.at(-1)[0]
-      await wrapper.setProps({
-        record_questions: [
-          { key: 'name', options: [], my_answer: null },
-          { key: 'food_category', options: [], my_answer: 'oyod' },
-          { key: 'processing_method', options: [], my_answer: null },
-        ],
-      })
-      options.onSuccess()
-      await flushPromises()
+    it('#247 回答下方的按鈕是「打開圖鑑寫」（那條魚在圖鑑時），按了打開那條魚的記錄視窗，寫自己部落的三題（AC 9）', async () => {
+      const wrapper = await mountAsking({ net: [2] })
 
       await openPhotos('yayo')
       await askFish(wrapper, 0)
 
-      expect(dialog(wrapper).get('[data-testid="record-asked"]').text()).toBe('收進圖鑑')
+      expect(dialog(wrapper).get('[data-testid="record-asked"]').text()).toBe('打開圖鑑寫')
+      expect(dialog(wrapper).text()).not.toContain('記下來')
+      expect(dialog(wrapper).text()).not.toContain('收進圖鑑')
       await dialog(wrapper).get('[data-testid="record-asked"]').trigger('click')
-      expect(wrapper.find('[data-testid="record-panel"]').exists()).toBe(true)
-    })
-
-    it('#243 在自己的部落把網袋的魚收進圖鑑：「網袋」標記拿掉；網袋還有魚時不說「網袋空了」（AC 8）', async () => {
-      const wrapper = await mountAsking({ net: [1, 14], collection: [] })
-      await reloadReturns(wrapper, answerFor(null))
-      await openPhotos('yayo')
-      await askFish(wrapper, 0)
-      await dialog(wrapper).get('[data-testid="record-asked"]').trigger('click')
-      await reloadReturns(wrapper, WITH_OPTIONS)
-      await wrapper
-        .findAll('[data-testid="record-panel"] [data-testid="option"]')[0]
-        .trigger('click')
-      inertia.formPosts.at(-1).options.onSuccess()
-      await flushPromises()
-
-      const collect = inertia.post.mock.calls.at(-1)
-      expect(collect[0]).toBe('/island/collection/1')
-      await wrapper.setProps({ net: [14], collection: [{ fish_id: 1, number: 1, my: {} }] })
-      collect[2].onSuccess()
-      collect[2].onFinish()
-      await flushPromises()
-      await wrapper
-        .findAll('[data-testid="record-panel"] button')
-        .find((b) => b.text() === '好了')
-        .trigger('click')
-      await finishTyping()
-
-      expect(dialog(wrapper).text()).not.toContain('網袋空了')
-      await dialog(wrapper).get('[data-testid="ask-another"]').trigger('click')
-      await finishTyping()
-      const tags = photos(wrapper).map((p) => p.find('[data-testid="net-tag"]').exists())
-      expect(photos(wrapper).map((p) => p.get('img').attributes('src'))).toEqual([
-        '/b.jpg',
-        '/k.jpg',
-      ])
-      expect(tags).toEqual([true, false])
-    })
-
-    it('#243 收進圖鑑後網袋變空：家人接著說「網袋空了，再去海邊看看吧。」，再按一下關掉（AC 8）', async () => {
-      const wrapper = await mountAsking({ net: [1], collection: [] })
-      await reloadReturns(wrapper, answerFor(null))
-      await openPhotos('yayo')
-      await askFish(wrapper, 0)
-      await dialog(wrapper).get('[data-testid="record-asked"]').trigger('click')
-      await reloadReturns(wrapper, WITH_OPTIONS)
-      await wrapper
-        .findAll('[data-testid="record-panel"] [data-testid="option"]')[0]
-        .trigger('click')
-      inertia.formPosts.at(-1).options.onSuccess()
-      await flushPromises()
-      const collect = inertia.post.mock.calls.at(-1)
-      await wrapper.setProps({ net: [], collection: [{ fish_id: 1, number: 1, my: {} }] })
-      collect[2].onSuccess()
-      collect[2].onFinish()
-      await flushPromises()
-      await wrapper
-        .findAll('[data-testid="record-panel"] button')
-        .find((b) => b.text() === '好了')
-        .trigger('click')
-      await finishTyping()
-
-      expect(npcLine(wrapper)).toBe('網袋空了，再去海邊看看吧。')
-      await pressSpace()
-      expect(dialog(wrapper).exists()).toBe(false)
+      expect(wrapper.get('[data-testid="record-panel"]').text()).toContain('記到 yayo（椰油）')
+      expect(inertia.reload).toHaveBeenLastCalledWith(
+        expect.objectContaining({ data: { record_fish: 2 } })
+      )
     })
 
     it('#243 記錄視窗開著、焦點不在視窗裡：空白鍵不操作底下的家人對話（審查第 3 步）', async () => {
-      const wrapper = await mountAsking({ net: [1], collection: [] })
-      await reloadReturns(wrapper, answerFor(null))
+      const wrapper = await mountAsking()
       await openPhotos('yayo')
       await askFish(wrapper, 0)
       const line = npcLine(wrapper)
@@ -2444,43 +2738,24 @@ describe('Island/Home 地圖頁', () => {
       expect(npcLine(wrapper)).toBe(line)
     })
 
-    it('#243 收進圖鑑後網袋變空、記錄視窗還開著：空白鍵不會在玩家看到前關掉「網袋空了」（審查第 3 步）', async () => {
-      const wrapper = await mountAsking({ net: [1], collection: [] })
-      await reloadReturns(wrapper, answerFor(null))
-      await openPhotos('yayo')
-      await askFish(wrapper, 0)
-      await dialog(wrapper).get('[data-testid="record-asked"]').trigger('click')
-      await reloadReturns(wrapper, WITH_OPTIONS)
-      await wrapper
-        .findAll('[data-testid="record-panel"] [data-testid="option"]')[0]
-        .trigger('click')
-      inertia.formPosts.at(-1).options.onSuccess()
-      await flushPromises()
-      const collect = inertia.post.mock.calls.at(-1)
-      await wrapper.setProps({ net: [], collection: [{ fish_id: 1, number: 1, my: {} }] })
-      collect[2].onSuccess()
-      collect[2].onFinish()
-      await flushPromises()
-      document.activeElement?.blur?.()
-
-      await pressSpace()
-      await pressSpace()
-      await wrapper
-        .findAll('[data-testid="record-panel"] button')
-        .find((b) => b.text() === '好了')
-        .trigger('click')
-      await finishTyping()
-
-      expect(npcLine(wrapper)).toBe('網袋空了，再去海邊看看吧。')
-    })
-
-    it('#243 在別的部落問網袋的魚：不能記錄（AC 8）', async () => {
-      const wrapper = await mountAsking({ net: [1] })
-      await reloadReturns(wrapper, answerFor(null))
+    it('#247 在別的部落問也有「打開圖鑑寫」，寫的是自己部落的記錄（AC 9）', async () => {
+      const wrapper = await mountAsking({ net: [2] })
       await openPhotos('iratay')
       await askFish(wrapper, 0)
 
+      await dialog(wrapper).get('[data-testid="record-asked"]').trigger('click')
+
+      expect(wrapper.get('[data-testid="record-panel"]').text()).toContain('記到 yayo（椰油）')
+    })
+
+    it('#247 網袋裡的魚還不在圖鑑（上線前留下的）：沒有「打開圖鑑寫」，並排用空的記錄、不載入（AC 9）', async () => {
+      const wrapper = await mountAsking({ ...KNOWN_K, net: [1] })
+      await openPhotos('yayo')
+      await askFish(wrapper, 0)
+
       expect(dialog(wrapper).find('[data-testid="record-asked"]').exists()).toBe(false)
+      expect(cells(wrapper, 'food_category')).toEqual(['還沒記', 'oyod'])
+      expect(inertia.reload).not.toHaveBeenCalled()
     })
 
     // 魚K（編號 1）在 yayo 也有說法：網袋的魚可以看到並排
@@ -2521,76 +2796,6 @@ describe('Island/Home 地圖頁', () => {
       await flushPromises()
     }
 
-    it('記錄載入換成圖鑑另一條後再問網袋裡已答的魚：重新載入，載入中不顯示「記下來」與並排，回來後照實顯示（再審第 1 項）', async () => {
-      const wrapper = await mountAsking({ ...KNOWN_K, net: [1] })
-      await reloadReturns(wrapper, answerFor('rahet'))
-      // 從圖鑑打開魚A 的記錄：記錄視窗的資料換成魚A
-      await wrapper.get('[data-testid="open-collection"]').trigger('click')
-      await wrapper.findAll('[data-testid="collection-card"]')[0].get('button').trigger('click')
-      await reloadReturns(wrapper, answerFor(null))
-      await wrapper.findAll('[data-testid="record-panel"] button').at(-1).trigger('click')
-
-      await openPhotos('yayo')
-      await askFish(wrapper, 0)
-
-      expect(inertia.reload).toHaveBeenLastCalledWith(
-        expect.objectContaining({ data: { record_fish: 1 } })
-      )
-      expect(dialog(wrapper).get('[data-testid="record-loading"]').text()).toBe('載入中…')
-      expect(dialog(wrapper).find('[data-testid="record-asked"]').exists()).toBe(false)
-      expect(dialog(wrapper).find('[data-testid="comparison"]').exists()).toBe(false)
-
-      await reloadReturns(wrapper, answerFor('rahet'))
-      expect(cells(wrapper, 'food_category')).toEqual(['rahet', 'oyod'])
-      // #243 AC 8：自己部落已經有回答、還沒收進圖鑑 →「收進圖鑑」
-      expect(dialog(wrapper).get('[data-testid="record-asked"]').text()).toBe('收進圖鑑')
-    })
-
-    it('網袋的魚的記錄載入失敗：寫「讀不到你的記錄」，不顯示「記下來」與並排（再審第 1 項）', async () => {
-      const wrapper = await mountAsking({ ...KNOWN_K, net: [1] })
-      inertia.reload.mock.calls.at(-1)[0].onFinish()
-      await flushPromises()
-
-      await openPhotos('yayo')
-      await askFish(wrapper, 0)
-      inertia.reload.mock.calls.at(-1)[0].onFinish()
-      await flushPromises()
-
-      expect(dialog(wrapper).get('[data-testid="record-loading"]').text()).toBe(
-        '讀不到你的記錄，請稍後再問一次'
-      )
-      expect(dialog(wrapper).find('[data-testid="record-asked"]').exists()).toBe(false)
-      expect(dialog(wrapper).find('[data-testid="comparison"]').exists()).toBe(false)
-    })
-
-    it('地圖下方網袋：選的那條記錄還在載入時寫「載入中…」且停用，回來後才決定「記下來」或「收進圖鑑」', async () => {
-      const wrapper = await mountAsking({ net: [1] })
-      const button = () => wrapper.get('[data-testid="net-record"]')
-
-      expect(button().text()).toBe('載入中…')
-      expect(button().attributes('disabled')).toBeDefined()
-
-      await reloadReturns(wrapper, answerFor('oyod'))
-      expect(button().text()).toBe('收進圖鑑')
-    })
-
-    it('地圖下方網袋：記錄讀不到時寫「讀不到你的記錄」並給「再試一次」，不顯示「記下來」（再審三第 1 項）', async () => {
-      const wrapper = await mountAsking({ net: [1] })
-      const held = () => wrapper.get('[data-testid="net"]')
-      inertia.reload.mock.calls.at(-1)[0].onFinish()
-      await flushPromises()
-
-      expect(held().text()).toContain('讀不到你的記錄')
-      expect(held().get('[data-testid="net-record"]').text()).toBe('再試一次')
-      expect(held().text()).not.toContain('記下來')
-
-      await held().get('[data-testid="net-record"]').trigger('click')
-      expect(inertia.reload).toHaveBeenCalledTimes(2)
-      await reloadReturns(wrapper, answerFor('oyod'))
-      expect(held().get('[data-testid="net-record"]').text()).toBe('收進圖鑑')
-      expect(wrapper.find('[data-testid="record-panel"]').exists()).toBe(false)
-    })
-
     it('「改成…」送出後換問另一條魚，前一條的錯誤才回來：不顯示在新的魚（再審三第 2 項）', async () => {
       const wrapper = await mountAsking({
         collection: [
@@ -2611,31 +2816,6 @@ describe('Island/Home 地圖頁', () => {
       await flushPromises()
 
       expect(dialog(wrapper).find('[data-testid="change-notice"]').exists()).toBe(false)
-    })
-
-    it('#243 釣起後「我認得，記下來」記錄讀不到：視窗寫「讀不到你的記錄」並可「再試一次」', async () => {
-      vi.spyOn(Math, 'random').mockReturnValue(0)
-      const wrapper = await mountAsking()
-      sceneOptions().onBeachChange({ tribe: 'yayo', name: '釣點' })
-      await flushPromises()
-      await castAndCatch()
-      await pressSpace()
-      await wrapper
-        .findAll('[data-testid="beach-actions"] button')
-        .find((b) => b.text() === '我認得，記下來')
-        .trigger('click')
-      const calls = inertia.reload.mock.calls.length
-      inertia.reload.mock.calls.at(-1)[0].onFinish()
-      await flushPromises()
-
-      const recordPanel = () => wrapper.get('[data-testid="record-panel"]')
-      expect(recordPanel().text()).toContain('讀不到你的記錄')
-      await recordPanel()
-        .findAll('button')
-        .find((b) => b.text() === '再試一次')
-        .trigger('click')
-      expect(inertia.reload).toHaveBeenCalledTimes(calls + 1)
-      vi.restoreAllMocks()
     })
 
     it('從圖鑑打開記錄視窗、三題讀不到：寫「讀不到你的記錄」並可「再試一次」', async () => {
@@ -2723,29 +2903,6 @@ describe('Island/Home 地圖頁', () => {
       expect(npcLine(wrapper)).toBe(NOWHERE_LINE)
     })
 
-    it('在自己的部落問網袋裡還沒記的魚：「記下來」打開記錄視窗；別的部落沒有', async () => {
-      const wrapper = await mountAsking({ net: [1] })
-      // 進頁面時載入網袋那條魚的記錄：自己部落還沒有回答
-      const options = inertia.reload.mock.calls.at(-1)[0]
-      await wrapper.setProps({
-        record_questions: ['name', 'food_category', 'processing_method'].map((key) => ({
-          key,
-          options: [],
-          my_answer: null,
-        })),
-      })
-      options.onSuccess()
-      await flushPromises()
-      await openPhotos('yayo')
-      await askFish(wrapper, 0)
-
-      await dialog(wrapper).get('[data-testid="record-asked"]').trigger('click')
-      expect(wrapper.find('[data-testid="record-panel"]').exists()).toBe(true)
-      expect(inertia.reload).toHaveBeenLastCalledWith(
-        expect.objectContaining({ data: { record_fish: 1 } })
-      )
-    })
-
     it('「好」關掉對話框', async () => {
       const wrapper = await mountAsking()
       await openPhotos('yayo')
@@ -2758,12 +2915,9 @@ describe('Island/Home 地圖頁', () => {
   })
   describe('#243 釣魚的叔叔', () => {
     const TAUGHT_KEY = 'island.uncleTaught.7'
-    const INTRO = [
-      '你來啦。今天海很平靜。',
-      '認得的魚就記下來；不認得的放進網袋，帶回去問家裡的人。',
-      '去水邊按『釣魚』試試看。',
-    ]
-    const RULES = '認得的魚就記下來；不認得的放進網袋，帶回去問家裡的人。'
+    // #247 AC 12：叔叔的說明句改成網袋只管帶回去、資料在圖鑑寫
+    const RULES = '想留的魚帶回去，不要的放回海裡。帶回去的魚，打開圖鑑寫下你知道的。'
+    const INTRO = ['你來啦。今天海很平靜。', RULES, '去水邊按『釣魚』試試看。']
     const NET_FULL = '網袋滿了，帶回部落問問看吧。'
     /** 角色走進或離開釣點格（3D 畫面回報第幾格或 null） */
     const enterFishingSpot = async (index) => {
@@ -2777,6 +2931,7 @@ describe('Island/Home 地圖頁', () => {
       await flushPromises()
     }
     const npcLine = (wrapper) => wrapper.get('[data-testid="npc-line"]').text()
+    const playerLine = (wrapper) => wrapper.get('[data-testid="player-line"]').text()
     const npcName = (wrapper) => wrapper.get('[data-testid="npc-name"]').text()
     const lastUncleLine = () => scene.showUncleLine.mock.calls.at(-1)?.[0]
 
@@ -3005,8 +3160,9 @@ describe('Island/Home 地圖頁', () => {
       expect(npcLine(wrapper)).toBe('你找到一條魚！')
       expect(wrapper.find('[data-testid="found-photo"]').exists()).toBe(true)
       await pressSpace()
-      expect(npcName(wrapper)).toBe('釣魚的叔叔')
-      expect(npcLine(wrapper)).toBe('這條你認得嗎？')
+      expect(wrapper.find('[data-testid="npc-name"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="spot-dialog-speaker"]').text()).toBe('阿海')
+      expect(playerLine(wrapper)).toBe('這條要帶回去嗎？')
     })
 
     it('第一次自動打開時走到水邊：教學對話框關掉，水邊照常可以甩竿', async () => {
