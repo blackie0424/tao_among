@@ -198,6 +198,13 @@ const stubLocationRequests = () => {
   return { post, requests }
 }
 
+/** #238 規格修訂 1：角色在港灣的釣點格裡（「放回海裡」只在這裡出現）；先記成叔叔已教過，不自動打開叔叔的教學 */
+const atFishingSpot = async () => {
+  window.localStorage.setItem('island.uncleTaught.7', '1')
+  scene.createIslandScene.mock.calls[0][1].onFishingSpotChange(0)
+  await flushPromises()
+}
+
 /** 角色走進某個部落的格子（3D 畫面回報） */
 const walkInto = async (tribe) => {
   sceneOptions().onTribeChange(tribe)
@@ -1698,6 +1705,7 @@ describe('Island/Home 地圖頁', () => {
 
     it('#247 網袋一格一張照片：同一條魚放了兩格就有兩張、算兩格（AC 6 顯示值）', async () => {
       const wrapper = await mountPage({ net: [2, 14, 2] })
+      await atFishingSpot()
 
       expect((await netArea(wrapper)).text()).toContain('網袋 3 / 3')
       expect(await netPhotos(wrapper)).toEqual(['/a.jpg', '/b.jpg', '/a.jpg'])
@@ -1716,6 +1724,7 @@ describe('Island/Home 地圖頁', () => {
 
     it('#247 網袋區同一條魚有兩格，按第二格的「放回海裡」：送 DELETE /island/net/{fish}（伺服器拿最早一格）', async () => {
       const wrapper = await mountPage({ net: [2, 2] })
+      await atFishingSpot()
 
       await (await netArea(wrapper)).findAll('[data-testid="net-release"]')[1].trigger('click')
 
@@ -1731,6 +1740,7 @@ describe('Island/Home 地圖頁', () => {
 
     it('#243 資訊區每條魚的「放回海裡」：送 DELETE /island/net/{fish}，只重新取網袋與圖鑑（AC 6、已決 1）', async () => {
       const wrapper = await mountPage({ net: [14, 2] })
+      await atFishingSpot()
 
       await (await netArea(wrapper)).findAll('[data-testid="net-release"]')[1].trigger('click')
 
@@ -1747,6 +1757,7 @@ describe('Island/Home 地圖頁', () => {
 
     it('#247 放回海裡結果不知道（原本 2 格）：重新取網袋，照取回的格數顯示，另寫「不確定有沒有拿出來，請看網袋的格數」，不自動重送（AC 6a、質疑 1）', async () => {
       const wrapper = await mountPage({ net: [14, 14] })
+      await atFishingSpot()
       await (await netArea(wrapper)).findAll('[data-testid="net-release"]')[0].trigger('click')
       inertia.delete.mock.calls.at(-1)[1].onFinish()
       await flushPromises()
@@ -1766,6 +1777,7 @@ describe('Island/Home 地圖頁', () => {
 
     it('#247 放回海裡結果不知道、取回的格數沒變：也不斷定沒拿出來（AC 6a）', async () => {
       const wrapper = await mountPage({ net: [14, 14] })
+      await atFishingSpot()
       await (await netArea(wrapper)).findAll('[data-testid="net-release"]')[0].trigger('click')
       inertia.delete.mock.calls.at(-1)[1].onFinish()
       await flushPromises()
@@ -1900,6 +1912,7 @@ describe('Island/Home 地圖頁', () => {
 
     it('#243 放回海裡被限流：重新取網袋，還在網袋就提示並倒數（審查第 2 步 1）', async () => {
       const wrapper = await mountPage({ net: [14, 2] })
+      await atFishingSpot()
 
       await (await netArea(wrapper)).findAll('[data-testid="net-release"]')[1].trigger('click')
       limitedBy(20)
@@ -1918,6 +1931,7 @@ describe('Island/Home 地圖頁', () => {
 
     it('#243 放回海裡被限流、重新取也失敗：資訊區「讀不到網袋，請稍後再試」，不顯示數字（審查第 2 步 1）', async () => {
       const wrapper = await mountPage({ net: [2] })
+      await atFishingSpot()
 
       await (await netArea(wrapper)).get('[data-testid="net-release"]').trigger('click')
       limitedBy(30)
@@ -1936,6 +1950,7 @@ describe('Island/Home 地圖頁', () => {
 
     it('#243 放回海裡被限流、別的分頁已經放回那條：數字照取回的清單，限流倒數照樣顯示（再審第 1 項）', async () => {
       const wrapper = await mountPage({ net: [14, 2] })
+      await atFishingSpot()
 
       await (await netArea(wrapper)).findAll('[data-testid="net-release"]')[1].trigger('click')
       limitedBy(20)
@@ -2144,6 +2159,7 @@ describe('Island/Home 地圖頁', () => {
 
       it('放回海裡讓格數變少：角標跳一下、網袋晃一下，不飛照片', async () => {
         const wrapper = await mountPage({ net: [1, 2] })
+        await atFishingSpot()
         await netIcon(wrapper).trigger('click')
 
         await wrapper.findAll('[data-testid="net-release"]')[0].trigger('click')
@@ -3504,6 +3520,7 @@ describe('Island/Home 地圖頁', () => {
 
     it('AC 3 網袋視窗：標題、說明、三格（有魚是照片＋放回海裡、沒魚是虛線框），焦點在「關閉」', async () => {
       const wrapper = await mountPage({ net: [2, 1] })
+      await atFishingSpot()
       expect(netDialog(wrapper).exists()).toBe(false)
 
       await netIcon(wrapper).trigger('click')
@@ -3517,6 +3534,38 @@ describe('Island/Home 地圖頁', () => {
       expect(panel.findAll('[data-testid="net-release"]')).toHaveLength(2)
       expect(panel.findAll('[data-testid="net-empty-slot"]')).toHaveLength(1)
       expect(document.activeElement).toBe(closeOf(panel).element)
+    })
+
+    it('AC 3 規格修訂 1：不在釣點格時沒有「放回海裡」，網袋有魚時寫「到釣點才能放回海裡」', async () => {
+      const wrapper = await mountPage({ net: [2, 1] })
+
+      await netIcon(wrapper).trigger('click')
+
+      expect(netDialog(wrapper).findAll('[data-testid="net-fish"]')).toHaveLength(2)
+      expect(netDialog(wrapper).findAll('[data-testid="net-release"]')).toHaveLength(0)
+      expect(netDialog(wrapper).text()).toContain('到釣點才能放回海裡')
+    })
+
+    it('AC 3 規格修訂 1：走進釣點格才出現「放回海裡」，離開又消失', async () => {
+      const wrapper = await mountPage({ net: [2] })
+      await atFishingSpot()
+      await netIcon(wrapper).trigger('click')
+      expect(netDialog(wrapper).findAll('[data-testid="net-release"]')).toHaveLength(1)
+      expect(netDialog(wrapper).text()).not.toContain('到釣點才能放回海裡')
+
+      sceneOptions().onFishingSpotChange(null)
+      await flushPromises()
+
+      expect(netDialog(wrapper).findAll('[data-testid="net-release"]')).toHaveLength(0)
+      expect(netDialog(wrapper).text()).toContain('到釣點才能放回海裡')
+    })
+
+    it('AC 3 規格修訂 1：網袋是空的時不寫「到釣點才能放回海裡」', async () => {
+      const wrapper = await mountPage()
+
+      await netIcon(wrapper).trigger('click')
+
+      expect(netDialog(wrapper).text()).not.toContain('到釣點才能放回海裡')
     })
 
     it('AC 3 網袋視窗：網袋是空的寫「網袋是空的，去海邊釣魚」，三格都是虛線框', async () => {

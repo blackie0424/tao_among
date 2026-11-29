@@ -1,5 +1,6 @@
 <template>
-  <!-- #238 網袋視窗（原本在地圖下方資訊區，#243、#247）：三格固定排開，有魚的格子是照片＋「放回海裡」（發出 release），
+  <!-- #238 網袋視窗（原本在地圖下方資訊區，#243、#247）：三格固定排開，有魚的格子是照片＋「放回海裡」（發出 release；
+       規格修訂 1：只在釣點格裡 canRelease 時有，不在時網袋有魚寫「到釣點才能放回海裡」），
        沒魚的格子是虛線框；讀不到網袋時只寫讀不到。「關閉」或 Esc 發出 close -->
   <div
     data-testid="net-dialog"
@@ -45,6 +46,7 @@
               class="aspect-[4/3] w-full rounded-island bg-island-line object-cover"
             />
             <button
+              v-if="canRelease"
               type="button"
               data-testid="net-release"
               :disabled="busy"
@@ -61,6 +63,9 @@
             class="aspect-[4/3] rounded-island border-2 border-dashed border-island-muted"
           />
         </ul>
+        <p v-if="fish.length > 0 && !canRelease" class="mt-2 text-elder-aux text-island-muted">
+          到釣點才能放回海裡
+        </p>
       </template>
       <p v-if="notice" role="alert" class="mt-2 text-elder-body font-bold text-red-700">
         {{ notice }}
@@ -79,6 +84,8 @@ const props = defineProps({
   unknown: { type: Boolean, required: true },
   unreadable: { type: String, required: true },
   capacity: { type: Number, required: true },
+  // 人在港灣的釣點格裡才能放回海裡（規格修訂 1）
+  canRelease: { type: Boolean, required: true },
   // 放回海裡送出中
   busy: { type: Boolean, required: true },
   // 放回海裡的結果訊息（沒拿出來、限流倒數、不確定）；沒有時為 null

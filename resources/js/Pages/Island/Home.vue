@@ -79,6 +79,7 @@
       :unknown="netUnknown"
       :unreadable="NET_UNREADABLE"
       :capacity="NET_CAPACITY"
+      :can-release="atFishingSpot"
       :busy="netBusy"
       :notice="netNoticeText"
       @release="releaseFromNet"
@@ -600,7 +601,10 @@ function closeUncleTalk() {
 }
 
 // 走進釣點格（第幾格）或離開（null）：第一次自動打開的那一刻就記下已教過（中途關掉或走開也算）
+// #238 規格修訂 1：人在港灣的釣點格裡（網袋視窗的「放回海裡」只在這裡出現）
+const atFishingSpot = ref(false)
 function enterFishingSpot(index) {
+  atFishingSpot.value = index !== null
   if (index === null) {
     world.value?.showUncleLine(null)
     closeUncleTalk()
