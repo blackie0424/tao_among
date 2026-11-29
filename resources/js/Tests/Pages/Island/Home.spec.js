@@ -2024,6 +2024,182 @@ describe('Island/Home 地圖頁', () => {
         prompt(wrapper).get('[data-testid="cast-button"]').attributes('disabled')
       ).toBeUndefined()
     })
+    describe('#238 AC 5 數字跳動與帶回去的過場', () => {
+      const netIcon = (wrapper) => wrapper.get('[data-testid="open-net"]')
+      const netBadge = (wrapper) => wrapper.get('[data-testid="net-badge"]')
+      const bookBadge = (wrapper) => wrapper.get('[data-testid="collection-badge"]')
+      const flyer = (wrapper) => wrapper.find('[data-testid="net-flyer"]')
+      /** 釣起魚A（編號 1）後按「帶回去」，伺服器確定放進：網袋變成 net、圖鑑變成 collection */
+      const takeHome = async (wrapper, { net = [1], collection } = {}) => {
+        await reachBeach('iratay')
+        await catchAndAsk()
+        await beachButton(wrapper, '帶回去').trigger('click')
+        const options = inertia.post.mock.calls.at(-1)[2]
+        await wrapper.setProps(collection ? { net, collection } : { net })
+        options.onSuccess()
+        options.onFinish()
+        await flushPromises()
+      }
+      const arrive = async (wrapper) => {
+        await flyer(wrapper).trigger('animationend')
+        await flushPromises()
+      }
+
+      it('剛載入不跳動', async () => {
+        const wrapper = await mountPage({ net: [1], collection: COLLECTION_A_B })
+
+        expect(netBadge(wrapper).attributes('data-bumping')).toBeUndefined()
+        expect(bookBadge(wrapper).attributes('data-bumping')).toBeUndefined()
+        expect(netIcon(wrapper).attributes('data-wobbling')).toBeUndefined()
+      })
+
+      it('確定放進：魚的照片飛向網袋，飛行中角標停在舊值；到達後換成新格數、角標跳一下、網袋晃一下', async () => {
+        fixRandom(0)
+        const wrapper = await mountPage()
+
+        await takeHome(wrapper)
+
+        expect(flyer(wrapper).exists()).toBe(true)
+        expect(flyer(wrapper).attributes('src')).toBe(ISLAND_FISH[0].image_url)
+        expect(netBadge(wrapper).text()).toBe('0/3')
+        expect(netIcon(wrapper).findAll('[data-testid="net-icon-fish"]')).toHaveLength(0)
+
+        await arrive(wrapper)
+
+        expect(flyer(wrapper).exists()).toBe(false)
+        expect(netBadge(wrapper).text()).toBe('1/3')
+        expect(netIcon(wrapper).attributes('aria-label')).toBe('網袋，1 格')
+        expect(netIcon(wrapper).findAll('[data-testid="net-icon-fish"]')).toHaveLength(1)
+        expect(netBadge(wrapper).attributes('data-bumping')).toBe('true')
+        expect(netIcon(wrapper).attributes('data-wobbling')).toBe('true')
+      })
+
+      it('同一次帶回去讓圖鑑條數變多：圖鑑角標在回應回來時立刻換並跳，不等照片', async () => {
+        fixRandom(0)
+        const wrapper = await mountPage()
+
+        await takeHome(wrapper, { collection: [{ fish_id: 1, number: 1, my: {} }] })
+
+        expect(flyer(wrapper).exists()).toBe(true)
+        expect(bookBadge(wrapper).text()).toBe('1')
+        expect(bookBadge(wrapper).attributes('data-bumping')).toBe('true')
+      })
+
+      it('飛行中網袋又變動：不排隊，到達時直接換成那時的格數', async () => {
+        fixRandom(0)
+        const wrapper = await mountPage()
+        await takeHome(wrapper)
+
+        await wrapper.setProps({ net: [1, 2] })
+        expect(netBadge(wrapper).text()).toBe('0/3')
+
+        await arrive(wrapper)
+        expect(netBadge(wrapper).text()).toBe('2/3')
+      })
+
+      it('網袋視窗永遠看實際的網袋：飛行中打開就是新的格數', async () => {
+        fixRandom(0)
+        const wrapper = await mountPage()
+        await takeHome(wrapper)
+
+        await netIcon(wrapper).trigger('click')
+
+        expect(wrapper.get('[data-testid="net"]').text()).toContain('網袋 1 / 3')
+      })
+
+      it('確定沒放進（被拒）：不飛，數字照實際', async () => {
+        fixRandom(0)
+        const wrapper = await mountPage()
+        await reachBeach('iratay')
+        await catchAndAsk()
+
+        await beachButton(wrapper, '帶回去').trigger('click')
+        const options = inertia.post.mock.calls.at(-1)[2]
+        options.onError({ fish: '網袋滿了，先回部落問問看' })
+        options.onFinish()
+        await flushPromises()
+
+        expect(flyer(wrapper).exists()).toBe(false)
+        expect(netBadge(wrapper).text()).toBe('0/3')
+      })
+
+      it('結果不知道：不飛，照重新取回的網袋顯示（變了也跳一下）', async () => {
+        fixRandom(0)
+        const wrapper = await mountPage()
+        await reachBeach('iratay')
+        await catchAndAsk()
+
+        await beachButton(wrapper, '帶回去').trigger('click')
+        inertia.post.mock.calls.at(-1)[2].onFinish()
+        await flushPromises()
+        await wrapper.setProps({ net: [1] })
+        inertia.reload.mock.calls.at(-1)[0].onSuccess?.()
+        inertia.reload.mock.calls.at(-1)[0].onFinish()
+        await flushPromises()
+
+        expect(flyer(wrapper).exists()).toBe(false)
+        expect(netBadge(wrapper).text()).toBe('1/3')
+        expect(netBadge(wrapper).attributes('data-bumping')).toBe('true')
+      })
+
+      it('放回海裡讓格數變少：角標跳一下、網袋晃一下，不飛照片', async () => {
+        const wrapper = await mountPage({ net: [1, 2] })
+        await netIcon(wrapper).trigger('click')
+
+        await wrapper.findAll('[data-testid="net-release"]')[0].trigger('click')
+        const options = inertia.delete.mock.calls.at(-1)[1]
+        await wrapper.setProps({ net: [2] })
+        options.onSuccess()
+        options.onFinish()
+        await flushPromises()
+
+        expect(flyer(wrapper).exists()).toBe(false)
+        expect(netBadge(wrapper).text()).toBe('1/3')
+        expect(netBadge(wrapper).attributes('data-bumping')).toBe('true')
+        expect(netIcon(wrapper).attributes('data-wobbling')).toBe('true')
+      })
+
+      it('網袋從讀不到變成讀得到：不跳動', async () => {
+        fixRandom(0)
+        const wrapper = await mountPage({ net: [2] })
+        await reachBeach('iratay')
+        await catchAndAsk()
+        await beachButton(wrapper, '帶回去').trigger('click')
+        inertia.post.mock.calls.at(-1)[2].onFinish()
+        await flushPromises()
+        inertia.reload.mock.calls.at(-1)[0].onFinish()
+        await flushPromises()
+        expect(netIcon(wrapper).attributes('aria-label')).toBe('網袋，讀不到')
+
+        // 再按一次「帶回去」確定放進：飛完換成讀得到的格數，但改變前是讀不到，不跳
+        await beachButton(wrapper, '帶回去').trigger('click')
+        const options = inertia.post.mock.calls.at(-1)[2]
+        await wrapper.setProps({ net: [2, 1] })
+        options.onSuccess()
+        options.onFinish()
+        await flushPromises()
+        await arrive(wrapper)
+
+        expect(netBadge(wrapper).text()).toBe('2/3')
+        expect(netBadge(wrapper).attributes('data-bumping')).toBeUndefined()
+      })
+
+      it('減少動態效果：不飛、不跳、不晃，數字直接換', async () => {
+        vi.stubGlobal('matchMedia', (query) => ({
+          matches: query === '(prefers-reduced-motion: reduce)',
+        }))
+        fixRandom(0)
+        const wrapper = await mountPage()
+
+        await takeHome(wrapper, { collection: [{ fish_id: 1, number: 1, my: {} }] })
+
+        expect(flyer(wrapper).exists()).toBe(false)
+        expect(netBadge(wrapper).text()).toBe('1/3')
+        expect(netBadge(wrapper).attributes('data-bumping')).toBeUndefined()
+        expect(netIcon(wrapper).attributes('data-wobbling')).toBeUndefined()
+        expect(bookBadge(wrapper).attributes('data-bumping')).toBeUndefined()
+      })
+    })
   })
   describe('#232 記錄視窗與圖鑑', () => {
     const QUESTIONS = (answers = {}) => [

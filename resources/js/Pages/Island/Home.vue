@@ -60,15 +60,17 @@
         </template>
       </IslandSpotPrompt>
       <IslandHud
-        :net-count="netUnknown ? null : netFish.length"
+        :net-count="hudNetCount"
         :net-capacity="NET_CAPACITY"
         :collection-count="collection.length"
         :prompting="prompting"
         :help-open="overlay === 'help'"
+        :flight="flight"
         @open-net="overlay = 'net'"
         @open-collection="overlay = 'collection'"
         @open-help="overlay = 'help'"
         @close-help="overlay = null"
+        @flight-end="endFlight"
       />
     </div>
     <IslandNetPanel
@@ -471,7 +473,33 @@ function writeNet(method, id, onFinish, onResponse = () => {}) {
 
 // 「帶回去」：確定放進後自己接著說，網袋滿了再多一句（AC 5）；被限流只顯示倒數；
 // 結果不知道時照取回的清單顯示、另寫「不確定…」，自己不接話、不自動重送（AC 6a）
+// #238 AC 5：帶回去送出時圖示停在送出前的格數；確定放進就讓照片飛進網袋，到達（flight-end）才換成實際格數；
+// 其他結果（被拒、限流、不知道）直接換成實際格數，不飛
+const liveNetCount = computed(() => (netUnknown.value ? null : netFish.value.length))
+const heldNetCount = ref(undefined)
+const hudNetCount = computed(() =>
+  heldNetCount.value === undefined ? liveNetCount.value : heldNetCount.value
+)
+const flight = ref(null)
+let flightKey = 0
+
+// 起點：帶回去那一刻對話框裡魚照片的中心；找不到時用對話框中心
+function flightStart() {
+  const dialogBox = document.querySelector('[data-testid="spot-dialog"]')
+  const photo = dialogBox?.querySelector('[data-testid="found-photo"]')
+  const rect = (photo ?? dialogBox)?.getBoundingClientRect()
+  if (!rect) return { x: window.innerWidth / 2, y: window.innerHeight / 2 }
+  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }
+}
+
+function endFlight() {
+  flight.value = null
+  heldNetCount.value = undefined
+}
+
 function putInNet(id) {
+  const from = flightStart()
+  heldNetCount.value = hudNetCount.value
   netting.value = true
   netPosting.value = true
   beachNoticeText.value = null
@@ -483,8 +511,13 @@ function putInNet(id) {
       netting.value = false
       beachLimited.value = outcome.limited === true
       if (outcome === 'done') {
+        flightKey += 1
+        flight.value = { key: flightKey, src: fishById.value.get(id)?.image_url, from }
         showCaught({ id, result: netFull.value ? [NETTED_LINE, NET_FULL_LINE] : [NETTED_LINE] })
-      } else if ('rejected' in outcome) {
+        return
+      }
+      heldNetCount.value = undefined
+      if ('rejected' in outcome) {
         showCaught({ id, result: [outcome.rejected ?? NOT_NETTED] })
       } else if (!outcome.limited) {
         beachNoticeText.value = outcome.reloaded ? NET_UNSURE_PUT : NET_UNREADABLE

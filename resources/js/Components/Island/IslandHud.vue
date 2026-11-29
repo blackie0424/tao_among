@@ -1,18 +1,28 @@
 <template>
   <!-- #238 疊在 3D 畫面上的圖示（設計稿 A 版）：右上網袋（N1）與圖鑑（B3）、左下「？」、右下地圖來源小字。
        對話出現時（prompting）「？」隱藏、來源小字改由上層放在對話上方。
-       點網袋發出 open-net、點圖鑑發出 open-collection、點「？」發出 open-help；說明視窗的「關閉」或 Esc 發出 close-help -->
+       點網袋發出 open-net、點圖鑑發出 open-collection、點「？」發出 open-help；說明視窗的「關閉」或 Esc 發出 close-help。
+       AC 5：角標數字改變時跳一下（網袋同時晃一下）；flight 換新的一次時，照片從 flight.from 飛向網袋圖示，到達（或不能飛）時發出 flight-end -->
   <div class="pointer-events-none absolute inset-0">
     <div class="pointer-events-auto absolute right-3 top-3 flex gap-3">
       <button
         type="button"
+        ref="netButton"
         data-testid="open-net"
         :aria-label="netCount === null ? '網袋，讀不到' : `網袋，${netCount} 格`"
-        :class="iconButton"
+        :class="[iconButton, { 'island-wobble': netBump.on }]"
+        :data-wobbling="netBump.on || null"
         @click="emit('open-net')"
+        @animationend.self="netBump.on = false"
       >
         <IslandNetIcon :count="netCount" :capacity="netCapacity" class="h-10 w-10" />
-        <span v-if="netCount !== null" data-testid="net-badge" :class="[badge, 'bg-island-accent']">
+        <span
+          v-if="netCount !== null"
+          :key="`net-${netBump.times}`"
+          data-testid="net-badge"
+          :class="[badge, 'bg-island-accent', { 'island-bump': netBump.on }]"
+          :data-bumping="netBump.on || null"
+        >
           {{ netCount }}/{{ netCapacity }}
         </span>
       </button>
@@ -50,7 +60,13 @@
           <path d="M17 18.5 Q22 14 27 18.5 Q22 23 17 18.5 Z M27 18.5 l3-3 v6 Z" fill="#2f6fd0" />
           <path d="M16 31 H32" stroke="#4a6b78" stroke-width="2" />
         </svg>
-        <span data-testid="collection-badge" :class="[badge, 'bg-island-ink']">
+        <span
+          :key="`book-${bookBump.times}`"
+          data-testid="collection-badge"
+          :class="[badge, 'bg-island-ink', { 'island-bump': bookBump.on }]"
+          :data-bumping="bookBump.on || null"
+          @animationend="bookBump.on = false"
+        >
           {{ collectionCount }}
         </span>
       </button>
@@ -74,6 +90,19 @@
       {{ OSM_CREDIT }}
     </p>
   </div>
+
+  <img
+    v-if="flyer"
+    :key="flyer.key"
+    data-testid="net-flyer"
+    :src="flyer.src"
+    alt=""
+    width="96"
+    height="72"
+    class="island-fly pointer-events-none fixed z-20 aspect-[4/3] w-24 rounded-island border-2 border-white object-cover shadow-lg"
+    :style="flyer.style"
+    @animationend="endFlight"
+  />
 
   <div
     v-if="helpOpen"
@@ -109,7 +138,7 @@
 </template>
 
 <script setup>
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import IslandNetIcon from '@/Components/Island/IslandNetIcon.vue'
 import { OSM_CREDIT } from '@/constants/island'
 
@@ -121,8 +150,78 @@ const props = defineProps({
   // 有提示橫條或對話框（IslandSpotPrompt 的 active）
   prompting: { type: Boolean, required: true },
   helpOpen: { type: Boolean, required: true },
+  // 帶回去確定放進的那一次：{ key, src（魚的照片）, from（起點 { x, y }，畫面座標）}；沒有時為 null
+  flight: { type: Object, default: null },
 })
-const emit = defineEmits(['open-net', 'open-collection', 'open-help', 'close-help'])
+const emit = defineEmits(['open-net', 'open-collection', 'open-help', 'close-help', 'flight-end'])
+
+// 飛行約 1.2 秒；animationend 沒來（例如切到背景）時，最晚這麼久當成到達
+const FLIGHT_FALLBACK_MS = 1500
+const FLYER_WIDTH = 96
+const FLYER_HEIGHT = 72
+
+const reducedMotion = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+
+// AC 5 數字跳動：times 每跳一次加一（換 key 讓動畫從頭播），on 是播放中
+const netBump = reactive({ on: false, times: 0 })
+const bookBump = reactive({ on: false, times: 0 })
+function bump(state) {
+  if (reducedMotion()) return
+  state.times += 1
+  state.on = true
+}
+// 剛載入不算（watch 不立即執行）；改變前或改變後讀不到網袋也不算
+watch(
+  () => props.netCount,
+  (now, before) => {
+    if (now !== null && before !== null && now !== before) bump(netBump)
+  }
+)
+watch(
+  () => props.collectionCount,
+  (now, before) => {
+    if (now !== before) bump(bookBump)
+  }
+)
+
+// AC 5 照片飛進網袋：起點在 flight.from，終點是網袋圖示的中心
+const netButton = ref(null)
+const flyer = ref(null)
+let fallbackTimer = null
+function endFlight() {
+  clearTimeout(fallbackTimer)
+  if (flyer.value === null) return
+  flyer.value = null
+  emit('flight-end')
+}
+watch(
+  () => props.flight?.key,
+  () => {
+    const { flight } = props
+    if (!flight) return
+    const target = netButton.value?.getBoundingClientRect()
+    // 減少動態效果、找不到網袋圖示：不飛，直接換數字
+    if (reducedMotion() || !target) {
+      emit('flight-end')
+      return
+    }
+    const dx = target.left + target.width / 2 - flight.from.x
+    const dy = target.top + target.height / 2 - flight.from.y
+    flyer.value = {
+      key: flight.key,
+      src: flight.src,
+      style: {
+        left: `${flight.from.x - FLYER_WIDTH / 2}px`,
+        top: `${flight.from.y - FLYER_HEIGHT / 2}px`,
+        '--fly-dx': `${dx}px`,
+        '--fly-dy': `${dy}px`,
+      },
+    }
+    clearTimeout(fallbackTimer)
+    fallbackTimer = setTimeout(endFlight, FLIGHT_FALLBACK_MS)
+  }
+)
+onBeforeUnmount(() => clearTimeout(fallbackTimer))
 
 // 觸控範圍 56px（至少 44px，#238 AC 1）
 const iconButton =
@@ -141,3 +240,39 @@ watch(
   }
 )
 </script>
+
+<style scoped>
+/* #238 AC 5：照片縮小飛進網袋（約 1.2 秒）、角標跳一下（約 0.5 秒）、網袋晃一下 */
+.island-fly {
+  animation: island-fly 1.2s ease-in forwards;
+}
+@keyframes island-fly {
+  to {
+    transform: translate(var(--fly-dx), var(--fly-dy)) scale(0.2);
+    opacity: 0.6;
+  }
+}
+.island-bump {
+  animation: island-bump 0.5s ease-out;
+}
+@keyframes island-bump {
+  50% {
+    transform: scale(1.6);
+  }
+}
+.island-wobble {
+  animation: island-wobble 0.5s ease-in-out;
+  transform-origin: 50% 20%;
+}
+@keyframes island-wobble {
+  25% {
+    transform: rotate(-14deg);
+  }
+  50% {
+    transform: rotate(12deg);
+  }
+  75% {
+    transform: rotate(-6deg);
+  }
+}
+</style>
