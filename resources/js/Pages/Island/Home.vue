@@ -388,9 +388,11 @@ function startCast() {
   casting.value = true
   world.value?.cast()
 }
+// #243 甩竿中點叔叔聊天的話，上鉤結束時換成找到魚的對話（找到魚優先）
 function onCastDone() {
   if (!casting.value || reachedBeach.value === null || currentSpot.value) return
   stopCast()
+  uncleTalk.value = null
   openBeach()
   dialogOpen.value = true
 }

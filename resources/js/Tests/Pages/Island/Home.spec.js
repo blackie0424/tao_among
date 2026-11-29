@@ -2985,6 +2985,30 @@ describe('Island/Home 地圖頁', () => {
       expect(scene.cast).not.toHaveBeenCalled()
     })
 
+    it('甩竿中點叔叔聊天，上鉤結束時換成找到魚的對話（AC 4 不被叔叔對話蓋住，宮城規格修訂 2 審查 1）', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0)
+      window.localStorage.setItem(TAUGHT_KEY, '1')
+      const wrapper = await mountPage()
+      await enterFishingSpot(0)
+      await nearUncle(0)
+      sceneOptions().onBeachChange({ tribe: 'iratay', name: '釣點' })
+      await flushPromises()
+      await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(1)
+
+      sceneOptions().onUncleTap()
+      await flushPromises()
+      await finishTyping()
+      expect(npcLine(wrapper)).toBe(RULES)
+
+      await castDone()
+      expect(npcLine(wrapper)).toBe('你找到一條魚！')
+      expect(wrapper.find('[data-testid="found-photo"]').exists()).toBe(true)
+      await pressSpace()
+      expect(npcName(wrapper)).toBe('釣魚的叔叔')
+      expect(npcLine(wrapper)).toBe('這條你認得嗎？')
+    })
+
     it('第一次自動打開時走到水邊：教學對話框關掉，水邊照常可以甩竿', async () => {
       const wrapper = await mountPage()
       await enterFishingSpot(0)
