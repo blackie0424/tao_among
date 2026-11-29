@@ -37,11 +37,19 @@ class IslandCharacter extends Model
     }
 
     /**
-     * #232 把海邊看過的魚收進圖鑑（#247 起不必先寫過）；已經收過的不變（收集時間維持第一次）。
+     * #232 把海邊看過的魚收進圖鑑（#247 起不必先寫過）；已經收過的略過（角色＋魚唯一），收集時間維持第一次。
+     * 收集時間省略時是現在（#249 與原本的 collectAt 合併）。
      */
-    public function collect(Fish $fish): void
+    public function collect(Fish $fish, ?\DateTimeInterface $at = null): void
     {
-        $this->collectAt($fish->id, now());
+        $at ??= now();
+        IslandCollectedFish::insertOrIgnore([[
+            'island_character_id' => $this->id,
+            'fish_id' => $fish->id,
+            'collected_at' => $at,
+            'created_at' => $at,
+            'updated_at' => $at,
+        ]]);
     }
 
     /** #243 網袋：釣起、帶回去問家人的魚，一筆一格 */
@@ -64,7 +72,7 @@ class IslandCharacter extends Model
             }
             $now = now();
             IslandNetFish::create(['island_character_id' => $this->id, 'fish_id' => $fish->id, 'netted_at' => $now]);
-            $this->collectAt($fish->id, $now);
+            $this->collect($fish, $now);
 
             return true;
         });
@@ -85,18 +93,6 @@ class IslandCharacter extends Model
                 ->first()
                 ?->delete();
         });
-    }
-
-    /** 收進圖鑑；已經收過的略過（角色＋魚唯一），收集時間維持第一次 */
-    private function collectAt(int $fishId, \DateTimeInterface $at): void
-    {
-        IslandCollectedFish::insertOrIgnore([[
-            'island_character_id' => $this->id,
-            'fish_id' => $fishId,
-            'collected_at' => $at,
-            'created_at' => $at,
-            'updated_at' => $at,
-        ]]);
     }
 
     /**
