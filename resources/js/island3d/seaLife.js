@@ -33,6 +33,12 @@ const FOAM_ARRIVE = 0.6
 const FOAM_PEAK = 0.4
 const FOAM_MAX_OPACITY = 0.9
 const FOAM_STILL_OPACITY = 0.7
+/** 偶爾打上岸（規格修訂 1）：每一拍打上岸的機會、衝上陸地多遠（離海岸線） */
+export const FOAM_WASH_CHANCE = 0.1
+export const FOAM_WASH_DEPTH = { min: 0.4, max: 0.8 }
+// 決定哪幾拍打上岸的亂數：每段一個種子，第幾拍再往後錯開
+const WASH_SEED_RANGE = 2 ** 31
+const WASH_BEAT_STEP = 104729
 
 export const FISH_PER_SPOT = 5
 /** 畫質降到「低」時每格只顯示幾條 */
@@ -126,9 +132,19 @@ const segmentEnds = (center, along, halfLength) => [
   center,
 ]
 
-/** 一段白浪在岸邊位置與推出去時，兩端與中心都在格內、在海上、離海岸線不超過上限 */
+/**
+ * 一段白浪在岸邊位置與推出去時，兩端與中心都在格內、在海上、離海岸線不超過上限；
+ * 打上岸衝到最遠時都在格內，到了陸地上的點離海岸線不超過 FOAM_WASH_DEPTH.max
+ */
 function foamFits(segment, spot, map) {
-  const { rest, along, seaward: out, halfLength } = segment
+  const { rest, along, seaward: out, halfLength, restOffset } = segment
+  const washed = add(rest, out, -(restOffset + FOAM_WASH_DEPTH.max))
+  const washFits = segmentEnds(washed, along, halfLength).every(
+    (p) =>
+      isInsideHex(p, map.hexRadius, spot) &&
+      coastDistance(p, map.coast) <=
+        (isOnLand(p, map.coast) ? FOAM_WASH_DEPTH.max : FOAM_REST_MAX_DISTANCE + FOAM_PUSH)
+  )
   const fits = (center, maxDistance) =>
     segmentEnds(center, along, halfLength).every(
       (p) =>
@@ -137,6 +153,7 @@ function foamFits(segment, spot, map) {
         coastDistance(p, map.coast) <= maxDistance
     )
   return (
+    washFits &&
     fits(rest, FOAM_REST_MAX_DISTANCE) &&
     fits(add(rest, out, FOAM_PUSH), FOAM_REST_MAX_DISTANCE + FOAM_PUSH)
   )
@@ -145,8 +162,10 @@ function foamFits(segment, spot, map) {
 /** 排一段白浪：太長排不下就縮短 */
 function placeFoam({ at, along }, spot, map, random) {
   const out = seaward(at, along, map.coast)
+  const restOffset = between(FOAM_REST_OFFSET.min, FOAM_REST_OFFSET.max, random)
   const segment = {
-    rest: add(at, out, between(FOAM_REST_OFFSET.min, FOAM_REST_OFFSET.max, random)),
+    rest: add(at, out, restOffset),
+    restOffset,
     along,
     seaward: out,
     halfLength: between(FOAM_HALF_LENGTH.min, FOAM_HALF_LENGTH.max, random),
@@ -177,7 +196,8 @@ function placeFoamNear(pieces, distance, total, spot, map, random) {
 
 /**
  * 第 index 個釣點格的 12 段白浪：沿格內海岸線大致平均排開（位置有小偏移）。
- * 每段 { rest 岸邊位置的中心, along 沿海岸的方向, seaward 朝海的方向, halfLength, periodSeconds, phaseSeconds }
+ * 每段 { rest 岸邊位置的中心, restOffset 岸邊位置離海岸線多遠, along 沿海岸的方向, seaward 朝海的方向, halfLength,
+ *   periodSeconds, phaseSeconds, washSeed 決定哪幾拍打上岸 }
  */
 export function foamSegments(spot, map, index) {
   const random = seededRandom(index * SEED_STEP + FOAM_SEED)
@@ -193,7 +213,13 @@ export function foamSegments(spot, map, index) {
     const distance = margin + share * (total - 2 * margin)
     const segment = placeFoamNear(pieces, distance, total, spot, map, random)
     const periodSeconds = between(FOAM_PERIOD_SECONDS.min, FOAM_PERIOD_SECONDS.max, random)
-    return { ...segment, periodSeconds, phaseSeconds: random() * periodSeconds }
+    const phaseSeconds = random() * periodSeconds
+    return {
+      ...segment,
+      periodSeconds,
+      phaseSeconds,
+      washSeed: Math.floor(random() * WASH_SEED_RANGE),
+    }
   })
 }
 
@@ -205,24 +231,47 @@ function foamOpacity(progress) {
   return FOAM_MAX_OPACITY * (1 - (progress - FOAM_PEAK) / (1 - FOAM_PEAK))
 }
 
-/** 一拍的進度 progress 時離岸邊位置多遠：從推出 FOAM_PUSH 的地方減速推到岸邊位置，之後停在岸邊淡掉 */
-function foamOffset(progress) {
-  const arrived = Math.min(progress / FOAM_ARRIVE, 1)
-  return FOAM_PUSH * (1 - arrived) ** 2
+/** 這段白浪第 beat 拍打不打上岸：打上岸時回傳衝上陸地多遠，否則 null（固定種子，同一拍每次結果一樣） */
+function washDepth(segment, beat) {
+  const random = seededRandom(segment.washSeed + beat * WASH_BEAT_STEP)
+  if (random() >= FOAM_WASH_CHANCE) {
+    return null
+  }
+  return between(FOAM_WASH_DEPTH.min, FOAM_WASH_DEPTH.max, random)
 }
 
-/** 這段白浪在 seconds 時的 { center, from, to, opacity }；減少動態效果時固定在岸邊位置、固定亮度 */
-export function foamState(segment, seconds, { reducedMotion = false } = {}) {
-  const { rest, along, seaward: out, halfLength, periodSeconds, phaseSeconds } = segment
-  const progress = mod(seconds + phaseSeconds, periodSeconds) / periodSeconds
-  const center = reducedMotion ? rest : add(rest, out, foamOffset(progress))
-  const [from, to] = segmentEnds(center, along, halfLength)
-  return {
-    center,
-    from,
-    to,
-    opacity: reducedMotion ? FOAM_STILL_OPACITY : foamOpacity(progress),
+/**
+ * 一拍的進度 progress 時離岸邊位置多遠（朝海為正）：從推出 FOAM_PUSH 的地方減速推到 target，之後淡掉。
+ * 平常 target 是 0（停在岸邊位置）；打上岸時 target 在陸地上，推到之後退回海岸線
+ */
+function foamOffset(progress, target, retreatTo) {
+  const arrived = Math.min(progress / FOAM_ARRIVE, 1)
+  if (arrived < 1) {
+    return target + (FOAM_PUSH - target) * (1 - arrived) ** 2
   }
+  return target + (retreatTo - target) * ((progress - FOAM_ARRIVE) / (1 - FOAM_ARRIVE))
+}
+
+/**
+ * 這段白浪在 seconds 時的 { center, from, to, opacity, ashore 這一拍打上岸 }；
+ * 減少動態效果時固定在岸邊位置、固定亮度、不打上岸
+ */
+export function foamState(segment, seconds, { reducedMotion = false } = {}) {
+  const { rest, restOffset, along, seaward: out, halfLength, periodSeconds, phaseSeconds } = segment
+  if (reducedMotion) {
+    const [from, to] = segmentEnds(rest, along, halfLength)
+    return { center: rest, from, to, opacity: FOAM_STILL_OPACITY, ashore: false }
+  }
+  const beats = (seconds + phaseSeconds) / periodSeconds
+  const progress = mod(beats, 1)
+  const depth = washDepth(segment, Math.floor(beats))
+  const offset =
+    depth === null
+      ? foamOffset(progress, 0, 0)
+      : foamOffset(progress, -(restOffset + depth), -restOffset)
+  const center = add(rest, out, offset)
+  const [from, to] = segmentEnds(center, along, halfLength)
+  return { center, from, to, opacity: foamOpacity(progress), ashore: depth !== null }
 }
 
 /** 橢圓路線上角度 angle 的點 */

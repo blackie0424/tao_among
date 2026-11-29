@@ -74,14 +74,25 @@ describe('island3d/seaLife 白浪的位置（驗收條件 1）', () => {
     })
   })
 
-  it('一拍裡任何時刻整段在六角格內、在海那一側、離海岸線不超過 1.6', () => {
+  it('任何時刻整段在六角格內；平常的拍在海那一側、離海岸線不超過 1.6；打上岸的拍到陸地上不超過 0.8（規格修訂 1）', () => {
     SPOTS.forEach((spot, index) => {
       foamSegments(spot, ISLAND_MAP, index).forEach((segment) => {
-        timesOver(segment.periodSeconds).forEach((seconds) => {
-          endsOf(foamState(segment, seconds)).forEach((p) => {
+        // 前 30 拍：打上岸的拍取 10 個時間點，其他拍取 2 個（一拍開頭推得最遠、0.5 拍時在岸邊附近）
+        const beatTimes = Array.from({ length: 30 }, (_, n) => n).flatMap((n) => {
+          const start = n * segment.periodSeconds - segment.phaseSeconds
+          const washing = foamState(segment, start + 0.6 * segment.periodSeconds).ashore
+          return timesOver(segment.periodSeconds, washing ? 10 : 2).map((t) => start + t)
+        })
+        beatTimes.forEach((seconds) => {
+          const state = foamState(segment, seconds)
+          endsOf(state).forEach((p) => {
             expect(inHex(p, spot)).toBe(true)
-            expect(atSea(p)).toBe(true)
-            expect(fromCoast(p)).toBeLessThanOrEqual(1.6 + EPSILON)
+            if (atSea(p)) {
+              expect(fromCoast(p)).toBeLessThanOrEqual(1.6 + EPSILON)
+            } else {
+              expect(state.ashore).toBe(true)
+              expect(fromCoast(p)).toBeLessThanOrEqual(0.8 + EPSILON)
+            }
           })
         })
       })
@@ -141,6 +152,80 @@ describe('island3d/seaLife 白浪沒有規律（驗收條件 2）', () => {
     const periods = (index) =>
       foamSegments(SPOTS[index], ISLAND_MAP, index).map((s) => s.periodSeconds)
     expect(periods(0)).not.toEqual(periods(1))
+  })
+})
+
+describe('island3d/seaLife 白浪偶爾打上岸（驗收條件 2，規格修訂 1）', () => {
+  // 每段第 n 拍推到最遠（一拍的 0.6）的時刻
+  const arriveAt = (segment, n) => (n + 0.6) * segment.periodSeconds - segment.phaseSeconds
+  const BEATS = 400
+  const washBeats = (segment) =>
+    Array.from({ length: BEATS }, (_, n) => n).filter(
+      (n) => foamState(segment, arriveAt(segment, n)).ashore
+    )
+
+  it('每拍約 1/10 的機會打上岸', () => {
+    SPOTS.forEach((spot, index) => {
+      const segments = foamSegments(spot, ISLAND_MAP, index)
+      const total = segments.reduce((sum, s) => sum + washBeats(s).length, 0)
+      const rate = total / (segments.length * BEATS)
+      expect(rate).toBeGreaterThan(0.07)
+      expect(rate).toBeLessThan(0.13)
+    })
+  })
+
+  it('不是固定每第幾拍：同一段打上岸的間隔不全相同', () => {
+    const segment = foamSegments(SPOTS[0], ISLAND_MAP, 0)[0]
+    const beats = washBeats(segment)
+    const gaps = beats.slice(1).map((n, i) => n - beats[i])
+    expect(new Set(gaps).size).toBeGreaterThan(1)
+  })
+
+  it('整格平均約每 2 秒有一段打上岸', () => {
+    SPOTS.forEach((spot, index) => {
+      const segments = foamSegments(spot, ISLAND_MAP, index)
+      const seconds = 600
+      const washes = segments.reduce(
+        (sum, s) =>
+          sum + washBeats(s).filter((n) => arriveAt(s, n) >= 0 && arriveAt(s, n) < seconds).length,
+        0
+      )
+      const everySeconds = seconds / washes
+      expect(everySeconds).toBeGreaterThan(1.3)
+      expect(everySeconds).toBeLessThan(3)
+    })
+  })
+
+  it('打上岸時越過海岸線、衝上陸地 0.4～0.8', () => {
+    SPOTS.forEach((spot, index) => {
+      foamSegments(spot, ISLAND_MAP, index).forEach((segment) => {
+        // 這段白浪對著的海岸線上那一點；衝上多遠＝從那一點往陸地（朝海的反方向）走了多遠
+        const coastPoint = {
+          x: segment.rest.x - segment.seaward.x * segment.restOffset,
+          z: segment.rest.z - segment.seaward.z * segment.restOffset,
+        }
+        washBeats(segment).forEach((n) => {
+          const { center } = foamState(segment, arriveAt(segment, n))
+          const inland =
+            -(center.x - coastPoint.x) * segment.seaward.x -
+            (center.z - coastPoint.z) * segment.seaward.z
+          expect(atSea(center)).toBe(false)
+          expect(inland).toBeGreaterThanOrEqual(0.4 - EPSILON)
+          expect(inland).toBeLessThanOrEqual(0.8 + EPSILON)
+          expect(fromCoast(center)).toBeLessThanOrEqual(0.8 + EPSILON)
+        })
+      })
+    })
+  })
+
+  it('不會每段同時打上岸', () => {
+    SPOTS.forEach((spot, index) => {
+      const segments = foamSegments(spot, ISLAND_MAP, index)
+      timesOver(120, 400).forEach((seconds) => {
+        const ashore = segments.filter((s) => foamState(s, seconds).ashore).length
+        expect(ashore).toBeLessThan(segments.length)
+      })
+    })
   })
 })
 
@@ -214,6 +299,14 @@ describe('island3d/seaLife 減少動態效果（驗收條件 5）', () => {
     expect(a).toEqual(b)
     expect(a.opacity).toBeGreaterThan(0)
     expect(a.center).toEqual(segment.rest)
+  })
+
+  it('白浪不打上岸（規格修訂 1）', () => {
+    foamSegments(SPOTS[0], ISLAND_MAP, 0).forEach((segment) => {
+      timesOver(segment.periodSeconds * 30, 120).forEach((seconds) => {
+        expect(foamState(segment, seconds, { reducedMotion: true }).ashore).toBe(false)
+      })
+    })
   })
 
   it('魚影停在路線起點不動，頭朝路線方向', () => {

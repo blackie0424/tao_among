@@ -10,9 +10,10 @@ import {
   foamState,
   seaLifeVisible,
 } from './seaLife'
-import { SEA_LEVEL } from './terrain'
+import { GRAVEL_LEVEL, SEA_LEVEL } from './terrain'
 
-const FOAM = { width: 0.3, lift: 0.04, color: '#ffffff' }
+// 白浪：寬、平常離海面多高、打上岸那一拍離砂石多高（要高過砂石小路，不被蓋住）
+const FOAM = { width: 0.3, lift: 0.04, ashoreLift: 0.03, color: '#ffffff' }
 // 魚影：身長、身寬佔身長的比例、尾巴長佔身長的比例、尾巴從身體半長的幾成處長出、尾巴末端半寬佔尾巴長的比例
 const FISH = {
   length: 0.6,
@@ -82,9 +83,12 @@ function buildSpot(spot, index, fishParts) {
 function updateSpot(group, seconds, { reducedMotion, shown }) {
   const { segments, school, foam, fish } = group.userData
   segments.forEach((segment, i) => {
-    const { center, opacity } = foamState(segment, seconds, { reducedMotion })
-    foam[i].position.x = center.x
-    foam[i].position.z = center.z
+    const { center, opacity, ashore } = foamState(segment, seconds, { reducedMotion })
+    foam[i].position.set(
+      center.x,
+      ashore ? GRAVEL_LEVEL + FOAM.ashoreLift : SEA_LEVEL + FOAM.lift,
+      center.z
+    )
     foam[i].material.opacity = opacity
   })
   school.forEach((route, i) => {

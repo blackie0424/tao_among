@@ -40,7 +40,7 @@ const STEM_WIDTH = 0.03
 const STEM_TILT = 0.25
 const ROAD_LEVEL = 0.05
 // #233 釣點格的砂石：蓋在部落格子頂面（0）與地形上、在公路下
-const GRAVEL_LEVEL = 0.02
+export const GRAVEL_LEVEL = 0.02
 // #233 砂石小路：在砂石上、公路下各差一層，接到公路與釣點格的地方不會兩種顏色搶著顯示（z-fighting）
 const PATH_LEVEL = 0.035
 // 地形網格比陸地高一點點；四個角都低於 TERRAIN_DRAW_MIN 的格子不畫，露出下面的陸地（#223）

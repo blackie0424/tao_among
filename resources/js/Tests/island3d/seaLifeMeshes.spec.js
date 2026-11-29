@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { createSeaLife } from '@/island3d/seaLifeMeshes'
-import { SEA_LEVEL } from '@/island3d/terrain'
+import { GRAVEL_LEVEL, SEA_LEVEL } from '@/island3d/terrain'
+import { foamState } from '@/island3d/seaLife'
 import { ISLAND_MAP } from '@/island3d/islandMap'
 
 // #244：每個釣點格建出 12 段白浪、5 條魚影；畫在海面之上、半透明（驗收條件 3）；
@@ -54,6 +55,24 @@ describe('island3d/seaLifeMeshes 白浪與魚影', () => {
     seaLife.update(1.5, { player: near(0) })
     const after = spotGroup.userData.foam.map((mesh) => mesh.material.opacity)
     expect(after).not.toEqual(before)
+  })
+
+  it('打上岸的白浪畫在砂石之上（規格修訂 1）', () => {
+    const seaLife = createSeaLife()
+    const [spotGroup] = seaLife.group.children
+    const { segments, foam } = spotGroup.userData
+    // 找一段在某拍打上岸的時刻
+    const found = segments
+      .flatMap((segment, i) =>
+        Array.from({ length: 60 }, (_, n) => ({
+          i,
+          seconds: (n + 0.6) * segment.periodSeconds - segment.phaseSeconds,
+        }))
+      )
+      .find(({ i, seconds }) => foamState(segments[i], seconds).ashore)
+    expect(found).toBeDefined()
+    seaLife.update(found.seconds, { player: near(0) })
+    expect(foam[found.i].position.y).toBeGreaterThan(GRAVEL_LEVEL)
   })
 
   it('降到「低」：每格只顯示 2 條魚影；「中」5 條', () => {
