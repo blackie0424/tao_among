@@ -42,6 +42,7 @@
         :caught="caught"
         :beach-actions="beachActions"
         :beach-notice="beachNotice"
+        :catch-notice="catchNotice"
         :net-full="netFull"
         :net-emptied="netEmptied"
         :uncle-near="uncleNear !== null"
@@ -50,7 +51,7 @@
         @ask="markHeard"
         @beach-action="onBeachAction"
         @change="changeToMajority"
-        @record="openRecordFromFamily(askedId)"
+        @record="showRecord(askedId)"
       />
     </div>
     <p class="mt-2 px-1 text-elder-aux text-island-muted">
@@ -74,7 +75,7 @@
           <dt class="text-elder-aux text-island-muted">你的部落</dt>
           <dd class="text-elder-body font-bold">{{ islandTribeLabel(character.tribe) }}</dd>
         </div>
-        <!-- #243 網袋：存在伺服器；點一條魚選它，選的那條下面是 #232 的記錄按鈕 -->
+        <!-- #243 網袋：存在伺服器；#247 一格一張照片＋「放回海裡」，同一條魚可以有好幾格 -->
         <div data-testid="net">
           <dt class="text-elder-aux text-island-muted">
             {{ netUnknown ? '網袋' : `網袋 ${netFish.length} / ${NET_CAPACITY}` }}
@@ -86,28 +87,17 @@
               <ul class="flex flex-wrap gap-3">
                 <li
                   v-for="(fish, index) in netFish"
-                  :key="fish.id"
+                  :key="index"
                   data-testid="net-fish"
                   class="flex flex-col items-start gap-1"
                 >
-                  <button
-                    type="button"
-                    :aria-label="`網袋第 ${index + 1} 條魚`"
-                    :aria-pressed="fish.id === selectedNetId"
-                    class="rounded-island border-2"
-                    :class="
-                      fish.id === selectedNetId ? 'border-island-accent' : 'border-transparent'
-                    "
-                    @click="pickedNetId = fish.id"
-                  >
-                    <img
-                      :src="fish.image_url"
-                      alt=""
-                      width="96"
-                      height="72"
-                      class="aspect-[4/3] w-24 rounded-island bg-island-line object-cover"
-                    />
-                  </button>
+                  <img
+                    :src="fish.image_url"
+                    :alt="`網袋第 ${index + 1} 格的魚`"
+                    width="96"
+                    height="72"
+                    class="aspect-[4/3] w-24 rounded-island bg-island-line object-cover"
+                  />
                   <button
                     type="button"
                     data-testid="net-release"
@@ -119,18 +109,6 @@
                   </button>
                 </li>
               </ul>
-              <div class="mt-2 flex items-center gap-3">
-                <span v-if="selectedFailed" class="text-elder-aux">讀不到你的記錄</span>
-                <button
-                  type="button"
-                  data-testid="net-record"
-                  :disabled="selectedLoading"
-                  :class="actionButton"
-                  @click="selectedFailed ? loadRecord(selectedNetId) : openRecord(selectedNetId)"
-                >
-                  {{ selectedActionLabel }}
-                </button>
-              </div>
             </template>
             <p
               v-if="netNoticeText"
@@ -159,14 +137,9 @@
       :questions="recordFishId === recordTarget ? record_questions : null"
       :name-max-length="name_max_length"
       :reload-only="RECORD_RELOAD_ONLY"
-      :collectable="collectable"
-      :collect-notice="collectNotice"
-      :collecting="collecting"
       :load-failed="recordFailedId === recordTarget"
       @retry="loadRecord(recordTarget)"
       @close="closeRecord"
-      @sent="onRecordSent"
-      @collect="collect(recordTarget)"
     />
     <IslandCollection
       v-if="collectionOpen"
@@ -279,8 +252,6 @@ const currentHeard = computed(() => new Set(heardByTribe.value[reachedSpot.value
 function markHeard(id) {
   askedId.value = id
   forgetChangeError()
-  // 網袋裡還沒收進圖鑑的魚要用自己部落的記錄比對：資料不是這條的就重新載入（未知不當成沒回答）
-  if (needsLoadedRecord(id) && !recordLoaded(id) && recordLoadingId.value !== id) loadRecord(id)
   const tribe = reachedSpot.value.tribe
   heardByTribe.value = {
     ...heardByTribe.value,
@@ -293,24 +264,24 @@ function reachSpot(spot) {
   dialogOpen.value = false
 }
 
-// #243 在自己的部落問家人時把網袋的魚收進圖鑑、網袋變空：家人接著說網袋空了（AC 8）。
-// familyRecordId 是從家人的回答打開記錄視窗的那條魚；記錄視窗蓋在對話框上，對話框不關
-const familyRecordId = ref(null)
+// #243 問家人後網袋變空：家人接著說網袋空了（AC 8）
 const netEmptied = ref(false)
 
-// ── 海邊找魚（#232）、分流與網袋（#243）──
+// ── 海邊找魚（#232）、帶回去與網袋（#243、#247）──
 const reachedBeach = ref(null)
 const NET_CAPACITY = 3
 // 寫入網袋後重新拿的資料（質疑 4：數字與「釣魚」按鈕依取回的清單）
 const NET_RELOAD_ONLY = ['net', 'collection']
 const NET_UNREADABLE = '讀不到網袋，請稍後再試'
 const NOT_NETTED = '沒放進去，再按一次'
-const NOT_RELEASED = '沒放回去，再按一次'
-// 叔叔接話（AC 4、5）
+// #247 AC 6a：同一條魚可以有好幾格、別的分頁也可能同時在動，結果不知道時不推測成敗
+const NET_UNSURE_PUT = '不確定有沒有放進網袋，請看網袋的格數'
+const NET_UNSURE_TAKE = '不確定有沒有拿出來，請看網袋的格數'
+// 叔叔接話（#247 AC 5）
 const UNCLE_NETTED = '放進網袋了，帶回去問家裡的人。'
 const UNCLE_NET_FULL = '網袋滿了，帶回部落問問看吧。'
-const UNCLE_RELEASE_KNOWN = '這條你認得了，放回去讓牠長大。'
-// 網袋裡的魚（軟刪除的不在 island_fish，不列、不算）
+const UNCLE_RELEASED = '放回去讓牠長大。'
+// 網袋一格一筆（同一條魚可以出現好幾次）；軟刪除的魚不在 island_fish，不列、不算
 const netFish = computed(() =>
   props.net.filter((id) => fishById.value.has(id)).map((id) => fishById.value.get(id))
 )
@@ -318,9 +289,8 @@ const inNet = (id) => netFish.value.some((fish) => fish.id === id)
 // 重新取網袋失敗：不知道網袋裡有什麼，不顯示數字、不當成空袋；容量由伺服器把關（AC 6a）
 const netUnknown = ref(false)
 const netFull = computed(() => !netUnknown.value && netFish.value.length >= NET_CAPACITY)
-// 海邊對話框的內容 { key, id, resume, result }：id 是釣起的魚（沒有任何魚時為 null）；
-// resume 從「這條你認得嗎？」開始（記錄視窗沒記就關掉）；result 是選了之後叔叔接著說的幾句。
-// key 每次換內容就加一，對話框依它從第一句重來。釣到的魚在玩家選擇之前只存在這裡（AC 4）
+// 海邊對話框的內容 { key, id, result }：id 是釣起的魚（沒有任何魚時為 null）；
+// result 是選了之後叔叔接著說的幾句。key 每次換內容就加一，對話框依它從第一句重來
 const caughtResult = ref(null)
 let caughtKey = 0
 const caught = computed(() => {
@@ -329,9 +299,6 @@ const caught = computed(() => {
   return {
     key: result.key,
     fish: fishById.value.get(result.id) ?? null,
-    inNet: inNet(result.id),
-    collectedNumber: collectedNumberOf(result.id),
-    resume: result.resume === true,
     result: result.result ?? null,
   }
 })
@@ -339,28 +306,89 @@ const showCaught = (result) => {
   caughtResult.value = { key: ++caughtKey, ...result }
   beachNoticeText.value = null
 }
-// 正在送「放進網袋」；送出的結果（AC 6a）顯示在「這條你認得嗎？」下面
+// 正在送「帶回去」；送出的結果（AC 6a）顯示在「這條要帶回去嗎？」下面
 const netting = ref(false)
 const beachNoticeText = ref(null)
-// 按「我認得，記下來」打開記錄視窗的那條魚：沒記就關掉時回到「這條你認得嗎？」
-const recordingCatchId = ref(null)
 const recordFishId = ref(null)
 const collectedNumberOf = (id) =>
   props.collection.find((entry) => entry.fish_id === id)?.number ?? null
-const hasOwnRecord = () =>
-  (props.record_questions ?? []).some((question) => (question.my_answer ?? '') !== '')
 
-// 「這條你認得嗎？」的按鈕：已在網袋（優先）或已在圖鑑只能放回海裡；否則記下來或放進網袋
+// ── #247 釣起那一刻記進圖鑑（AC 1、5）──
+// 這一次釣起的寫入狀態 { serial, id, status, message, limited }；serial 每釣起一條加一，晚回來的結果只算原本那一條。
+// status：sending 送出中、new 這次記進、known 依圖鑑清單（原本就有，或結果不知道後重新取）、failed 確定沒記進、hidden 不顯示
+const NOT_COLLECTED = '沒記進圖鑑'
+const COLLECTION_RELOAD_ONLY = ['collection']
+const catchEntry = ref(null)
+let catchSerial = 0
+const catchNotice = computed(() => {
+  const entry = catchEntry.value
+  if (!entry || entry.id !== caughtResult.value?.id) return null
+  const number = collectedNumberOf(entry.id)
+  if (entry.status === 'new') return number === null ? null : `記進圖鑑了（第 ${number} 條）`
+  if (entry.status === 'known') return number === null ? NOT_COLLECTED : `圖鑑第 ${number} 條`
+  if (entry.status !== 'failed') return null
+  if (entry.limited) {
+    return waitSeconds.value > 0
+      ? `${NOT_COLLECTED}：${rateLimitText(waitSeconds.value)}`
+      : NOT_COLLECTED
+  }
+  return entry.message ? `${NOT_COLLECTED}：${entry.message}` : NOT_COLLECTED
+})
+const catchLimited = computed(() => catchNotice.value !== null && catchEntry.value.limited === true)
+
+// 只重新取圖鑑；done(ok) 在回來後呼叫
+function reloadCollection(done) {
+  let ok = false
+  router.reload({
+    only: COLLECTION_RELOAD_ONLY,
+    preserveState: true,
+    preserveScroll: true,
+    onSuccess: () => (ok = true),
+    onFinish: () => done(ok),
+  })
+}
+
+// 這一頁原本的圖鑑就有這條時不送；被拒、被限流確定沒記進；其餘（逾時、網路中斷、伺服器錯誤）重新取圖鑑，
+// 依取回的清單寫「圖鑑第 N 條」或「沒記進圖鑑」，重新取也失敗就不顯示（質疑 4）。
+// async：不被接著按的「帶回去」中斷（Inertia 的一般寫入一次只走一個）
+function collectCatch(id) {
+  const serial = ++catchSerial
+  if (collectedNumberOf(id) !== null) {
+    catchEntry.value = { serial, id, status: 'known' }
+    return
+  }
+  catchEntry.value = { serial, id, status: 'sending' }
+  const settle = (result) => {
+    if (catchEntry.value?.serial === serial) catchEntry.value = { serial, id, ...result }
+  }
+  let outcome = null
+  router.post(
+    `/island/collection/${id}`,
+    {},
+    {
+      async: true,
+      preserveState: true,
+      preserveScroll: true,
+      only: COLLECTION_RELOAD_ONLY,
+      onSuccess: () => (outcome = { status: 'new' }),
+      onError: (errors) => (outcome = { status: 'failed', message: errors.fish ?? null }),
+      onFinish: () => {
+        if (outcome !== null) settle(outcome)
+        else if (waitSeconds.value > 0) settle({ status: 'failed', limited: true })
+        else reloadCollection((ok) => settle({ status: ok ? 'known' : 'hidden' }))
+      },
+    }
+  )
+}
+
+// 「這條要帶回去嗎？」的按鈕：不論在不在圖鑑、在不在網袋都是這兩個（AC 5）
 const beachActions = computed(() => {
   const fish = caught.value?.fish
   if (!fish || caught.value.result) return null
-  if (caught.value.inNet || caught.value.collectedNumber !== null) {
-    return [{ key: 'release', label: '放回海裡' }]
-  }
   const busy = netting.value || waitSeconds.value > 0
   return [
-    { key: 'record', label: '我認得，記下來' },
-    { key: 'net', label: '不認得，放進網袋', disabled: busy },
+    { key: 'net', label: '帶回去', disabled: busy },
+    { key: 'release', label: '放回海裡' },
   ]
 })
 
@@ -400,14 +428,10 @@ function stopCastWhenHidden() {
   if (document.hidden) stopCast()
 }
 
-// 載入這條魚自己部落的三題（記錄視窗、判斷「收進圖鑑」用）
-// 載入失敗（沒拿到這條魚的資料）時記下 recordFailedId，問家人時照實說讀不到
+// 載入這條魚自己部落的三題（記錄視窗用）；載入失敗（沒拿到這條魚的資料）時記下 recordFailedId
 const recordFailedId = ref(null)
-// 正在載入哪一條魚的三題（沒有為 null）
-const recordLoadingId = ref(null)
 function loadRecord(id) {
   recordFailedId.value = null
-  recordLoadingId.value = id
   router.reload({
     only: ['record_questions'],
     data: { record_fish: id },
@@ -415,30 +439,23 @@ function loadRecord(id) {
     preserveScroll: true,
     onSuccess: () => (recordFishId.value = id),
     onFinish: () => {
-      if (recordLoadingId.value === id) recordLoadingId.value = null
       if (recordFishId.value !== id) recordFailedId.value = id
     },
   })
 }
 
-// 每次甩竿都釣一條新的：上一條還沒選就當成放回海裡（AC 4）
+// 每次甩竿都釣一條新的：上一條還沒選就當成放回海裡（#243 AC 4）；照片出現時記進圖鑑（#247 AC 5）
 function openBeach() {
   beachLimited.value = false
-  showCaught({ id: pickFish({ fishIds: props.island_fish.map((fish) => fish.id) }) })
+  const id = pickFish({ fishIds: props.island_fish.map((fish) => fish.id) })
+  showCaught({ id })
+  if (id !== null) collectCatch(id)
 }
 
 function onBeachAction(key) {
   const id = caught.value.fish.id
-  if (key === 'net') {
-    putInNet(id)
-  } else if (key === 'record') {
-    recordingCatchId.value = id
-    openRecord(id)
-  } else if (caught.value.inNet) {
-    dialogOpen.value = false
-  } else {
-    showCaught({ id, result: [UNCLE_RELEASE_KNOWN] })
-  }
+  if (key === 'net') putInNet(id)
+  else showCaught({ id, result: [UNCLE_RELEASED] })
 }
 
 // 重新向伺服器取網袋與圖鑑；done(ok) 在回來後呼叫。取不到時網袋當成不知道（AC 6a）
@@ -483,29 +500,26 @@ function writeNet(method, id, onFinish) {
   else router.delete(url, options)
 }
 
-// 「不認得，放進網袋」：放進後叔叔接話，網袋滿了再多一句（AC 4、5）
+// 「帶回去」：確定放進後叔叔接話，網袋滿了再多一句（AC 5）；被限流只顯示倒數；
+// 結果不知道時照取回的清單顯示、另寫「不確定…」，叔叔不接話、不自動重送（AC 6a）
 function putInNet(id) {
   netting.value = true
   beachNoticeText.value = null
   beachLimited.value = false
-  const netted = () => {
-    showCaught({ id, result: netFull.value ? [UNCLE_NETTED, UNCLE_NET_FULL] : [UNCLE_NETTED] })
-  }
-  const settle = (outcome) => {
+  writeNet('post', id, (outcome) => {
     netting.value = false
     beachLimited.value = outcome.limited === true
-    if (outcome === 'done' || (outcome.reloaded && inNet(id))) {
-      netted()
+    if (outcome === 'done') {
+      showCaught({ id, result: netFull.value ? [UNCLE_NETTED, UNCLE_NET_FULL] : [UNCLE_NETTED] })
     } else if ('rejected' in outcome) {
       showCaught({ id, result: [outcome.rejected ?? NOT_NETTED] })
-    } else {
-      beachNoticeText.value = outcome.reloaded ? NOT_NETTED : NET_UNREADABLE
+    } else if (!outcome.limited) {
+      beachNoticeText.value = outcome.reloaded ? NET_UNSURE_PUT : NET_UNREADABLE
     }
-  }
-  writeNet('post', id, settle)
+  })
 }
 
-// 資訊區的「放回海裡」（已決 1）
+// 資訊區每一格的「放回海裡」：伺服器拿出這條魚最早放進的一格（#247 AC 3、6）
 const netBusy = ref(false)
 const netNotice = ref(null)
 // 放回海裡被限流：不論重新取的結果，倒數都要顯示（AC 6a）
@@ -521,14 +535,16 @@ function releaseFromNet(id) {
   writeNet('delete', id, (outcome) => {
     netBusy.value = false
     netLimited.value = outcome.limited === true
-    if (outcome.reloaded && inNet(id)) netNotice.value = NOT_RELEASED
+    if (outcome.reloaded && !outcome.limited) netNotice.value = NET_UNSURE_TAKE
   })
 }
 
-// 「這條你認得嗎？」與叔叔接話下面的提示：被限流時是倒數（放進網袋被限流後，別的分頁已放進而接到成功的話也照樣顯示）
+// 「這條要帶回去嗎？」與叔叔接話下面的提示：被限流時是倒數；
+// 釣起時的圖鑑寫入被限流時倒數已寫在照片下一行，這裡不重複（帶回去被限流仍顯示）
 const beachLimited = ref(false)
 const beachNotice = computed(() => {
-  if (waitSeconds.value > 0 && (caught.value?.result === null || beachLimited.value)) {
+  const waiting = caught.value?.result === null && !catchLimited.value
+  if (waitSeconds.value > 0 && (waiting || beachLimited.value)) {
     return rateLimitText(waitSeconds.value)
   }
   return beachNoticeText.value
@@ -537,7 +553,8 @@ const rateLimitText = (seconds) => `送出太多次了，請等 ${seconds} 秒�
 
 // ── 釣魚的叔叔（#243 AC 10、11）──
 // 第一次走進任何一個釣點格時自動打開教規矩；之後走進釣點格只在叔叔頭上冒短話，在叔叔旁邊按空白鍵或點他才聊
-const UNCLE_RULES = '認得的魚就記下來；不認得的放進網袋，帶回去問家裡的人。'
+// #247 AC 12：網袋只管帶回去，資料在圖鑑寫
+const UNCLE_RULES = '想留的魚帶回去，不要的放回海裡。帶回去的魚，打開圖鑑寫下你知道的。'
 const UNCLE_INTRO = ['你來啦。今天海很平靜。', UNCLE_RULES, '去水邊按『釣魚』試試看。']
 // 「已教過」依角色分開存在這台瀏覽器
 const uncleTaughtKey = `island.uncleTaught.${props.character_id}`
@@ -608,125 +625,34 @@ watch(dialogOpen, (open) => {
 })
 
 // ── 記錄視窗與圖鑑（#232）──
-// 寫入（記錄、收進圖鑑）後重新拿的資料：對話框、細節視窗、圖鑑都用新的
-// #243 收進圖鑑的魚同時離開網袋，所以也重新拿網袋
-const RECORD_RELOAD_ONLY = ['record_questions', 'island_fish', 'fish_speech', 'collection', 'net']
-const COLLECT_FAILED = '記錄已存好，還沒收進圖鑑'
-// 收進圖鑑結果不知道、重新取也失敗：不斷定沒收進（#243 AC 6a）
-const COLLECT_UNREADABLE = '讀不到圖鑑，請稍後再試'
+// 寫入記錄後重新拿的資料：對話框、細節視窗、圖鑑都用新的（#247 記錄不再動網袋）
+const RECORD_RELOAD_ONLY = ['record_questions', 'island_fish', 'fish_speech', 'collection']
 const actionButton =
   'flex min-h-touch-primary items-center justify-center rounded-island border-2 border-island-line bg-white px-4 text-elder-body font-bold disabled:opacity-50'
 const recordTarget = ref(null)
 const recordFish = computed(() => fishById.value.get(recordTarget.value) ?? null)
-const collecting = ref(false)
-const collectNotice = ref(null)
 const collectionOpen = ref(false)
 const isCollected = (id) => collectedNumberOf(id) !== null
 const recordLoaded = (id) => recordFishId.value === id
-// 從海邊拿到的魚（剛釣起按「我認得，記下來」的、網袋裡的）才收得進圖鑑（#243）
-const fromBeach = (id) => id !== null && (id === recordingCatchId.value || inNet(id))
-// 已經有自己部落的回答、或上一次收進圖鑑失敗時才顯示「收進圖鑑」
-const collectable = computed(
-  () =>
-    fromBeach(recordTarget.value) &&
-    !isCollected(recordTarget.value) &&
-    recordLoaded(recordTarget.value) &&
-    (hasOwnRecord() || collectNotice.value !== null)
-)
-// 資訊區選的那條網袋的魚（預設第一條；選的那條離開網袋時回到第一條）
-const pickedNetId = ref(null)
-const selectedNetId = computed(() =>
-  inNet(pickedNetId.value) ? pickedNetId.value : (netFish.value[0]?.id ?? null)
-)
-// 還沒收進圖鑑時要看自己部落有沒有回答：記錄還在載入就先不決定（未知不當成沒回答）
-const selectedLoading = computed(() => recordStateOf(selectedNetId.value) === 'loading')
-const selectedFailed = computed(() => recordStateOf(selectedNetId.value) === 'failed')
-const selectedActionLabel = computed(() => {
-  if (isCollected(selectedNetId.value)) return '改我的記錄'
-  if (selectedLoading.value) return '載入中…'
-  if (selectedFailed.value) return '再試一次'
-  return recordLoaded(selectedNetId.value) && hasOwnRecord() ? '收進圖鑑' : '記下來'
-})
-// 選的那條的三題沒載入（剛選、或對話框與記錄視窗換成別條）時，等對話框與記錄視窗都關著、沒有在載入時再載入
-watch(
-  () => [selectedNetId.value, dialogOpen.value, recordTarget.value, recordLoadingId.value],
-  ([id, open, target, loading]) => {
-    if (id === null || open || target !== null || loading !== null) return
-    if (!recordLoaded(id) && recordFailedId.value !== id) loadRecord(id)
-  },
-  { immediate: true }
-)
-
-function openRecordFromFamily(id) {
-  familyRecordId.value = id
-  showRecord(id)
-}
 
 function openRecord(id) {
   dialogOpen.value = false
   showRecord(id)
 }
 
+// 從家人的回答打開時，記錄視窗蓋在對話框上，對話框不關
 function showRecord(id) {
-  collectNotice.value = null
   recordTarget.value = id
   if (!recordLoaded(id)) loadRecord(id)
 }
 
-// 關掉記錄視窗：剛釣起、按「我認得，記下來」卻沒收進圖鑑，還在水邊時回到「這條你認得嗎？」（AC 4）
 function closeRecord() {
-  const id = recordingCatchId.value
   recordTarget.value = null
-  recordingCatchId.value = null
-  familyRecordId.value = null
-  if (id !== null && !isCollected(id) && reachedBeach.value !== null && !currentSpot.value) {
-    showCaught({ id, resume: true })
-    dialogOpen.value = true
-  }
 }
 
 function editFromCollection(id) {
   collectionOpen.value = false
   openRecord(id)
-}
-
-// 從海邊拿到的魚第一題記好就收進圖鑑（#232 驗收條件 6）
-function onRecordSent() {
-  if (fromBeach(recordTarget.value) && !isCollected(recordTarget.value)) {
-    collect(recordTarget.value)
-  }
-}
-
-// 收進圖鑑；被拒（自己部落沒有回答）顯示伺服器的訊息；其餘（被限流、逾時等）重新取網袋與圖鑑，
-// 依實際狀態決定：沒收進顯示「記錄已存好，還沒收進圖鑑」可再按一次，取不到就說讀不到（#243 AC 6a）
-function collect(id) {
-  let rejected = null
-  let succeeded = false
-  collecting.value = true
-  const settle = (reloaded = true) => {
-    collecting.value = false
-    if (isCollected(id) && familyRecordId.value === id && netFish.value.length === 0) {
-      netEmptied.value = true
-    }
-    if (isCollected(id)) collectNotice.value = null
-    else if (!reloaded) collectNotice.value = COLLECT_UNREADABLE
-    else collectNotice.value = rejected ?? COLLECT_FAILED
-  }
-  router.post(
-    `/island/collection/${id}`,
-    {},
-    {
-      preserveState: true,
-      preserveScroll: true,
-      only: RECORD_RELOAD_ONLY,
-      onSuccess: () => (succeeded = true),
-      onError: (errors) => (rejected = errors.fish ?? null),
-      onFinish: () => {
-        if (succeeded || rejected !== null) settle()
-        else reloadNet(settle)
-      },
-    }
-  )
 }
 
 // ── 拿著魚問家人（#232 驗收條件 8–10）──
@@ -740,29 +666,16 @@ function forgetChangeError() {
   changeRound += 1
   changeError.value = null
 }
-// 限流倒數：魚島的寫入共用同一個限流，「改成…」、網袋、收進圖鑑都看這一個
+// 限流倒數：魚島的寫入共用同一個限流，「改成…」、網袋、圖鑑都看這一個
 const { waitSeconds } = useRateLimitCountdown()
 const changeNotice = computed(() => {
   if (waitSeconds.value > 0) return rateLimitText(waitSeconds.value)
   return changeError.value
 })
-// 自己部落這條魚的記錄：圖鑑裡有就用圖鑑的；網袋裡還沒收進圖鑑的用載入的記錄；都沒有當成沒記
-function myRecordOf(id) {
-  const entry = props.collection.find((item) => item.fish_id === id)
-  if (entry) return entry.my
-  if (!recordLoaded(id)) return {}
-  return Object.fromEntries(
-    (props.record_questions ?? []).map((question) => [question.key, question.my_answer])
-  )
-}
-
-// 網袋裡、還沒收進圖鑑的魚：自己的記錄只能從載入的資料拿
-const needsLoadedRecord = (id) => inNet(id) && !isCollected(id)
-
-function recordStateOf(id) {
-  if (!needsLoadedRecord(id) || recordLoaded(id)) return null
-  return recordFailedId.value === id ? 'failed' : 'loading'
-}
+// 自己部落這條魚的記錄：用圖鑑的（#247 網袋的魚一定在圖鑑）；不在圖鑑當成沒記
+const myRecordOf = (id) => props.collection.find((item) => item.fish_id === id)?.my ?? {}
+// #247 AC 9 回答下方的按鈕（任何部落，那條魚在圖鑑時）
+const RECORD_FROM_ANSWER = '打開圖鑑寫'
 
 watch(dialogOpen, (open) => {
   netEmptied.value = false
@@ -773,7 +686,6 @@ const answer = computed(() => {
   const id = askedId.value
   const tribe = reachedSpot.value?.tribe
   if (id === null || !tribe) return null
-  const recordState = recordStateOf(id)
   const { kind, line } = familyAnswer({
     fishId: id,
     tribe,
@@ -786,9 +698,8 @@ const answer = computed(() => {
     ownTribe,
     busy: changing.value || waitSeconds.value > 0,
     notice: changeNotice.value,
-    recordState,
     rows:
-      kind === 'known' && recordState === null
+      kind === 'known'
         ? comparisonRows({
             my: myRecordOf(id),
             results: fishById.value.get(id)?.results,
@@ -796,14 +707,7 @@ const answer = computed(() => {
             unknown: props.unknown_processing_method,
           })
         : null,
-    // #243 回答下方的記錄按鈕只給自己部落、網袋裡還沒收進圖鑑的魚：
-    // 自己部落已經有回答（「有回答」同 #232 驗收條件 3、6）是「收進圖鑑」，否則「記下來」（AC 8）
-    recordLabel:
-      recordState === null && ownTribe && inNet(id) && !isCollected(id)
-        ? recordLoaded(id) && hasOwnRecord()
-          ? '收進圖鑑'
-          : '記下來'
-        : null,
+    recordLabel: isCollected(id) ? RECORD_FROM_ANSWER : null,
   }
 })
 

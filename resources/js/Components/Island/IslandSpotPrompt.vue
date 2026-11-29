@@ -8,9 +8,10 @@
        玩家沒有魚時 ② 提醒先去海邊找魚。①②④ 按空白鍵或點對話框空白的地方是下一句，③⑤ 是關掉（發出 activate）
        #232：在海邊（beach）時，對話是找到一條魚＋照片；
        #233 起海邊是釣點的水邊，橫條是「釣點」＋說明＋「釣魚」按鈕；
-       #243：找到魚之後釣魚的叔叔問「這條你認得嗎？」＋按鈕（發出 beach-action），選了之後叔叔接著說 caught.result 的幾句；
+       #243：找到魚之後釣魚的叔叔問話＋按鈕（發出 beach-action），選了之後叔叔接著說 caught.result 的幾句；
+       #247：叔叔問「這條要帶回去嗎？」＋「帶回去」「放回海裡」；照片下一行是釣起時記進圖鑑的結果（catchNotice）；
        家人打完招呼先閒聊：② 你好 → ③ 家人問去過海邊沒 → ④ 玩家依網袋、圖鑑回答 → ⑤ 家人「拿給我看看。」＋照片（或叫你去海邊）；
-       在自己的部落把網袋的魚收進圖鑑、網袋變空（netEmptied）時，家人接著說網袋空了；
+       問完家人後網袋變空（netEmptied）時，家人接著說網袋空了；
        在叔叔旁邊（uncleNear）時橫條是「釣魚的叔叔」，uncleTalk 是叔叔說的幾句（第一次到釣點的教學、再找他聊） -->
   <div>
     <!-- 螢幕報讀器只讀這一行的整句（規格修訂 3）。這一行一直都在、對話框沒開時是空的，
@@ -68,8 +69,8 @@
               {{ shownLine }}
             </p>
 
-            <!-- #232 找到的那條魚：照片跟著這一句出現。#243 叔叔問「這條你認得嗎？」時，
-                 已在網袋（優先）或已在圖鑑多一行，句子跑完才出現按鈕 -->
+            <!-- #232 找到的那條魚：照片跟著這一句出現；#247 照片下一行是記進圖鑑的結果。
+                 #243 叔叔問話時句子跑完才出現按鈕 -->
             <template v-if="step === STEPS.found || step === STEPS.uncleAsk">
               <img
                 data-testid="found-photo"
@@ -79,14 +80,15 @@
                 height="128"
                 class="mt-2 aspect-[4/3] w-full rounded-island bg-island-line object-cover min-[801px]:w-[170px]"
               />
+              <p
+                v-if="catchNotice"
+                data-testid="catch-notice"
+                role="status"
+                class="mt-2 text-elder-body font-bold"
+              >
+                {{ catchNotice }}
+              </p>
               <template v-if="step === STEPS.uncleAsk">
-                <p v-if="caught.inNet" class="mt-2 text-elder-body font-bold">網袋裡已經有這條</p>
-                <p
-                  v-else-if="caught.collectedNumber !== null"
-                  class="mt-2 text-elder-body font-bold"
-                >
-                  圖鑑裡已經有這條（第 {{ caught.collectedNumber }} 條）
-                </p>
                 <div
                   v-if="!typing && beachActions"
                   data-testid="beach-actions"
@@ -106,7 +108,7 @@
               </template>
             </template>
 
-            <!-- #243 放進網袋的結果或限流倒數：叔叔問「這條你認得嗎？」與接話時都顯示 -->
+            <!-- #243 帶回去的結果或限流倒數：叔叔問「這條要帶回去嗎？」與接話時都顯示 -->
             <p
               v-if="beachNotice && (step === STEPS.uncleAsk || step === STEPS.result)"
               data-testid="beach-notice"
@@ -125,13 +127,6 @@
                 :heard="heard"
                 @pick="ask"
               />
-              <p
-                v-if="step === STEPS.answer && answer?.recordState"
-                data-testid="record-loading"
-                class="mt-3 text-elder-body"
-              >
-                {{ RECORD_STATE_TEXT[answer.recordState] }}
-              </p>
               <table
                 v-if="step === STEPS.answer && answer?.rows"
                 data-testid="comparison"
@@ -318,9 +313,8 @@ const props = defineProps({
   resultOptions: { type: Object, required: true },
   unknownProcessingMethod: { type: String, required: true },
   // #232 海邊：beach 走進了海邊的範圍；caught 打開對話框時釣起的結果
-  // { key, fish 那條魚（沒有任何魚為 null）, inNet 已在網袋, collectedNumber 已在圖鑑時是第幾條,
-  //   resume 從「這條你認得嗎？」開始, result 選了之後叔叔接著說的幾句（還沒選為 null）}（#243）；
-  // beachActions「這條你認得嗎？」的按鈕 [{ key, label, disabled }]
+  // { key, fish 那條魚（沒有任何魚為 null）, result 選了之後叔叔接著說的幾句（還沒選為 null）}（#243）；
+  // beachActions「這條要帶回去嗎？」的按鈕 [{ key, label, disabled }]
   beach: { type: Boolean, default: false },
   // #233 規格修訂 3：上鉤了（甩竿後等到魚，橫條顯示「有魚上鉤了！」）
   bite: { type: Boolean, default: false },
@@ -328,21 +322,22 @@ const props = defineProps({
   beachName: { type: String, default: '釣點' },
   caught: { type: Object, default: null },
   beachActions: { type: Array, default: null },
-  // #243「這條你認得嗎？」下面的提示（放進網袋沒成功、被限流的倒數）；netFull 網袋滿了，水邊不能甩竿
+  // #243「這條要帶回去嗎？」下面的提示（帶回去的結果、被限流的倒數）；netFull 網袋滿了，水邊不能甩竿
   beachNotice: { type: String, default: null },
+  // #247 照片下一行：釣起時記進圖鑑的結果（「記進圖鑑了（第 N 條）」等；不顯示為 null）
+  catchNotice: { type: String, default: null },
   netFull: { type: Boolean, default: false },
   // #232 ⑤ 家人的回答：{ line 家人說的話, rows 並排（這個部落有說法時；否則 null）, ownTribe 是不是玩家自己的部落,
-  // recordLabel 回答下方的記錄按鈕「記下來」或「收進圖鑑」（自己部落、網袋裡還沒收進圖鑑的魚；否則 null）,
-  // busy 正在改記錄或被限流, notice 改記錄的錯誤或倒數,
-  // recordState 網袋的魚自己的記錄 loading 載入中／failed 讀不到（這時沒有並排與記錄按鈕），已知為 null }
+  // recordLabel 回答下方的記錄按鈕「打開圖鑑寫」（#247 那條魚在圖鑑時；否則 null）,
+  // busy 正在改記錄或被限流, notice 改記錄的錯誤或倒數 }
   answer: { type: Object, default: null },
-  // #243 在自己的部落收進圖鑑後網袋變空了
+  // #243 問完家人後網袋變空了
   netEmptied: { type: Boolean, default: false },
   // #243 在叔叔旁邊（不在水邊）；uncleTalk 叔叔說的幾句 { key, lines }（沒在跟叔叔說話為 null）
   uncleNear: { type: Boolean, default: false },
   uncleTalk: { type: Object, default: null },
 })
-// change：在自己的部落把那一題改成多數 { question, value }；record：記下或收進網袋的魚
+// change：在自己的部落把那一題改成多數 { question, value }；record：打開那條魚的記錄視窗
 const emit = defineEmits(['activate', 'ask', 'beach-action', 'change', 'record'])
 
 // 玩家問「這是什麼？」的族語
@@ -358,8 +353,6 @@ const SHOW_FISH = { net: '拿給我看看。', collection: '好，拿給我看�
 const GO_TO_BEACH = '去海邊看看吧，找到了拿來給我看。'
 const NET_EMPTIED = '網袋空了，再去海邊看看吧。'
 const QUESTION_LABELS = { food_category: '分類', processing_method: '處理' }
-// 網袋的魚自己的記錄還沒載入或讀不到時（不當成沒記）
-const RECORD_STATE_TEXT = { loading: '載入中…', failed: '讀不到你的記錄，請稍後再問一次' }
 // #233 釣點的水邊（取代 #232 公路上的海邊）
 const FISHING_HINT = '按『釣魚』朝海裡甩竿'
 const CAST_LABEL = '釣魚'
@@ -367,11 +360,11 @@ const CAST_LABEL = '釣魚'
 const BITE_NOTICE = '有魚上鉤了！'
 // #243 網袋滿時水邊橫條的提示（AC 5）
 const NET_FULL_HINT = '網袋滿了，先回部落'
-// #232 找到魚的對話；#243 釣魚的叔叔問認不認得
+// #232 找到魚的對話；#247 釣魚的叔叔問要不要帶回去
 const BEACH_LINES = {
   found: '你找到一條魚！',
   empty: '海裡現在沒有魚。',
-  uncleAsk: '這條你認得嗎？',
+  uncleAsk: '這條要帶回去嗎？',
 }
 // #243 海邊帶路的人的稱呼（族語稱呼之後再換）
 const UNCLE = '釣魚的叔叔'
@@ -379,7 +372,7 @@ const UNCLE = '釣魚的叔叔'
 const TYPING_INTERVAL_MS = 50
 // 對話的步驟：① 問好、② 你好、③ 選魚、④ 問、⑤ 講那條魚
 // #243 ② 之後多了 chat 家人閒聊、reply 玩家回答，接著 pick 選魚（有魚）或 noFish 叫你去海邊；netEmptied 網袋空了
-// #232 海邊：found 找到一條魚、empty 海裡沒有魚；#243 uncleAsk 叔叔問認不認得、result 選了之後叔叔接著說、
+// #232 海邊：found 找到一條魚、empty 海裡沒有魚；#243 uncleAsk 叔叔問話、result 選了之後叔叔接著說、
 // uncleTalk 叔叔的教學或再找他聊
 const STEPS = {
   greet: 'greet',
@@ -420,7 +413,7 @@ function firstStep() {
   if (props.spot || !props.caught) return STEPS.greet
   if (props.caught.result) return STEPS.result
   if (!props.caught.fish) return STEPS.empty
-  return props.caught.resume ? STEPS.uncleAsk : STEPS.found
+  return STEPS.found
 }
 
 const step = ref(firstStep())
@@ -597,7 +590,7 @@ watch(
   }
 )
 
-// 在自己的部落收進圖鑑、網袋變空：家人接著說網袋空了，再按一下關掉
+// 問完家人網袋變空：家人接著說網袋空了，再按一下關掉
 watch(
   () => props.netEmptied,
   (emptied) => {
