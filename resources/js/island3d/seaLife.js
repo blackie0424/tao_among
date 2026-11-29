@@ -24,6 +24,10 @@ const FOAM_END_MARGIN = FOAM_PUSH + FOAM_HALF_LENGTH.max
 // 排不下時沿海岸線往兩邊挪：每次挪多遠、最多挪幾次
 const FOAM_SLIDE = 0.4
 const FOAM_SLIDE_STEPS = 10
+// 挪位置時長度、離岸距離都取範圍的中間值
+const MIDDLE = () => 0.5
+// 判斷哪一側是海：從海岸線往外試探多遠
+const SEAWARD_PROBE = 0.05
 // 一拍（0～1）：推到岸邊的時間點、最亮的時間點、最亮的亮度；減少動態效果時的固定亮度
 const FOAM_ARRIVE = 0.6
 const FOAM_PEAK = 0.4
@@ -113,7 +117,7 @@ function alongCoast(pieces, distance) {
 /** 垂直於海岸線、朝海的方向 */
 function seaward(at, along, coast) {
   const normal = { x: -along.z, z: along.x }
-  return isOnLand(add(at, normal, 0.05), coast) ? { x: -normal.x, z: -normal.z } : normal
+  return isOnLand(add(at, normal, SEAWARD_PROBE), coast) ? { x: -normal.x, z: -normal.z } : normal
 }
 
 const segmentEnds = (center, along, halfLength) => [
@@ -162,7 +166,7 @@ function placeFoamNear(pieces, distance, total, spot, map, random) {
   for (let step = 1; !foamFits(first, spot, map) && step <= FOAM_SLIDE_STEPS; step += 1) {
     for (const sign of [1, -1]) {
       const along = Math.min(total, Math.max(0, distance + sign * step * FOAM_SLIDE))
-      const moved = placeFoam(alongCoast(pieces, along), spot, map, () => 0.5)
+      const moved = placeFoam(alongCoast(pieces, along), spot, map, MIDDLE)
       if (foamFits(moved, spot, map)) {
         return moved
       }

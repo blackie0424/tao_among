@@ -13,11 +13,13 @@ import {
 import { SEA_LEVEL } from './terrain'
 
 const FOAM = { width: 0.3, lift: 0.04, color: '#ffffff' }
-// 魚影：身長、身寬佔身長的比例、尾巴長佔身長的比例
+// 魚影：身長、身寬佔身長的比例、尾巴長佔身長的比例、尾巴從身體半長的幾成處長出、尾巴末端半寬佔尾巴長的比例
 const FISH = {
   length: 0.6,
   bodyWidth: 0.36,
   tail: 0.32,
+  tailRoot: 0.8,
+  tailSpread: 0.6,
   lift: 0.02,
   color: '#123a52',
   opacity: 0.4,
@@ -34,9 +36,9 @@ function fishGeometry() {
   shape.absellipse(0, 0, half, (FISH.length * FISH.bodyWidth) / 2, 0, Math.PI * 2)
   const tail = new THREE.Shape()
   const tailLength = FISH.length * FISH.tail
-  tail.moveTo(-half * 0.8, 0)
-  tail.lineTo(-half - tailLength, tailLength * 0.6)
-  tail.lineTo(-half - tailLength, -tailLength * 0.6)
+  tail.moveTo(-half * FISH.tailRoot, 0)
+  tail.lineTo(-half - tailLength, tailLength * FISH.tailSpread)
+  tail.lineTo(-half - tailLength, -tailLength * FISH.tailSpread)
   const geometry = new THREE.ShapeGeometry([shape, tail], FISH_CURVE_POINTS)
   geometry.rotateX(-Math.PI / 2)
   return geometry
