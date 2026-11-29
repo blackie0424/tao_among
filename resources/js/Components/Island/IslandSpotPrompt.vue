@@ -228,7 +228,7 @@
       </button>
       <!-- #233 釣點的水邊：橫條是「釣點」＋說明＋「釣魚」按鈕（按了發出 activate，由上層叫 3D 畫面甩竿） -->
       <div v-else data-testid="spot-prompt" :class="bannerClass">
-        <span class="text-elder-body font-extrabold">{{ FISHING_SPOT_NAME }}</span>
+        <span class="text-elder-body font-extrabold">{{ beachName }}</span>
         <span
           v-if="bite"
           data-testid="bite-notice"
@@ -286,6 +286,8 @@ const props = defineProps({
   beach: { type: Boolean, default: false },
   // #233 規格修訂 3：上鉤了（甩竿後等到魚，橫條顯示「有魚上鉤了！」）
   bite: { type: Boolean, default: false },
+  // #233 規格修訂 4：水邊橫條的名稱（那一格的招牌：vanwa 或「釣點」）
+  beachName: { type: String, default: '釣點' },
   caught: { type: Object, default: null },
   beachActions: { type: Array, default: null },
   // #232 ⑤ 家人的回答：{ line 家人說的話, rows 並排（這個部落有說法時；否則 null）, ownTribe 是不是玩家自己的部落,
@@ -303,7 +305,6 @@ const QUESTION_LABELS = { food_category: '分類', processing_method: '處理' }
 // 手上的魚自己的記錄還沒載入或讀不到時（不當成沒記）
 const RECORD_STATE_TEXT = { loading: '載入中…', failed: '讀不到你的記錄，請稍後再問一次' }
 // #233 釣點的水邊（取代 #232 公路上的海邊）
-const FISHING_SPOT_NAME = '釣點'
 const FISHING_HINT = '按『釣魚』朝海裡甩竿'
 const CAST_LABEL = '釣魚'
 // 規格修訂 3：上鉤時橫條的提示

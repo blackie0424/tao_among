@@ -48,7 +48,7 @@ const props = defineProps({
 // tribe-change：角色走進另一個部落的格子，帶那個部落的代碼（左上角只顯示族語，#201）；
 // spot-change：角色走進某一件的範圍帶 { tribe, hex, slot }，離開帶 null；
 // member-tap：點到目前範圍那一件的家人（規格修訂 2）；
-// beach-change：角色走到釣點的水邊帶那個釣點的部落代碼，離開帶 null（#233，取代 #232 的海邊）；
+// beach-change：角色走到釣點的水邊帶那個釣點的 { tribe, name }，離開帶 null（#233，取代 #232 的海邊）；
 // cast-bite：上鉤（規格修訂 3）；cast-done：上鉤結束；cast-cancel：甩竿中被取消（離開水邊、切到背景）（#233）
 const emit = defineEmits([
   'tribe-change',

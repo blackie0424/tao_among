@@ -1018,8 +1018,8 @@ describe('Island/Home 地圖頁', () => {
   describe('#232 海邊找魚、手上的魚（#233 起在釣點的水邊甩竿，甩完才找到魚）', () => {
     const HELD_KEY = 'island.heldFish.7'
     /** 角色走進或離開海邊的範圍（3D 畫面回報部落代碼或 null） */
-    const reachBeach = async (tribe) => {
-      sceneOptions().onBeachChange(tribe)
+    const reachBeach = async (tribe, name = '釣點') => {
+      sceneOptions().onBeachChange(tribe && { tribe, name })
       await flushPromises()
     }
     /** 亂數固定：0 抽到第一條（編號 1）、0.99 抽到最後一條（編號 14） */
@@ -1053,6 +1053,14 @@ describe('Island/Home 地圖頁', () => {
 
       await reachBeach(null)
       expect(prompt(wrapper).exists()).toBe(false)
+    })
+
+    it('橫條名稱跟著那一格：vanwa 的格子寫「vanwa」（規格修訂 4）', async () => {
+      const wrapper = await mountPage()
+
+      await reachBeach('iratay', 'vanwa')
+      expect(prompt(wrapper).text()).toContain('vanwa')
+      expect(prompt(wrapper).text()).not.toContain('釣點')
     })
 
     it('觸控裝置也寫「按『釣魚』朝海裡甩竿」（#233 驗收條件 6）', async () => {
@@ -1360,8 +1368,8 @@ describe('Island/Home 地圖頁', () => {
         my_answer: answers.processing_method ?? null,
       },
     ]
-    const reachBeach = async (tribe) => {
-      sceneOptions().onBeachChange(tribe)
+    const reachBeach = async (tribe, name = '釣點') => {
+      sceneOptions().onBeachChange(tribe && { tribe, name })
       await flushPromises()
     }
     /** 最近一次 partial reload 回來：換成 questions，再呼叫 onSuccess */
@@ -1971,7 +1979,7 @@ describe('Island/Home 地圖頁', () => {
     it('海邊找到魚後記錄讀不到：按鈕是「再試一次」「先不記」，不宣稱沒記；記錄視窗讀不到也能再試', async () => {
       vi.spyOn(Math, 'random').mockReturnValue(0)
       const wrapper = await mountAsking()
-      sceneOptions().onBeachChange('yayo')
+      sceneOptions().onBeachChange({ tribe: 'yayo', name: '釣點' })
       await flushPromises()
       await castAndCatch()
       inertia.reload.mock.calls.at(-1)[0].onFinish()

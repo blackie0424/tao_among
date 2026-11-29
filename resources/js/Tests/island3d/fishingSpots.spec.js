@@ -67,6 +67,12 @@ describe('ISLAND_MAP.fishingSpots 釣點格（#233 驗收條件 1、2）', () =>
     ])
   })
 
+  it('名稱：每個部落第 1 個（chung 給的第一組座標）是「vanwa」、第 2 個是「釣點」（規格修訂 4）', () => {
+    expect(fishingSpots.map(({ name }) => name)).toEqual(
+      Array.from({ length: 12 }, (_, i) => (i % 2 === 0 ? 'vanwa' : '釣點'))
+    )
+  })
+
   it('每格中心離海岸線不超過 0.5', () => {
     fishingSpots.forEach((spot) => expect(coastGap(spot)).toBeLessThanOrEqual(0.5))
   })

@@ -34,6 +34,7 @@
         :unknown-processing-method="unknown_processing_method"
         :answer="answer"
         :beach="reachedBeach !== null && !currentSpot"
+        :beach-name="reachedBeach?.name"
         :bite="biting"
         :caught="caught"
         :beach-actions="beachActions"
@@ -309,9 +310,10 @@ function browserStorage() {
   }
 }
 
-function reachBeach(tribe) {
-  reachedBeach.value = tribe
-  if (tribe === null) {
+// spot：走到的釣點 { tribe, name }，離開水邊是 null（#233）
+function reachBeach(spot) {
+  reachedBeach.value = spot
+  if (spot === null) {
     stopCast()
   }
   if (!currentSpot.value) {

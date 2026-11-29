@@ -460,7 +460,7 @@ function reportSpot(state, onSpotChange) {
 }
 
 /**
- * 角色走到或離開釣點的水邊時呼叫 onBeachChange（那個釣點的部落代碼或 null）（#233 取代 #232 的海邊）；
+ * 角色走到或離開釣點的水邊時呼叫 onBeachChange（那個釣點的 { tribe, name } 或 null）（#233 取代 #232 的海邊）；
  * 離開水邊時甩竿中的就取消
  */
 function reportWaterEdge(state, onBeachChange) {
@@ -470,7 +470,8 @@ function reportWaterEdge(state, onBeachChange) {
     if (edge === null) {
       state.stopCasting()
     }
-    onBeachChange(edge === null ? null : ISLAND_MAP.fishingSpots[edge].tribe)
+    const spot = edge === null ? null : ISLAND_MAP.fishingSpots[edge]
+    onBeachChange(spot && { tribe: spot.tribe, name: spot.name })
   }
 }
 
@@ -659,7 +660,7 @@ function castStopper(state, onCastCancel) {
  *   onTribeChange(部落代碼) 角色走進另一個部落的格子時呼叫,
  *   onSpotChange({ tribe, hex, slot } 或 null) 角色走進或離開某一件的範圍時呼叫（#201）,
  *   onMemberTap() 點到目前範圍那一件的家人時呼叫（#201 規格修訂 2）,
- *   onBeachChange(部落代碼或 null) 角色走到或離開釣點的水邊時呼叫（#233，取代 #232 的海邊）,
+ *   onBeachChange({ tribe, name } 或 null) 角色走到或離開釣點的水邊時呼叫（#233，取代 #232 的海邊；name 是那一格的名稱）,
  *   onCastBite() 上鉤時呼叫、onCastDone() 上鉤結束時呼叫（#233 規格修訂 3）,
  *   onCastCancel() 甩竿中被取消時呼叫（離開水邊、切到背景）,
  *   spots 後端給的地點清單（部落 → 12 個地點），四件上方招牌的名稱用它
