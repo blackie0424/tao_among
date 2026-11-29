@@ -2,6 +2,8 @@
 import { HOUSEHOLDS, spotKey } from './households'
 import { BACKREST_FRONT_Z } from './householdShapes'
 import { wanderPosition } from './wander'
+import { seaDirection, unclePositions } from './fishingSpots'
+import { ISLAND_MAP } from './islandMap'
 
 /** 每一件的家人 */
 export const FAMILY_ROLES = {
@@ -101,7 +103,62 @@ export const PALETTE_SWAPS = [
       [4, 2],
     ],
   ],
+  // #243 釣魚的叔叔：上下兩排衣服色塊兩兩對調
+  [
+    [
+      [0, 1],
+      [1, 1],
+    ],
+    [
+      [1, 1],
+      [0, 1],
+    ],
+    [
+      [2, 1],
+      [3, 1],
+    ],
+    [
+      [3, 1],
+      [2, 1],
+    ],
+    [
+      [4, 2],
+      [5, 2],
+    ],
+    [
+      [5, 2],
+      [4, 2],
+    ],
+    [
+      [6, 2],
+      [7, 2],
+    ],
+    [
+      [7, 2],
+      [6, 2],
+    ],
+  ],
 ]
+
+/** #243 釣魚的叔叔的外觀：成年男性 male-b（同 maran），換一組家人沒用過的衣服配色 */
+export const UNCLE_LOOK = { model: 'male-b', palette: 3 }
+
+/**
+ * #243 每個釣點格一位釣魚的叔叔：{ index 第幾個釣點格, tribe 那一格的部落, position 站的地方（unclePositions）,
+ *   heading 朝海, look 外觀 }。依 fishingSpots 的順序
+ */
+export function fishingUncles(map = ISLAND_MAP) {
+  return unclePositions(map).map((position, index) => {
+    const sea = seaDirection(position, map)
+    return {
+      index,
+      tribe: map.fishingSpots[index].tribe,
+      position,
+      heading: Math.atan2(sea.x, sea.z),
+      look: UNCLE_LOOK,
+    }
+  })
+}
 
 // ── 走動 ──
 

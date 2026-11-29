@@ -5,11 +5,15 @@ import {
   FAMILY_ROLES,
   PALETTE_SWAPS,
   SKIN_AND_HAIR_CELLS,
+  UNCLE_LOOK,
   akayPose,
   animationSeconds,
   familyMembers,
+  fishingUncles,
   memberPlacement,
 } from '@/island3d/family'
+import { seaDirection, unclePositions } from '@/island3d/fishingSpots'
+import { ISLAND_MAP } from '@/island3d/islandMap'
 import { HOUSEHOLDS, spotKey } from '@/island3d/households'
 import { footprintCorners, footprintGapToPoint } from '@/island3d/landmarks'
 
@@ -185,5 +189,44 @@ describe('island3d/family 動畫什麼時候播（#201 驗收條件 7、8）', (
   it('換到別的部落：原部落的家人換動作那一張跑完淡入淡出，之後停住', () => {
     expect(animationSeconds(0.016, { active: false, changed: true, ...fade })).toBe(0.2)
     expect(animationSeconds(0.016, { active: false, changed: false, ...fade })).toBe(0)
+  })
+})
+
+describe('island3d/family 釣魚的叔叔（#243 驗收條件 10）', () => {
+  const uncles = fishingUncles(ISLAND_MAP)
+  const positions = unclePositions(ISLAND_MAP)
+
+  it('每個釣點格一位，位置照 unclePositions，屬於那一格的部落', () => {
+    expect(uncles).toHaveLength(ISLAND_MAP.fishingSpots.length)
+    uncles.forEach((uncle, i) => {
+      expect(uncle.position).toEqual(positions[i])
+      expect(uncle.tribe).toBe(ISLAND_MAP.fishingSpots[i].tribe)
+    })
+  })
+
+  it('成年男性 male-b，換一組家人沒用過的衣服配色（不碰皮膚與頭髮）', () => {
+    expect(UNCLE_LOOK.model).toBe('male-b')
+    const usedByMaleB = FAMILY_LOOKS.flatMap((look) =>
+      Object.values(look)
+        .filter((item) => item.model === 'male-b')
+        .map((item) => item.palette)
+    )
+    expect(usedByMaleB).not.toContain(UNCLE_LOOK.palette)
+    const swaps = PALETTE_SWAPS[UNCLE_LOOK.palette]
+    expect(swaps.length).toBeGreaterThan(0)
+    swaps.forEach(([from, to]) =>
+      SKIN_AND_HAIR_CELLS.forEach((cell) => {
+        expect(sameCell(from, cell)).toBe(false)
+        expect(sameCell(to, cell)).toBe(false)
+      })
+    )
+    uncles.forEach((uncle) => expect(uncle.look).toEqual(UNCLE_LOOK))
+  })
+
+  it('朝海：面向（heading）是站的地方指向海岸線最近那一點的方向', () => {
+    uncles.forEach((uncle) => {
+      const sea = seaDirection(uncle.position, ISLAND_MAP)
+      expect(uncle.heading).toBeCloseTo(Math.atan2(sea.x, sea.z), 9)
+    })
   })
 })

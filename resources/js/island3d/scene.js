@@ -24,7 +24,7 @@ import {
 import { createCameraOcclusion } from './cameraOcclusion'
 import { nameLabelsOf, scaleNameLabels } from './nameLabels'
 import { createAnimals } from './animalMeshes'
-import { createFamily } from './familyMeshes'
+import { createFamily, createUncles } from './familyMeshes'
 import { ACTION_FADE_SECONDS, ACTOR_HEIGHT, placeholderFigure } from './figures'
 import { createFrameClock } from './frameClock'
 import { ISLAND_DECOR, ISLAND_MAP, WALK_SPEED, nearestHex } from './islandMap'
@@ -37,7 +37,14 @@ import {
   buildLandmarks,
   showSigns,
 } from './landmarkMeshes'
-import { fishingSpotAt, seaDirection, tapDestination, waterEdgeAt } from './fishingSpots'
+import {
+  fishingSpotAt,
+  seaDirection,
+  tapDestination,
+  uncleNearby,
+  unclePositions,
+  waterEdgeAt,
+} from './fishingSpots'
 import { advanceCast, cancelCast, createCast, facingWhileCasting, startCast } from './fishingCast'
 import { createFishingGear } from './fishingGear'
 import {
@@ -59,6 +66,8 @@ import { createWalkable } from './walkable'
 
 // 整座島的範圍（海岸線以內）：鏡頭拉到最遠時對準它的中心、整個看得到
 const ISLAND_BOUNDS = boundingCircle(ISLAND_DECOR.coast)
+// 每個釣點格的釣魚的叔叔站在哪（#243）
+const UNCLE_POSITIONS = unclePositions(ISLAND_MAP)
 // 山與船：點到它們沒有反應，就算畫面上它們後面是可走的地面
 const TAP_BLOCKERS = tapBlockers(ISLAND_DECOR)
 // 鏡頭看得到的最近、最遠距離：最近的隨鏡頭遠近調整（拉遠時重疊的地面才不會閃爍）
@@ -389,7 +398,7 @@ function trackQuality(renderer, governor, reportStats, now, frame) {
   }
 }
 
-/** 場景裡的東西：整座島（terrain.js）、地標與家屋四件（landmarkMeshes.js）、家人（familyMeshes.js）、動物（animalMeshes.js）、玩家、點地面的提示 */
+/** 場景裡的東西：整座島（terrain.js）、地標與家屋四件（landmarkMeshes.js）、家人與釣魚的叔叔（familyMeshes.js）、動物（animalMeshes.js）、玩家、點地面的提示 */
 function buildWorld(spots) {
   const loader = new GLTFLoader()
   const scene = new THREE.Scene()
@@ -399,6 +408,7 @@ function buildWorld(spots) {
   const landmarks = buildLandmarks(loader)
   const tapRings = createTapRings()
   const family = createFamily(loader)
+  const uncles = createUncles(loader)
   const animals = createAnimals(loader, { field: islandHeightField() })
   const householdSigns = buildHouseholdSigns(spots)
   const fishingSigns = buildFishingSigns(ISLAND_MAP.fishingSpots)
@@ -421,6 +431,7 @@ function buildWorld(spots) {
     gear.bobber,
     gear.splash,
     family.group,
+    uncles.group,
     animals.group,
     player.group,
     tapRings.group
@@ -429,14 +440,15 @@ function buildWorld(spots) {
     scene,
     player,
     family,
+    uncles,
     animals,
     tapRings,
     occlusion,
     boats: terrain.boats,
     gear,
     signs: [landmarks.signs, householdSigns, fishingSigns],
-    // 拉近時放大的名字標示（#228 驗收條件 4）
-    labels: nameLabelsOf({ landmarks, householdSigns, animals }),
+    // 拉近時放大的名字標示（#228 驗收條件 4）；叔叔頭上的短話同名字標示（#243 驗收條件 11）
+    labels: [...nameLabelsOf({ landmarks, householdSigns, animals }), ...uncles.labels],
   }
 }
 
@@ -475,6 +487,23 @@ function reportWaterEdge(state, onBeachChange) {
   }
 }
 
+/**
+ * #243 角色走進或離開釣點格時呼叫 onFishingSpotChange（第幾格或 null）；
+ * 走到或離開叔叔旁邊（不在水邊）時呼叫 onUncleChange（第幾格的叔叔或 null）
+ */
+function reportUncle(state, { onFishingSpotChange, onUncleChange }) {
+  const spot = fishingSpotAt(state.position, ISLAND_MAP)
+  if (spot !== state.fishingSpot) {
+    state.fishingSpot = spot
+    onFishingSpotChange(spot)
+  }
+  const near = uncleNearby(state.position, ISLAND_MAP, UNCLE_POSITIONS)
+  if (near !== state.uncleNear) {
+    state.uncleNear = near
+    onUncleChange(near)
+  }
+}
+
 /** 在水邊時開始甩竿：停下、轉向面海（#233 驗收條件 7）；不在水邊或已經在甩竿就不理會 */
 function startFishing(state) {
   if (state.waterEdge === null || state.cast.phase === 'casting') {
@@ -504,26 +533,39 @@ function advanceFishing(world, state, { reducedMotion, onCastBite, onCastDone })
   })
 }
 
-/** 點家人：點到目前範圍那一件的家人就呼叫 onMemberTap 並回傳 true（不走過去），否則回傳 false */
-function memberTapper(state, family, onMemberTap) {
+/**
+ * 點家人：點到目前範圍那一件的家人就呼叫 onMemberTap 並回傳 true（不走過去）；
+ * 在叔叔旁邊時點到那位叔叔就呼叫 onUncleTap（#243）；都沒點到回傳 false
+ */
+function memberTapper(state, { family, uncles }, { onMemberTap, onUncleTap }) {
   return (raycaster) => {
-    const tapped = state.spotKey !== null && family.isTapped(raycaster, state.spotKey)
-    if (tapped) {
+    if (state.spotKey !== null && family.isTapped(raycaster, state.spotKey)) {
       onMemberTap()
+      return true
     }
-    return tapped
+    if (state.uncleNear !== null && uncles.isTapped(raycaster, state.uncleNear)) {
+      onUncleTap()
+      return true
+    }
+    return false
   }
 }
 
 /** 每張畫面要更新的東西：玩家、家人、動物、船、鏡頭、標示與招牌、點地面的提示 */
 function advanceWorld(world, state, camera, frame, callbacks) {
   const { reducedMotion, onTribeChange, onSpotChange, onBeachChange } = callbacks
-  const { family, animals, tapRings, occlusion, boats, signs, labels } = world
+  const { family, uncles, animals, tapRings, occlusion, boats, signs, labels } = world
   state.elapsedSeconds = frame.elapsedSeconds
   movePlayer(world, state, frame.deltaSeconds, onTribeChange)
   reportSpot(state, onSpotChange)
   reportWaterEdge(state, onBeachChange)
+  reportUncle(state, callbacks)
   advanceFishing(world, state, callbacks)
+  uncles.update(frame.deltaSeconds, {
+    reducedMotion,
+    lineAt: state.uncleLine,
+    spotAt: state.fishingSpot,
+  })
   family.update(frame.elapsedSeconds, frame.deltaSeconds, {
     currentTribe: state.tribe,
     reducedMotion,
@@ -574,9 +616,13 @@ function createPlayerState(startTribe, aspect) {
     // 在第幾個釣點格的水邊（#233）；甩竿狀態
     waterEdge: null,
     cast: createCast(),
+    // #243 在第幾個釣點格、在第幾格的叔叔旁邊、頭上顯示短話的是第幾格的叔叔（由上層決定）
+    fishingSpot: null,
+    uncleNear: null,
+    uncleLine: null,
     // 取消甩竿（甩竿中才呼叫 onCastCancel）；在 createIslandScene 接上
     stopCasting: () => {},
-    // 點到目前範圍那一件的家人時回傳 true（開對話、不走過去）；在 createIslandScene 接上
+    // 點到目前範圍那一件的家人或旁邊的叔叔時回傳 true（開對話、不走過去）；在 createIslandScene 接上
     tapMember: () => false,
   }
 }
@@ -637,6 +683,9 @@ function withDefaults(options) {
     onCastBite: ignore,
     onCastDone: ignore,
     onCastCancel: ignore,
+    onFishingSpotChange: ignore,
+    onUncleChange: ignore,
+    onUncleTap: ignore,
     ...options,
   }
 }
@@ -663,15 +712,17 @@ function castStopper(state, onCastCancel) {
  *   onBeachChange({ tribe, name } 或 null) 角色走到或離開釣點的水邊時呼叫（#233，取代 #232 的海邊；name 是那一格的名稱）,
  *   onCastBite() 上鉤時呼叫、onCastDone() 上鉤結束時呼叫（#233 規格修訂 3）,
  *   onCastCancel() 甩竿中被取消時呼叫（離開水邊、切到背景）,
+ *   onFishingSpotChange(第幾格或 null) 角色走進或離開釣點格時呼叫（#243）,
+ *   onUncleChange(第幾格或 null) 角色走到或離開叔叔旁邊（不在水邊）時呼叫、onUncleTap() 在叔叔旁邊點到叔叔時呼叫（#243）,
  *   spots 後端給的地點清單（部落 → 12 個地點），四件上方招牌的名稱用它
  * }
- * 回傳 { dispose, cast }：dispose 給離開頁面時停掉（甩竿中的直接清掉、不呼叫 onCastCancel）；
- * cast() 在水邊時開始甩竿（#233）。
+ * 回傳 { dispose, cast, showUncleLine }：dispose 給離開頁面時停掉（甩竿中的直接清掉、不呼叫 onCastCancel）；
+ * cast() 在水邊時開始甩竿（#233）；showUncleLine(第幾格或 null) 讓那一格的叔叔頭上顯示短話（#243）。
  */
 export function createIslandScene(container, options) {
   const { startTribe, spots = {} } = options
   const callbacks = withDefaults(options)
-  const { onStats, onMemberTap, onCastCancel } = callbacks
+  const { onStats, onCastCancel } = callbacks
   const level = initialQuality({ width: window.innerWidth, userAgent: navigator.userAgent })
   const renderer = buildRenderer(container, level)
   const governor = createQualityGovernor(level)
@@ -679,7 +730,7 @@ export function createIslandScene(container, options) {
   const camera = buildCamera(container)
   const world = buildWorld(spots)
   const state = createPlayerState(startTribe, camera.aspect)
-  state.tapMember = memberTapper(state, world.family, onMemberTap)
+  state.tapMember = memberTapper(state, world, callbacks)
   state.stopCasting = castStopper(state, onCastCancel)
   const unwatchResize = watchResize(container, renderer, camera)
   const clock = createFrameClock()
@@ -698,6 +749,7 @@ export function createIslandScene(container, options) {
 
   return {
     cast: () => startFishing(state),
+    showUncleLine: (index) => (state.uncleLine = index),
     dispose() {
       state.cast = cancelCast()
       renderer.setAnimationLoop(null)

@@ -1,9 +1,17 @@
 // 魚島 3D：把 72 位家人畫出來（#201 驗收條件 5–8）——載入人物模型、換衣服配色、依 family.js 擺位置與播動作。
 import * as THREE from 'three'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
-import { PALETTE_SWAPS, animationSeconds, familyMembers, memberPlacement } from './family'
+import {
+  PALETTE_SWAPS,
+  animationSeconds,
+  familyMembers,
+  fishingUncles,
+  memberPlacement,
+} from './family'
 import { ACTION_FADE_SECONDS, ACTOR_HEIGHT, placeholderFigure } from './figures'
-import { fitModel } from './terrain'
+import { buildRod } from './fishingGear'
+import { signMaterial } from './landmarkMeshes'
+import { LABEL_ASPECT, fitModel } from './terrain'
 
 const MODEL_URL = (model) => `/island3d/characters/character-${model}.glb`
 // 貼圖的色塊：8 欄 × 4 列
@@ -233,4 +241,75 @@ function showMember(figure, { position, heading, pose }, deltaSeconds, { active,
       fadeSeconds: ACTION_FADE_SECONDS,
     })
   )
+}
+
+// ── #243 釣魚的叔叔 ──
+
+/** 叔叔頭上的短話（之後再走進釣點格時顯示） */
+export const UNCLE_HEAD_LINE = '今天海很平靜'
+// 短話在頭頂上方多高、在畫面上的高度（同動物的名稱）
+const HEAD_LINE_GAP = 0.3
+const HEAD_LINE_SCREEN_HEIGHT = 0.024
+/** 點不到：射線判斷一律略過 */
+const ignoreRaycast = () => {}
+
+/** 叔叔頭上的短話：一開始不顯示、點不到 */
+function headLine(material) {
+  const label = new THREE.Sprite(material)
+  label.scale.set(HEAD_LINE_SCREEN_HEIGHT * LABEL_ASPECT, HEAD_LINE_SCREEN_HEIGHT, 1)
+  label.position.y = ACTOR_HEIGHT + HEAD_LINE_GAP
+  label.visible = false
+  label.raycast = ignoreRaycast
+  return label
+}
+
+/**
+ * 每個釣點格一位釣魚的叔叔（#243 驗收條件 10、11）：站在自己的位置朝海、拿著 #233 的釣竿，不走動。
+ * labelMaterial(text) 做短話的材質（預設同建築招牌）。回傳 { group 要加進場景的東西,
+ *   figures 每位叔叔的人形（多了 rod 釣竿）, labels 每位叔叔頭上的短話（拉近時放大，同名字標示）,
+ *   update(deltaSeconds, { reducedMotion, lineAt 頭上顯示短話的是第幾格的叔叔（沒有為 null）, spotAt 玩家在第幾個釣點格 }),
+ *   isTapped(raycaster, index) 點到的是不是第 index 格的叔叔 }。
+ * 只有玩家所在那一格的叔叔播站著的動畫；減少動態效果時都不播。
+ */
+export function createUncles(
+  loader,
+  uncles = fishingUncles(),
+  { labelMaterial = signMaterial } = {}
+) {
+  const group = new THREE.Group()
+  const material = labelMaterial(UNCLE_HEAD_LINE)
+  const figures = uncles.map(({ position, heading }) => {
+    const figure = createMemberFigure()
+    figure.rod = buildRod()
+    figure.rod.visible = true
+    figure.label = headLine(material)
+    figure.group.add(figure.rod, figure.label)
+    figure.group.position.set(position.x, 0, position.z)
+    figure.group.rotation.y = heading
+    return figure
+  })
+  group.add(...figures.map((figure) => figure.group))
+  loadModels(loader, uncles, figures)
+
+  return {
+    group,
+    figures,
+    labels: figures.map((figure) => figure.label),
+    isTapped: (raycaster, index) =>
+      figures[index] !== undefined && raycaster.intersectObject(figures[index].hit).length > 0,
+    update(deltaSeconds, { reducedMotion, lineAt = null, spotAt = null }) {
+      figures.forEach((figure, i) => {
+        figure.label.visible = i === lineAt
+        const changed = figure.play('idle')
+        figure.advance(
+          animationSeconds(deltaSeconds, {
+            active: i === spotAt,
+            reducedMotion,
+            changed,
+            fadeSeconds: ACTION_FADE_SECONDS,
+          })
+        )
+      })
+    },
+  }
 }

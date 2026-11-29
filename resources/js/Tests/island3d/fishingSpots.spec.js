@@ -6,12 +6,15 @@ import { LANDMARKS, footprintCorners, footprintsOverlap, isInPolygon } from '@/i
 import { createRouter } from '@/island3d/route'
 import { createWalkable } from '@/island3d/walkable'
 import {
+  UNCLE_TALK_DISTANCE,
   WATER_EDGE_DISTANCE,
   fishingLandings,
   fishingSpotAt,
   landOutline,
   seaDirection,
   tapDestination,
+  uncleNearby,
+  unclePositions,
   waterEdgeAt,
   waterEdgeTarget,
 } from '@/island3d/fishingSpots'
@@ -361,5 +364,59 @@ describe('tapDestination 點擊用畫面上看到的海面判斷（#233 驗收�
 
   it('海面沒對到（null）：回傳地面那一點', () => {
     expect(tapDestination({ ground: landing, sea: null }, ISLAND_MAP)).toBe(landing)
+  })
+})
+
+describe('unclePositions 釣魚的叔叔站在哪（#243 驗收條件 10、11）', () => {
+  const uncles = unclePositions(ISLAND_MAP)
+  const landings = fishingLandings(ISLAND_MAP)
+
+  it('每個釣點格一位，站在那一格裡、可走的陸地上', () => {
+    expect(uncles).toHaveLength(fishingSpots.length)
+    uncles.forEach((uncle, i) => {
+      expect(fishingSpotAt(uncle, ISLAND_MAP)).toBe(i)
+      expect(onLand(uncle)).toBe(true)
+      expect(walkable.isWalkable(uncle)).toBe(true)
+    })
+  })
+
+  it('在「水邊」之外：離海岸線超過 2 單位（質疑 5）', () => {
+    uncles.forEach((uncle) => {
+      expect(coastGap(uncle)).toBeGreaterThan(WATER_EDGE_DISTANCE)
+      expect(waterEdgeAt(uncle, ISLAND_MAP)).toBeNull()
+      // 從水邊走幾步就到得了：離海岸線不超過 4.5
+      expect(coastGap(uncle)).toBeLessThanOrEqual(4.5)
+    })
+  })
+
+  it('不擋住水邊落點：離那一格的水邊落點至少 1.5 單位', () => {
+    uncles.forEach((uncle, i) => expect(distance(uncle, landings[i])).toBeGreaterThanOrEqual(1.5))
+  })
+})
+
+describe('uncleNearby 在叔叔旁邊、不在水邊（#243 驗收條件 11，質疑 5）', () => {
+  const uncles = unclePositions(ISLAND_MAP)
+  const [uncle] = uncles
+  const away = seaDirection(uncle, ISLAND_MAP)
+  // 從叔叔往陸地內走 gap（離海越來越遠，不會進到水邊）
+  const inland = (gap) => ({ x: uncle.x - away.x * gap, z: uncle.z - away.z * gap })
+
+  it('叔叔 3 單位內、不在水邊：回傳那一格', () => {
+    expect(UNCLE_TALK_DISTANCE).toBe(3)
+    expect(uncleNearby(uncle, ISLAND_MAP)).toBe(0)
+    expect(uncleNearby(inland(2.9), ISLAND_MAP)).toBe(0)
+  })
+
+  it('離叔叔超過 3 單位：null', () => {
+    expect(uncleNearby(inland(3.1), ISLAND_MAP)).toBeNull()
+  })
+
+  it('在水邊（就算離叔叔 3 單位內）：null，空白鍵照 #233 是甩竿', () => {
+    // 從叔叔往海走到離海岸線 1.5（水邊）
+    const gap = coastGap(uncle) - 1.5
+    const edge = { x: uncle.x + away.x * gap, z: uncle.z + away.z * gap }
+    expect(waterEdgeAt(edge, ISLAND_MAP)).toBe(0)
+    expect(distance(edge, uncle)).toBeLessThanOrEqual(UNCLE_TALK_DISTANCE)
+    expect(uncleNearby(edge, ISLAND_MAP)).toBeNull()
   })
 })

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
-import { createFamily, recolorGeometry } from '@/island3d/familyMeshes'
+import { createFamily, createUncles, recolorGeometry } from '@/island3d/familyMeshes'
 
 /** 兩個三角形：第一個在色塊 [0, 1]（衣服），第二個在 [1, 2]（皮膚） */
 function twoTriangles() {
@@ -221,5 +221,74 @@ describe('island3d/familyMeshes 玩家停下時轉向家人（#219 規格修訂 
     })
     expect(family.facingFor(null, { x: 0, z: 0 })).toBeNull()
     expect(family.facingFor('nobody', { x: 0, z: 0 })).toBeNull()
+  })
+})
+
+// ── 釣魚的叔叔（#243） ──
+
+describe('island3d/familyMeshes 釣魚的叔叔（#243 驗收條件 10、11）', () => {
+  const uncles = [
+    { index: 0, tribe: 'iraraley', position: { x: 10, z: 0 }, heading: 0.5, look },
+    { index: 1, tribe: 'iraraley', position: { x: 40, z: 5 }, heading: -1, look },
+  ]
+  const lines = []
+  const labelMaterial = (text) => {
+    lines.push(text)
+    return new THREE.SpriteMaterial()
+  }
+  const build = () => createUncles(instantLoader, uncles, { labelMaterial })
+
+  it('每位叔叔站在自己的位置、朝自己的方向，站著、手上拿著釣竿', () => {
+    const built = build()
+    built.update(0.5, { reducedMotion: false, lineAt: null })
+    built.figures.forEach((figure, i) => {
+      expect(figure.group.position.x).toBe(uncles[i].position.x)
+      expect(figure.group.position.z).toBe(uncles[i].position.z)
+      expect(figure.group.rotation.y).toBe(uncles[i].heading)
+      expect(figure.pose).toBe('idle')
+      expect(figure.rod.visible).toBe(true)
+      expect(figure.group.children).toContain(figure.rod)
+    })
+  })
+
+  it('頭上的短話「今天海很平靜」：只有 lineAt 那一格的叔叔顯示，null 時都不顯示', () => {
+    const built = build()
+    expect(lines).toContain('今天海很平靜')
+
+    built.update(0.5, { reducedMotion: false, lineAt: 1 })
+    expect(built.labels.map((label) => label.visible)).toEqual([false, true])
+
+    built.update(0.5, { reducedMotion: false, lineAt: null })
+    expect(built.labels.map((label) => label.visible)).toEqual([false, false])
+  })
+
+  it('短話在叔叔頭上、點不到（射線穿過）', () => {
+    const built = build()
+    built.labels.forEach((label, i) => {
+      expect(label.parent).toBe(built.figures[i].group)
+      expect(label.position.y).toBeGreaterThan(1)
+      const hits = []
+      label.raycast(new THREE.Raycaster(), hits)
+      expect(hits).toEqual([])
+    })
+  })
+
+  it('點叔叔：射線碰到那一位的判斷範圍才算點到那一位', () => {
+    const built = build()
+    built.update(0.5, { reducedMotion: false, lineAt: null })
+    built.group.updateMatrixWorld(true)
+    const down = (x, z) =>
+      new THREE.Raycaster(new THREE.Vector3(x, 10, z), new THREE.Vector3(0, -1, 0))
+
+    expect(built.isTapped(down(10, 0), 0)).toBe(true)
+    expect(built.isTapped(down(10, 0), 1)).toBe(false)
+    expect(built.isTapped(down(40, 5), 1)).toBe(true)
+    expect(built.isTapped(down(25, 0), 0)).toBe(false)
+  })
+
+  it('減少動態效果：站著不動（動畫不往前推）', () => {
+    const built = build()
+    built.update(0.5, { reducedMotion: true, lineAt: null })
+    built.figures.forEach((figure) => expect(figure.pose).toBe('idle'))
   })
 })
