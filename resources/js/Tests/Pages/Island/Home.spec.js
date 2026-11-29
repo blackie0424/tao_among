@@ -1548,6 +1548,29 @@ describe('Island/Home 地圖頁', () => {
       expect(netArea(wrapper).text()).toContain('網袋 2 / 3')
     })
 
+    it('#249「帶回去」送出中（還沒有結果）：「放回海裡」停用，結果回來後照常', async () => {
+      fixRandom(0)
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+      await catchAndAsk()
+
+      await beachButton(wrapper, '帶回去').trigger('click')
+      expect(beachButton(wrapper, '放回海裡').attributes('disabled')).toBeDefined()
+
+      // 回應回來（結果不知道）就照常，重新取網袋的期間也能按；取完按鈕留著
+      inertia.post.mock.calls.at(-1)[2].onFinish()
+      await flushPromises()
+      expect(beachButton(wrapper, '放回海裡').attributes('disabled')).toBeUndefined()
+      const reload = inertia.reload.mock.calls.at(-1)[0]
+      reload.onSuccess()
+      reload.onFinish()
+      await flushPromises()
+      await finishTyping()
+
+      expect(buttonTexts(wrapper)).toEqual(['帶回去', '放回海裡'])
+      expect(beachButton(wrapper, '放回海裡').attributes('disabled')).toBeUndefined()
+    })
+
     it('#247「放回海裡」：不寫網袋，自己說「放回去讓牠長大。」，再按關掉（AC 5）', async () => {
       fixRandom(0)
       const wrapper = await mountPage({

@@ -314,6 +314,8 @@ const showCaught = (result) => {
 }
 // 正在送「帶回去」；送出的結果（AC 6a）顯示在「這條要帶回去嗎？」下面
 const netting = ref(false)
+// 「帶回去」的回應還沒回來（#249）
+const netPosting = ref(false)
 const beachNoticeText = ref(null)
 const recordFishId = ref(null)
 const collectedNumberOf = (id) =>
@@ -388,14 +390,16 @@ function collectCatch(id) {
 }
 
 // 「這條要帶回去嗎？」的按鈕：不論在不在圖鑑、在不在網袋都是這兩個（AC 5）。
-// 「帶回去」只在送出中、或它自己被限流的倒數期間停用（#243 AC 6a）；釣起時的圖鑑寫入被限流不停用（AC 5）
+// 「帶回去」只在送出中、或它自己被限流的倒數期間停用（#243 AC 6a）；釣起時的圖鑑寫入被限流不停用（AC 5）。
+// 「放回海裡」只在「帶回去」送出、回應還沒回來時停用，免得回應蓋掉放回去的話（#249）；
+// 回應回來後重新取網袋的期間不停用（只會補提示，不會蓋掉）
 const beachActions = computed(() => {
   const fish = caught.value?.fish
   if (!fish || caught.value.result) return null
   const busy = netting.value || (beachLimited.value && waitSeconds.value > 0)
   return [
     { key: 'net', label: '帶回去', disabled: busy },
-    { key: 'release', label: '放回海裡' },
+    { key: 'release', label: '放回海裡', disabled: netPosting.value },
   ]
 })
 
@@ -483,8 +487,9 @@ function reloadNet(done) {
 // 送出的結果（AC 6a）：成功或被拒（驗證錯誤）時回應已帶回網袋與圖鑑；
 // 其餘（被限流、逾時、網路中斷、伺服器錯誤）回應沒帶清單，重新取網袋與圖鑑，依實際狀態決定
 // （被限流確定沒寫入，但別的分頁可能改過網袋）。
-// onFinish 收到 'done' 成功、{ rejected } 被拒、{ reloaded, limited } 重新取完（取得到沒有、是不是被限流）
-function writeNet(method, id, onFinish) {
+// onFinish 收到 'done' 成功、{ rejected } 被拒、{ reloaded, limited } 重新取完（取得到沒有、是不是被限流）；
+// onResponse（可省略）在送出的回應回來、還沒重新取之前呼叫
+function writeNet(method, id, onFinish, onResponse = () => {}) {
   let outcome = null
   const options = {
     preserveState: true,
@@ -493,6 +498,7 @@ function writeNet(method, id, onFinish) {
     onSuccess: () => (outcome = 'done'),
     onError: (errors) => (outcome = { rejected: errors.fish ?? null }),
     onFinish: () => {
+      onResponse()
       if (outcome === null) {
         const limited = waitSeconds.value > 0
         reloadNet((ok) => onFinish({ reloaded: ok, limited }))
@@ -508,9 +514,10 @@ function writeNet(method, id, onFinish) {
 }
 
 // 「帶回去」：確定放進後自己接著說，網袋滿了再多一句（AC 5）；被限流只顯示倒數；
-// 結果不知道時照取回的清單顯示、另寫「不確定…」，叔叔不接話、不自動重送（AC 6a）
+// 結果不知道時照取回的清單顯示、另寫「不確定…」，自己不接話、不自動重送（AC 6a）
 function putInNet(id) {
   netting.value = true
+  netPosting.value = true
   beachNoticeText.value = null
   beachLimited.value = false
   writeNet('post', id, (outcome) => {
@@ -523,7 +530,7 @@ function putInNet(id) {
     } else if (!outcome.limited) {
       beachNoticeText.value = outcome.reloaded ? NET_UNSURE_PUT : NET_UNREADABLE
     }
-  })
+  }, () => (netPosting.value = false))
 }
 
 // 資訊區每一格的「放回海裡」：伺服器拿出這條魚最早放進的一格（#247 AC 3、6）
