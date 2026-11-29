@@ -112,14 +112,29 @@ it('#243 網袋滿了時再放已在網袋的那條：不算新的一條，不�
     expect(IslandNetFish::count())->toBe(3);
 });
 
-it('#243 軟刪除的魚不能放進網袋', function () {
+it('#243 軟刪除的魚不能放進網袋：驗證錯誤「這條魚已經不在了」', function () {
     $player = netPlayer();
     $fish = Fish::factory()->create();
     $fish->delete();
 
-    putInNet($player, $fish->id)->assertNotFound();
+    putInNet($player, $fish->id)->assertRedirect()->assertSessionHasErrors(['fish' => '這條魚已經不在了']);
 
     expect(IslandNetFish::count())->toBe(0);
+});
+
+it('#243 不存在的魚編號：找不到', function () {
+    putInNet(netPlayer(), 999999)->assertNotFound();
+
+    expect(IslandNetFish::count())->toBe(0);
+});
+
+it('#243 遊戲訪客帳號（設角色就登入、沒有 email）可以放進網袋', function () {
+    $guest = IslandCharacter::createGuest('阿海', 'yayo');
+    $fish = Fish::factory()->create();
+
+    putInNet($guest, $fish->id)->assertSessionHasNoErrors();
+
+    expect(netFishIds($guest))->toBe([$fish->id]);
 });
 
 it('#243 沒有角色的使用者不能放進網袋（先去設角色）', function () {

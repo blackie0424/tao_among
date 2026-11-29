@@ -15,9 +15,16 @@ class IslandNetController extends Controller
 {
     private const FULL_MESSAGE = '網袋滿了，先回部落問問看';
 
+    private const GONE_MESSAGE = '這條魚已經不在了';
+
+    /** 放進網袋：軟刪除的魚與滿了都是驗證錯誤（畫面當成明確拒收），不存在的編號是 404 */
     public function store(Request $request, int $fish): RedirectResponse
     {
-        if (! $this->characterOf($request)->putInNet(Fish::findOrFail($fish))) {
+        $netted = Fish::withTrashed()->findOrFail($fish);
+        if ($netted->trashed()) {
+            throw ValidationException::withMessages(['fish' => self::GONE_MESSAGE]);
+        }
+        if (! $this->characterOf($request)->putInNet($netted)) {
             throw ValidationException::withMessages(['fish' => self::FULL_MESSAGE]);
         }
 

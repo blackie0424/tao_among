@@ -15,7 +15,7 @@ class IslandCharacter extends Model
 {
     public const NAME_MAX_LENGTH = 20;
 
-    /** #243 網袋最多放幾條魚（chung 於 Discord 確認） */
+    /** #243 網袋最多放幾條魚 */
     public const NET_CAPACITY = 3;
 
     /** 沒登入的人設角色時建立的訪客帳號，users.source 的值；分辨訪客一律看這個 */
