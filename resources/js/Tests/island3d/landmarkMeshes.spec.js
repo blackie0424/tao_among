@@ -162,13 +162,13 @@ describe('island3d/landmarkMeshes 每一塊招牌照所在格與距離顯示（#
     expect(shownTexts(signs)).toEqual(['農會'])
   })
 
-  it('釣點招牌（#233 驗收條件 9）：12 塊在釣點格中心，寫那一格的名稱（規格修訂 4：每個部落第 1 個「vanwa」、第 2 個「釣點」），照特色建築的規則（30 以內）顯示', () => {
+  it('釣點招牌（#233 驗收條件 9）：12 塊在釣點格中心，寫那一格的名稱（規格修訂 4、5：每個部落第 1 個「vanwa」、第 2 個是地名），照特色建築的規則（30 以內）顯示', () => {
     const signs = buildFishingSigns(ISLAND_MAP.fishingSpots)
     expect(signs.children).toHaveLength(12)
     signs.children.forEach((sign, i) => {
       expect(sign.userData.sign).toMatchObject({
         kind: 'landmark',
-        text: i % 2 === 0 ? 'vanwa' : '釣點',
+        text: ISLAND_MAP.fishingSpots[i].name,
         x: ISLAND_MAP.fishingSpots[i].x,
         z: ISLAND_MAP.fishingSpots[i].z,
       })

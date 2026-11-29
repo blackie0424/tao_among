@@ -67,10 +67,21 @@ describe('ISLAND_MAP.fishingSpots 釣點格（#233 驗收條件 1、2）', () =>
     ])
   })
 
-  it('名稱：每個部落第 1 個（chung 給的第一組座標）是「vanwa」、第 2 個是「釣點」（規格修訂 4）', () => {
-    expect(fishingSpots.map(({ name }) => name)).toEqual(
-      Array.from({ length: 12 }, (_, i) => (i % 2 === 0 ? 'vanwa' : '釣點'))
-    )
+  it('名稱：每個部落第 1 個（chung 給的第一組座標）是「vanwa」（規格修訂 4）、第 2 個是地名（規格修訂 5）', () => {
+    expect(fishingSpots.map(({ name }) => name)).toEqual([
+      'vanwa',
+      '雙獅岩',
+      'vanwa',
+      '東清灣',
+      'vanwa',
+      '象鼻岩',
+      'vanwa',
+      '龍門港',
+      'vanwa',
+      '機場外礁',
+      'vanwa',
+      '開元港',
+    ])
   })
 
   it('每格中心離海岸線不超過 0.5', () => {

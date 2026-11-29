@@ -190,23 +190,23 @@ const tribe = (code, [x, z], others) => {
 // #233 港灣釣點：每個部落 2 個，和部落格子一樣大（半徑 HEX_RADIUS），中心在海岸線上。
 // 位置是 chung 給的港灣經緯度照 docs/design.md 8.8 換算、移到最近的海岸線上（漁人、東清沿海岸微調；
 // 規格修訂 1：紅頭 1、椰油 1 沿海岸挪，讓主格不用挪）。直接寫世界單位。
-// name 是招牌與水邊橫條的名稱：每個部落第 1 個（chung 給的第一組座標）是 vanwa（規格修訂 4）
+// name 是招牌與水邊橫條的名稱：每個部落第 1 個（chung 給的第一組座標）是 vanwa（規格修訂 4），
+// 第 2 個是 chung 給的地名（規格修訂 5）
 const VANWA = 'vanwa'
-const FISHING_SPOT = '釣點'
-const fishingSpot = (tribe, [x, z], name = FISHING_SPOT) => ({ tribe, x, z, name })
+const fishingSpot = (tribe, [x, z], name) => ({ tribe, x, z, name })
 const FISHING_SPOTS = [
   fishingSpot('iraraley', [-61.7, -141.5], VANWA),
-  fishingSpot('iraraley', [53.1, -156.1]),
+  fishingSpot('iraraley', [53.1, -156.1], '雙獅岩'),
   fishingSpot('iranmeilek', [68.5, -44.0], VANWA),
-  fishingSpot('iranmeilek', [54.1, -27.2]),
+  fishingSpot('iranmeilek', [54.1, -27.2], '東清灣'),
   fishingSpot('ivalino', [67.8, 10.9], VANWA),
-  fishingSpot('ivalino', [181.6, 99.7]),
+  fishingSpot('ivalino', [181.6, 99.7], '象鼻岩'),
   fishingSpot('imowrod', [12.2, 85.4], VANWA),
-  fishingSpot('imowrod', [108.3, 159.5]),
+  fishingSpot('imowrod', [108.3, 159.5], '龍門港'),
   fishingSpot('iratay', [-12.9, 75.8], VANWA),
-  fishingSpot('iratay', [-33.8, 82.2]),
+  fishingSpot('iratay', [-33.8, 82.2], '機場外礁'),
   fishingSpot('yayo', [-143.6, -26.5], VANWA),
-  fishingSpot('yayo', [-150.0, -47.7]),
+  fishingSpot('yayo', [-150.0, -47.7], '開元港'),
 ]
 
 // #233 砂石小路：公路沒穿過的釣點格，從最近的公路接一段直路進去。spot 是第幾個釣點格，points 起點在公路中線上、
