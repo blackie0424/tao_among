@@ -282,10 +282,10 @@ const NOT_NETTED = '沒放進去，再按一次'
 // #247 AC 6a：同一條魚可以有好幾格、別的分頁也可能同時在動，結果不知道時不推測成敗
 const NET_UNSURE_PUT = '不確定有沒有放進網袋，請看網袋的格數'
 const NET_UNSURE_TAKE = '不確定有沒有拿出來，請看網袋的格數'
-// 叔叔接話（#247 AC 5）
-const UNCLE_NETTED = '放進網袋了，帶回去問家裡的人。'
-const UNCLE_NET_FULL = '網袋滿了，帶回部落問問看吧。'
-const UNCLE_RELEASED = '放回去讓牠長大。'
+// 選了之後接著說的話（#247 AC 5；規格修訂 1 起是玩家自己說）；網袋滿了那句再找叔叔聊時叔叔也說
+const NETTED_LINE = '放進網袋了，帶回去問家裡的人。'
+const NET_FULL_LINE = '網袋滿了，帶回部落問問看吧。'
+const RELEASED_LINE = '放回去讓牠長大。'
 // 網袋一格一筆（同一條魚可以出現好幾次）；軟刪除的魚不在 island_fish，不列、不算
 const netFish = computed(() =>
   props.net.filter((id) => fishById.value.has(id)).map((id) => fishById.value.get(id))
@@ -296,7 +296,7 @@ const inNet = (id) => netCountOf(id) > 0
 const netUnknown = ref(false)
 const netFull = computed(() => !netUnknown.value && netFish.value.length >= NET_CAPACITY)
 // 海邊對話框的內容 { key, id, result }：id 是釣起的魚（沒有任何魚時為 null）；
-// result 是選了之後叔叔接著說的幾句。key 每次換內容就加一，對話框依它從第一句重來
+// result 是選了之後接著說的幾句。key 每次換內容就加一，對話框依它從第一句重來
 const caughtResult = ref(null)
 let caughtKey = 0
 const caught = computed(() => {
@@ -462,7 +462,7 @@ function openBeach() {
 function onBeachAction(key) {
   const id = caught.value.fish.id
   if (key === 'net') putInNet(id)
-  else showCaught({ id, result: [UNCLE_RELEASED] })
+  else showCaught({ id, result: [RELEASED_LINE] })
 }
 
 // 重新向伺服器取網袋與圖鑑；done(ok) 在回來後呼叫。取不到時網袋當成不知道（AC 6a）
@@ -507,7 +507,7 @@ function writeNet(method, id, onFinish) {
   else router.delete(url, options)
 }
 
-// 「帶回去」：確定放進後叔叔接話，網袋滿了再多一句（AC 5）；被限流只顯示倒數；
+// 「帶回去」：確定放進後自己接著說，網袋滿了再多一句（AC 5）；被限流只顯示倒數；
 // 結果不知道時照取回的清單顯示、另寫「不確定…」，叔叔不接話、不自動重送（AC 6a）
 function putInNet(id) {
   netting.value = true
@@ -517,7 +517,7 @@ function putInNet(id) {
     netting.value = false
     beachLimited.value = outcome.limited === true
     if (outcome === 'done') {
-      showCaught({ id, result: netFull.value ? [UNCLE_NETTED, UNCLE_NET_FULL] : [UNCLE_NETTED] })
+      showCaught({ id, result: netFull.value ? [NETTED_LINE, NET_FULL_LINE] : [NETTED_LINE] })
     } else if ('rejected' in outcome) {
       showCaught({ id, result: [outcome.rejected ?? NOT_NETTED] })
     } else if (!outcome.limited) {
@@ -546,7 +546,7 @@ function releaseFromNet(id) {
   })
 }
 
-// 「這條要帶回去嗎？」與叔叔接話下面的提示：被限流時是倒數；
+// 「這條要帶回去嗎？」與選了之後的話下面的提示：被限流時是倒數；
 // 釣起時的圖鑑寫入被限流時倒數已寫在照片下一行，這裡不重複（帶回去被限流仍顯示）
 const beachLimited = ref(false)
 const beachNotice = computed(() => {
@@ -623,7 +623,7 @@ function talkToUncle() {
   if (dialogOpen.value) {
     dialogOpen.value = false
   } else {
-    openUncleTalk([netFull.value ? UNCLE_NET_FULL : UNCLE_RULES])
+    openUncleTalk([netFull.value ? NET_FULL_LINE : UNCLE_RULES])
   }
 }
 

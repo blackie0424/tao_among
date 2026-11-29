@@ -9,7 +9,7 @@
        #232：在海邊（beach）時，對話是找到一條魚＋照片；
        #233 起海邊是釣點的水邊，橫條是「釣點」＋說明＋「釣魚」按鈕；
        #243：找到魚之後釣魚的叔叔問話＋按鈕（發出 beach-action），選了之後叔叔接著說 caught.result 的幾句；
-       #247：叔叔問「這條要帶回去嗎？」＋「帶回去」「放回海裡」；照片下一行是釣起時記進圖鑑的結果（catchNotice）；
+       #247：自己問「這條要帶回去嗎？」（規格修訂 1：選了之後也是自己說）＋「帶回去」「放回海裡」；照片下一行是釣起時記進圖鑑的結果（catchNotice）；
        家人打完招呼先閒聊：② 你好 → ③ 家人問去過海邊沒 → ④ 玩家依網袋、圖鑑回答 → ⑤ 家人「拿給我看看。」＋照片（或叫你去海邊）；
        #247 問網袋裡的魚，回答出現時從網袋拿出一格；拿出後網袋變空（netEmptied）時，回答之後家人接著說網袋空了；
        在叔叔旁邊（uncleNear）時橫條是「釣魚的叔叔」，uncleTalk 是叔叔說的幾句（第一次到釣點的教學、再找他聊） -->
@@ -108,7 +108,7 @@
               </template>
             </template>
 
-            <!-- #243 帶回去的結果或限流倒數：叔叔問「這條要帶回去嗎？」與接話時都顯示 -->
+            <!-- #243 帶回去的結果或限流倒數：「這條要帶回去嗎？」與選了之後的話都顯示 -->
             <p
               v-if="beachNotice && (step === STEPS.uncleAsk || step === STEPS.result)"
               data-testid="beach-notice"
@@ -377,7 +377,7 @@ const UNCLE = '釣魚的叔叔'
 const TYPING_INTERVAL_MS = 50
 // 對話的步驟：① 問好、② 你好、③ 選魚、④ 問、⑤ 講那條魚
 // #243 ② 之後多了 chat 家人閒聊、reply 玩家回答，接著 pick 選魚（有魚）或 noFish 叫你去海邊；netEmptied 網袋空了
-// #232 海邊：found 找到一條魚、empty 海裡沒有魚；#243 uncleAsk 叔叔問話、result 選了之後叔叔接著說、
+// #232 海邊：found 找到一條魚、empty 海裡沒有魚；#243 uncleAsk 問要不要帶回去、result 選了之後接著說（#247 規格修訂 1 都是玩家自己說）、
 // uncleTalk 叔叔的教學或再找他聊
 const STEPS = {
   greet: 'greet',
@@ -446,9 +446,11 @@ function keep(question) {
 const whoSaidButton = ref(null)
 
 // 這一步的那一句：①④ 玩家說、②③⑤ 家人說
-const isPlayerStep = computed(() => [STEPS.greet, STEPS.ask, STEPS.reply].includes(step.value))
-// 說話的人：家人是這一件的稱呼；海邊叔叔說的句子是「釣魚的叔叔」，找到魚、沒有魚是旁白
-const UNCLE_STEPS = [STEPS.uncleAsk, STEPS.result, STEPS.uncleTalk]
+// #247 規格修訂 1：海邊「這條要帶回去嗎？」與選了之後的話是玩家自己對自己說
+const PLAYER_STEPS = [STEPS.greet, STEPS.ask, STEPS.reply, STEPS.uncleAsk, STEPS.result]
+const isPlayerStep = computed(() => PLAYER_STEPS.includes(step.value))
+// 說話的人：家人是這一件的稱呼；叔叔的教學與再聊是「釣魚的叔叔」，找到魚、沒有魚是旁白
+const UNCLE_STEPS = [STEPS.uncleTalk]
 const npcName = computed(() => {
   if (UNCLE_STEPS.includes(step.value)) return UNCLE
   return props.spot ? props.spot.npc : null

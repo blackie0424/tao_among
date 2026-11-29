@@ -1119,6 +1119,8 @@ describe('Island/Home 地圖頁', () => {
     /** 亂數固定：0 抽到第一條（編號 1）、0.99 抽到最後一條（編號 14） */
     const fixRandom = (value) => vi.spyOn(Math, 'random').mockReturnValue(value)
     const npcLine = (wrapper) => wrapper.get('[data-testid="npc-line"]').text()
+    // 規格修訂 1：「這條要帶回去嗎？」與選完之後的話是玩家自己說
+    const playerLine = (wrapper) => wrapper.get('[data-testid="player-line"]').text()
     const buttonTexts = (wrapper) =>
       wrapper.findAll('[data-testid="beach-actions"] button').map((button) => button.text())
     const beachButton = (wrapper, label) =>
@@ -1278,7 +1280,7 @@ describe('Island/Home 地圖頁', () => {
       expect(() => onCastDone()).not.toThrow()
     })
 
-    it('#247 釣起一條魚：①「你找到一條魚！」＋照片（不寫魚名）→ ② 釣魚的叔叔「這條要帶回去嗎？」，句子跑完才出現「帶回去」「放回海裡」（AC 5）', async () => {
+    it('#247 釣起一條魚：①「你找到一條魚！」＋照片（不寫魚名）→ ② 自己說「這條要帶回去嗎？」，句子跑完才出現「帶回去」「放回海裡」（AC 5）', async () => {
       fixRandom(0)
       const wrapper = await mountPage()
       await reachBeach('iratay')
@@ -1293,8 +1295,10 @@ describe('Island/Home 地圖頁', () => {
       await pressSpaceOnce()
       expect(buttonTexts(wrapper)).toEqual([])
       await finishTyping()
-      expect(npcLine(wrapper)).toBe('這條要帶回去嗎？')
-      expect(dialog(wrapper).text()).toContain('釣魚的叔叔')
+      expect(playerLine(wrapper)).toBe('這條要帶回去嗎？')
+      // 規格修訂 1：自己對自己說，說話的人是角色名、叔叔不插話
+      expect(dialog(wrapper).get('[data-testid="spot-dialog-speaker"]').text()).toBe('阿海')
+      expect(dialog(wrapper).text()).not.toContain('釣魚的叔叔')
       expect(wrapper.get('[data-testid="found-photo"]').attributes('src')).toBe('/k.jpg')
       expect(buttonTexts(wrapper)).toEqual(['帶回去', '放回海裡'])
     })
@@ -1472,7 +1476,7 @@ describe('Island/Home 地圖頁', () => {
       expect(inertia.post.mock.calls.at(-1)[0]).toBe('/island/collection/14')
     })
 
-    it('#247「帶回去」：送到網袋、只重新取網袋與圖鑑；成功後叔叔說「放進網袋了，帶回去問家裡的人。」，再按關掉（AC 2、5）', async () => {
+    it('#247「帶回去」：送到網袋、只重新取網袋與圖鑑；成功後自己說「放進網袋了，帶回去問家裡的人。」，再按關掉（AC 2、5）', async () => {
       fixRandom(0)
       const wrapper = await mountPage()
       await reachBeach('iratay')
@@ -1489,8 +1493,10 @@ describe('Island/Home 地圖頁', () => {
       await flushPromises()
       await finishTyping()
 
-      expect(npcLine(wrapper)).toBe('放進網袋了，帶回去問家裡的人。')
-      expect(dialog(wrapper).text()).toContain('釣魚的叔叔')
+      expect(playerLine(wrapper)).toBe('放進網袋了，帶回去問家裡的人。')
+      // 規格修訂 1：自己對自己說，說話的人是角色名、叔叔不插話
+      expect(dialog(wrapper).get('[data-testid="spot-dialog-speaker"]').text()).toBe('阿海')
+      expect(dialog(wrapper).text()).not.toContain('釣魚的叔叔')
       expect(buttonTexts(wrapper)).toEqual([])
       expect(netArea(wrapper).text()).toContain('網袋 1 / 3')
 
@@ -1498,7 +1504,7 @@ describe('Island/Home 地圖頁', () => {
       expect(dialog(wrapper).exists()).toBe(false)
     })
 
-    it('#243 放進後網袋滿 3 條：叔叔接著說「網袋滿了，帶回部落問問看吧。」（AC 5）', async () => {
+    it('#243 放進後網袋滿 3 條：自己接著說「網袋滿了，帶回部落問問看吧。」（AC 5）', async () => {
       fixRandom(0)
       const wrapper = await mountPage({ net: [2, 14] })
       await reachBeach('iratay')
@@ -1511,10 +1517,10 @@ describe('Island/Home 地圖頁', () => {
       options.onFinish()
       await flushPromises()
       await finishTyping()
-      expect(npcLine(wrapper)).toBe('放進網袋了，帶回去問家裡的人。')
+      expect(playerLine(wrapper)).toBe('放進網袋了，帶回去問家裡的人。')
 
       await pressSpace()
-      expect(npcLine(wrapper)).toBe('網袋滿了，帶回部落問問看吧。')
+      expect(playerLine(wrapper)).toBe('網袋滿了，帶回部落問問看吧。')
       await pressSpace()
       expect(dialog(wrapper).exists()).toBe(false)
     })
@@ -1542,7 +1548,7 @@ describe('Island/Home 地圖頁', () => {
       expect(netArea(wrapper).text()).toContain('網袋 2 / 3')
     })
 
-    it('#247「放回海裡」：不寫網袋，叔叔說「放回去讓牠長大。」，再按關掉（AC 5）', async () => {
+    it('#247「放回海裡」：不寫網袋，自己說「放回去讓牠長大。」，再按關掉（AC 5）', async () => {
       fixRandom(0)
       const wrapper = await mountPage({
         collection: [
@@ -1556,8 +1562,10 @@ describe('Island/Home 地圖頁', () => {
 
       await beachButton(wrapper, '放回海裡').trigger('click')
       await finishTyping()
-      expect(npcLine(wrapper)).toBe('放回去讓牠長大。')
-      expect(dialog(wrapper).text()).toContain('釣魚的叔叔')
+      expect(playerLine(wrapper)).toBe('放回去讓牠長大。')
+      // 規格修訂 1：自己對自己說，說話的人是角色名、叔叔不插話
+      expect(dialog(wrapper).get('[data-testid="spot-dialog-speaker"]').text()).toBe('阿海')
+      expect(dialog(wrapper).text()).not.toContain('釣魚的叔叔')
       expect(inertia.post).not.toHaveBeenCalled()
       expect(inertia.delete).not.toHaveBeenCalled()
       await pressSpace()
@@ -1718,7 +1726,7 @@ describe('Island/Home 地圖頁', () => {
       expect(netArea(wrapper).text()).toContain('不確定有沒有拿出來，請看網袋的格數')
     })
 
-    it('#243 放進被拒（驗證錯誤）：叔叔說伺服器的訊息，網袋與圖鑑跟著回應重新取；再按關掉（AC 6a）', async () => {
+    it('#243 放進被拒（驗證錯誤）：自己說伺服器的訊息，網袋與圖鑑跟著回應重新取；再按關掉（AC 6a）', async () => {
       fixRandom(0)
       const wrapper = await mountPage({ net: [2, 14] })
       await reachBeach('iratay')
@@ -1733,7 +1741,7 @@ describe('Island/Home 地圖頁', () => {
       await flushPromises()
       await finishTyping()
 
-      expect(npcLine(wrapper)).toBe('網袋滿了，先回部落問問看')
+      expect(playerLine(wrapper)).toBe('網袋滿了，先回部落問問看')
       expect(buttonTexts(wrapper)).toEqual([])
       expect(inertia.reload.mock.calls.some(([o]) => o.only?.includes('net'))).toBe(false)
       await pressSpace()
@@ -1783,10 +1791,10 @@ describe('Island/Home 地圖頁', () => {
       )
       expect(beachButton(wrapper, '帶回去').attributes('disabled')).toBeDefined()
       expect(beachButton(wrapper, '放回海裡').attributes('disabled')).toBeUndefined()
-      expect(npcLine(wrapper)).toBe('這條要帶回去嗎？')
+      expect(playerLine(wrapper)).toBe('這條要帶回去嗎？')
     })
 
-    it('#247 放進被限流（確定沒放進）、重新取回的網袋多了這條（別的分頁放的）：不推測成功，叔叔不接「放進網袋了」（AC 6a）', async () => {
+    it('#247 放進被限流（確定沒放進）、重新取回的網袋多了這條（別的分頁放的）：不推測成功，自己不接「放進網袋了」（AC 6a）', async () => {
       fixRandom(0)
       const wrapper = await mountPage({ net: [2] })
       await reachBeach('iratay')
@@ -1807,7 +1815,7 @@ describe('Island/Home 地圖頁', () => {
       expect(beachNoticeOf(wrapper)).toBe('送出太多次了，請等 30 秒再試')
       await finishTyping()
 
-      expect(npcLine(wrapper)).toBe('這條要帶回去嗎？')
+      expect(playerLine(wrapper)).toBe('這條要帶回去嗎？')
       expect(netArea(wrapper).text()).toContain('網袋 2 / 3')
       expect(beachNoticeOf(wrapper)).not.toBe('不確定有沒有放進網袋，請看網袋的格數')
     })
@@ -1890,7 +1898,7 @@ describe('Island/Home 地圖頁', () => {
       expect(netArea(wrapper).text()).toContain('送出太多次了，請等 20 秒再試')
     })
 
-    it('#247 放進結果不知道（逾時，原本已有 1 格）：重新取網袋與圖鑑，照取回的格數顯示，另寫「不確定有沒有放進網袋，請看網袋的格數」；叔叔不接話、不自動重送（AC 6a、質疑 1）', async () => {
+    it('#247 放進結果不知道（逾時，原本已有 1 格）：重新取網袋與圖鑑，照取回的格數顯示，另寫「不確定有沒有放進網袋，請看網袋的格數」；不接話、不自動重送（AC 6a、質疑 1）', async () => {
       fixRandom(0)
       const wrapper = await mountPage({ net: [1], collection: [{ fish_id: 1, number: 1, my: {} }] })
       await reachBeach('iratay')
@@ -1908,7 +1916,7 @@ describe('Island/Home 地圖頁', () => {
       await flushPromises()
       await finishTyping()
 
-      expect(npcLine(wrapper)).toBe('這條要帶回去嗎？')
+      expect(playerLine(wrapper)).toBe('這條要帶回去嗎？')
       expect(beachNoticeOf(wrapper)).toBe('不確定有沒有放進網袋，請看網袋的格數')
       expect(netArea(wrapper).text()).toContain('網袋 2 / 3')
       expect(buttonTexts(wrapper)).toEqual(['帶回去', '放回海裡'])
@@ -1930,7 +1938,7 @@ describe('Island/Home 地圖頁', () => {
       await flushPromises()
       await finishTyping()
 
-      expect(npcLine(wrapper)).toBe('這條要帶回去嗎？')
+      expect(playerLine(wrapper)).toBe('這條要帶回去嗎？')
       expect(beachNoticeOf(wrapper)).toBe('不確定有沒有放進網袋，請看網袋的格數')
       expect(buttonTexts(wrapper)).toEqual(['帶回去', '放回海裡'])
     })
@@ -2923,6 +2931,7 @@ describe('Island/Home 地圖頁', () => {
       await flushPromises()
     }
     const npcLine = (wrapper) => wrapper.get('[data-testid="npc-line"]').text()
+    const playerLine = (wrapper) => wrapper.get('[data-testid="player-line"]').text()
     const npcName = (wrapper) => wrapper.get('[data-testid="npc-name"]').text()
     const lastUncleLine = () => scene.showUncleLine.mock.calls.at(-1)?.[0]
 
@@ -3151,8 +3160,9 @@ describe('Island/Home 地圖頁', () => {
       expect(npcLine(wrapper)).toBe('你找到一條魚！')
       expect(wrapper.find('[data-testid="found-photo"]').exists()).toBe(true)
       await pressSpace()
-      expect(npcName(wrapper)).toBe('釣魚的叔叔')
-      expect(npcLine(wrapper)).toBe('這條要帶回去嗎？')
+      expect(wrapper.find('[data-testid="npc-name"]').exists()).toBe(false)
+      expect(wrapper.get('[data-testid="spot-dialog-speaker"]').text()).toBe('阿海')
+      expect(playerLine(wrapper)).toBe('這條要帶回去嗎？')
     })
 
     it('第一次自動打開時走到水邊：教學對話框關掉，水邊照常可以甩竿', async () => {
