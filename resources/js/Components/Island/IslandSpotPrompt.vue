@@ -539,32 +539,42 @@ function ask(id) {
   emit('ask', id)
 }
 
-// 空白鍵或點對話框空白的地方：字還在跑就先整句顯示；否則有下一句就往下，沒有就關掉
+// 按一下就換到固定下一步的步驟；reply 依有沒有魚決定，見 stepAfter
+const NEXT_STEP = {
+  [STEPS.greet]: STEPS.hello,
+  [STEPS.hello]: STEPS.chat,
+  [STEPS.chat]: STEPS.reply,
+  [STEPS.ask]: STEPS.answer,
+  [STEPS.found]: STEPS.uncleAsk,
+}
+
+// 這一步之後的下一步；沒有下一步（要關掉）為 null
+function stepAfter(current) {
+  if (current === STEPS.reply) return props.fish.length ? STEPS.pick : STEPS.noFish
+  return NEXT_STEP[current] ?? null
+}
+
+// 一步裡有好幾句的（叔叔接話、叔叔的教學或再聊）：還有下一句就往下並回傳 true
+function nextLineInStep() {
+  const lines = {
+    [STEPS.result]: [resultIndex, props.caught?.result],
+    [STEPS.uncleTalk]: [uncleIndex, props.uncleTalk?.lines],
+  }[step.value]
+  if (!lines || lines[0].value >= lines[1].length - 1) return false
+  lines[0].value += 1
+  return true
+}
+
+// 空白鍵或點對話框空白的地方：字還在跑就先整句顯示；否則同一步有下一句就往下、有下一步就換，都沒有就關掉
 function next() {
   if (typing.value) {
     finishTyping()
-  } else if (step.value === STEPS.greet) {
-    step.value = STEPS.hello
-  } else if (step.value === STEPS.hello) {
-    step.value = STEPS.chat
-  } else if (step.value === STEPS.chat) {
-    step.value = STEPS.reply
-  } else if (step.value === STEPS.reply) {
-    step.value = props.fish.length ? STEPS.pick : STEPS.noFish
-  } else if (step.value === STEPS.ask) {
-    step.value = STEPS.answer
-  } else if (step.value === STEPS.found) {
-    step.value = STEPS.uncleAsk
-  } else if (step.value === STEPS.result && resultIndex.value < props.caught.result.length - 1) {
-    resultIndex.value += 1
-  } else if (
-    step.value === STEPS.uncleTalk &&
-    uncleIndex.value < props.uncleTalk.lines.length - 1
-  ) {
-    uncleIndex.value += 1
-  } else {
-    emit('activate')
+    return
   }
+  if (nextLineInStep()) return
+  const following = stepAfter(step.value)
+  if (following) step.value = following
+  else emit('activate')
 }
 defineExpose({ next })
 
