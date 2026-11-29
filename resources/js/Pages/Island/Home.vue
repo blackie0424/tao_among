@@ -9,12 +9,16 @@
 
     <div class="relative">
       <IslandWorld
+        ref="world"
         :tribe="currentTribe"
         :spots="spots"
         @tribe-change="enterTribe"
         @spot-change="reachSpot"
         @member-tap="toggleDialog"
         @beach-change="reachBeach"
+        @cast-bite="biting = casting"
+        @cast-done="onCastDone"
+        @cast-cancel="stopCast"
       />
       <IslandSpotPrompt
         ref="spotPrompt"
@@ -30,6 +34,8 @@
         :unknown-processing-method="unknown_processing_method"
         :answer="answer"
         :beach="reachedBeach !== null && !currentSpot"
+        :beach-name="reachedBeach?.name"
+        :bite="biting"
         :caught="caught"
         :beach-actions="beachActions"
         @activate="toggleDialog"
@@ -304,11 +310,38 @@ function browserStorage() {
   }
 }
 
-function reachBeach(tribe) {
-  reachedBeach.value = tribe
+// spot：走到的釣點 { tribe, name }，離開水邊是 null（#233）
+function reachBeach(spot) {
+  reachedBeach.value = spot
+  if (spot === null) {
+    stopCast()
+  }
   if (!currentSpot.value) {
     dialogOpen.value = false
   }
+}
+
+// #233 在釣點的水邊甩竿：叫 3D 畫面甩竿，上鉤（cast-bite）時橫條顯示「有魚上鉤了！」，
+// 上鉤結束（cast-done）才打開找到魚的對話框。被取消（cast-cancel）、離開水邊、分頁切到背景後就不打開
+const world = ref(null)
+const casting = ref(false)
+const biting = ref(false)
+function stopCast() {
+  casting.value = false
+  biting.value = false
+}
+function startCast() {
+  casting.value = true
+  world.value?.cast()
+}
+function onCastDone() {
+  if (!casting.value || reachedBeach.value === null || currentSpot.value) return
+  stopCast()
+  openBeach()
+  dialogOpen.value = true
+}
+function stopCastWhenHidden() {
+  if (document.hidden) stopCast()
 }
 
 // 載入這條魚自己部落的三題（記錄視窗、判斷「收進圖鑑」用）
@@ -535,8 +568,11 @@ function toggleDialog() {
   if (currentSpot.value) {
     dialogOpen.value = !dialogOpen.value
   } else if (reachedBeach.value !== null) {
-    if (!dialogOpen.value) openBeach()
-    dialogOpen.value = !dialogOpen.value
+    if (dialogOpen.value) {
+      dialogOpen.value = false
+    } else {
+      startCast()
+    }
   }
 }
 
@@ -558,8 +594,14 @@ function onKeydown(event) {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKeydown))
-onBeforeUnmount(() => window.removeEventListener('keydown', onKeydown))
+onMounted(() => {
+  window.addEventListener('keydown', onKeydown)
+  document.addEventListener('visibilitychange', stopCastWhenHidden)
+})
+onBeforeUnmount(() => {
+  window.removeEventListener('keydown', onKeydown)
+  document.removeEventListener('visibilitychange', stopCastWhenHidden)
+})
 
 function enterTribe(tribe) {
   currentTribe.value = tribe

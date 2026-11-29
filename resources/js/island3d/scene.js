@@ -31,13 +31,15 @@ import { ISLAND_DECOR, ISLAND_MAP, WALK_SPEED, nearestHex } from './islandMap'
 import { householdObstacles, spotAt, spotKey } from './households'
 import { islandHeightField } from './terrainHeight'
 import {
-  buildBeachSigns,
+  buildFishingSigns,
   buildHouseholdSigns,
   buildHouseholds,
   buildLandmarks,
   showSigns,
 } from './landmarkMeshes'
-import { BEACH_SPOTS, beachAt } from './beachSpots'
+import { fishingSpotAt, seaDirection, tapDestination, waterEdgeAt } from './fishingSpots'
+import { advanceCast, cancelCast, createCast, facingWhileCasting, startCast } from './fishingCast'
+import { createFishingGear } from './fishingGear'
 import {
   clearInput,
   createMovementInput,
@@ -52,7 +54,7 @@ import { isBlockedByTerrain, isTapBlocked, tapBlockers } from './occlusion'
 import { createQualityGovernor, initialQuality, pixelRatioFor, sampleFrame } from './quality'
 import { createRouter } from './route'
 import { createTapMarker, markerScale, rejectTap, rejectedPointAt, tapOutcome } from './tapMarker'
-import { bobBoats, buildTerrain, fitModel } from './terrain'
+import { SEA_LEVEL, bobBoats, buildTerrain, fitModel } from './terrain'
 import { createWalkable } from './walkable'
 
 // 整座島的範圍（海岸線以內）：鏡頭拉到最遠時對準它的中心、整個看得到
@@ -165,10 +167,10 @@ function rayThrough({ x, y }, renderer, camera) {
   return raycaster
 }
 
-/** 畫面上的一點（clientX、clientY）對到地面（y = 0）的哪裡；沒對到地面時回傳 null */
-function groundPointAt(point, renderer, camera) {
+/** 畫面上的一點（clientX、clientY）對到高度 level 的水平面的哪裡（預設地面 y = 0）；沒對到時回傳 null */
+function groundPointAt(point, renderer, camera, level = 0) {
   const hit = rayThrough(point, renderer, camera).ray.intersectPlane(
-    new THREE.Plane(new THREE.Vector3(0, 1, 0), 0),
+    new THREE.Plane(new THREE.Vector3(0, 1, 0), -level),
     new THREE.Vector3()
   )
   return hit ? { x: hit.x, z: hit.z } : null
@@ -197,10 +199,10 @@ function bindKeys(state) {
 }
 
 /**
- * 輕點地面上的 point（沒對到地面是 null）：可以走就設路線；
- * 點到山、船或其他不能走的地方就在那裡出現灰色圓圈，角色不動
+ * 輕點地面上的 point（沒對到地面是 null）：可以走就設路線；點到釣點格的海（用射線碰到海面的 sea 判斷）
+ * 改走到水邊（#233）；點到山、船或其他不能走的地方就在那裡出現灰色圓圈，角色不動
  */
-function handleTap(state, point, camera) {
+function handleTap(state, { ground: point, sea }, camera) {
   if (point === null) {
     return
   }
@@ -208,7 +210,8 @@ function handleTap(state, point, camera) {
   const blocked =
     isTapBlocked(camera.position, point, TAP_BLOCKERS) ||
     isBlockedByTerrain(camera.position, point, islandHeightField())
-  state.input = blocked ? before : tapGround(before, point, state.position, state.world)
+  const destination = tapDestination({ ground: point, sea }, ISLAND_MAP)
+  state.input = blocked ? before : tapGround(before, destination, state.position, state.world)
   if (tapOutcome(before, state.input) === 'rejected') {
     state.marker = rejectTap(state.marker, point, state.elapsedSeconds)
   }
@@ -224,7 +227,11 @@ function applyGesture(state, effect, renderer, camera) {
   } else if (effect.type === 'zoom') {
     state.rig = zoomByPinch(state.rig, effect.scale, rangeOf(camera, state.rig))
   } else if (!state.tapMember(rayThrough(effect, renderer, camera))) {
-    handleTap(state, groundPointAt(effect, renderer, camera), camera)
+    const hits = {
+      ground: groundPointAt(effect, renderer, camera),
+      sea: groundPointAt(effect, renderer, camera, SEA_LEVEL),
+    }
+    handleTap(state, hits, camera)
   }
 }
 
@@ -277,6 +284,7 @@ function bindInput(state, renderer, camera, onLeaveView) {
   const onLeave = () => {
     state.input = clearInput()
     state.gesture = createGesture()
+    state.stopCasting() // 甩竿中切到背景就取消（#233 驗收條件 7）
     onLeaveView()
   }
 
@@ -393,7 +401,9 @@ function buildWorld(spots) {
   const family = createFamily(loader)
   const animals = createAnimals(loader, { field: islandHeightField() })
   const householdSigns = buildHouseholdSigns(spots)
-  const beachSigns = buildBeachSigns(BEACH_SPOTS)
+  const fishingSigns = buildFishingSigns(ISLAND_MAP.fishingSpots)
+  const gear = createFishingGear()
+  player.group.add(gear.rod)
   const households = buildHouseholds()
   // 擋住角色時變半透明的：家屋四件與每個地標（招牌不算，#228 驗收條件 5）
   const occlusion = createCameraOcclusion({
@@ -407,7 +417,9 @@ function buildWorld(spots) {
     households,
     occlusion.group,
     householdSigns,
-    beachSigns,
+    fishingSigns,
+    gear.bobber,
+    gear.splash,
     family.group,
     animals.group,
     player.group,
@@ -421,7 +433,8 @@ function buildWorld(spots) {
     tapRings,
     occlusion,
     boats: terrain.boats,
-    signs: [landmarks.signs, householdSigns, beachSigns],
+    gear,
+    signs: [landmarks.signs, householdSigns, fishingSigns],
     // 拉近時放大的名字標示（#228 驗收條件 4）
     labels: nameLabelsOf({ landmarks, householdSigns, animals }),
   }
@@ -446,13 +459,49 @@ function reportSpot(state, onSpotChange) {
   }
 }
 
-/** 角色走進或離開海邊的範圍時呼叫 onBeachChange（部落代碼或 null）（#232） */
-function reportBeach(state, onBeachChange) {
-  const beach = beachAt(state.position)
-  if (beach !== state.beach) {
-    state.beach = beach
-    onBeachChange(beach)
+/**
+ * 角色走到或離開釣點的水邊時呼叫 onBeachChange（那個釣點的 { tribe, name } 或 null）（#233 取代 #232 的海邊）；
+ * 離開水邊時甩竿中的就取消
+ */
+function reportWaterEdge(state, onBeachChange) {
+  const edge = waterEdgeAt(state.position, ISLAND_MAP)
+  if (edge !== state.waterEdge) {
+    state.waterEdge = edge
+    if (edge === null) {
+      state.stopCasting()
+    }
+    const spot = edge === null ? null : ISLAND_MAP.fishingSpots[edge]
+    onBeachChange(spot && { tribe: spot.tribe, name: spot.name })
   }
+}
+
+/** 在水邊時開始甩竿：停下、轉向面海（#233 驗收條件 7）；不在水邊或已經在甩竿就不理會 */
+function startFishing(state) {
+  if (state.waterEdge === null || state.cast.phase === 'casting') {
+    return
+  }
+  state.input = clearInput()
+  state.cast = startCast(state.cast, state.elapsedSeconds)
+}
+
+/** 甩竿的時間往前走：進到上鉤時呼叫 onCastBite，上鉤結束呼叫 onCastDone 並回到沒在甩竿（規格修訂 3） */
+function advanceFishing(world, state, { reducedMotion, onCastBite, onCastDone }) {
+  const before = state.cast.stage
+  state.cast = advanceCast(state.cast, state.elapsedSeconds)
+  if (state.cast.stage === 'bite' && before !== 'bite') {
+    onCastBite()
+  }
+  if (state.cast.phase === 'done') {
+    state.cast = createCast()
+    onCastDone()
+  }
+  world.gear.update({
+    holding: fishingSpotAt(state.position, ISLAND_MAP) !== null,
+    cast: state.cast,
+    position: state.position,
+    facing: state.cast.phase === 'casting' ? seaDirection(state.position, ISLAND_MAP) : null,
+    reducedMotion,
+  })
 }
 
 /** 點家人：點到目前範圍那一件的家人就呼叫 onMemberTap 並回傳 true（不走過去），否則回傳 false */
@@ -473,7 +522,8 @@ function advanceWorld(world, state, camera, frame, callbacks) {
   state.elapsedSeconds = frame.elapsedSeconds
   movePlayer(world, state, frame.deltaSeconds, onTribeChange)
   reportSpot(state, onSpotChange)
-  reportBeach(state, onBeachChange)
+  reportWaterEdge(state, onBeachChange)
+  advanceFishing(world, state, callbacks)
   family.update(frame.elapsedSeconds, frame.deltaSeconds, {
     currentTribe: state.tribe,
     reducedMotion,
@@ -521,8 +571,11 @@ function createPlayerState(startTribe, aspect) {
     elapsedSeconds: 0,
     tribe: startTribe,
     spotKey: null,
-    // 目前在哪個部落的海邊範圍裡（#232）
-    beach: null,
+    // 在第幾個釣點格的水邊（#233）；甩竿狀態
+    waterEdge: null,
+    cast: createCast(),
+    // 取消甩竿（甩竿中才呼叫 onCastCancel）；在 createIslandScene 接上
+    stopCasting: () => {},
     // 點到目前範圍那一件的家人時回傳 true（開對話、不走過去）；在 createIslandScene 接上
     tapMember: () => false,
   }
@@ -554,7 +607,12 @@ function movePlayer({ player, family }, state, deltaSeconds, onTribeChange) {
   state.position = next.position
   const step = stepBetween(before, next.position)
   // 沒在走時，在某一件的範圍裡就轉向那位家人，兩個人面對面（#219 規格修訂 1）
-  const facing = hasMoved(step) ? step : family.facingFor(state.spotKey, next.position)
+  // 甩竿中一直面海，在水邊範圍裡移動也一樣（#233）
+  const facing = facingWhileCasting(
+    state.cast,
+    () => seaDirection(next.position, ISLAND_MAP),
+    hasMoved(step) ? step : family.facingFor(state.spotKey, next.position)
+  )
   player.update(next.position, facing, isMoving(next.input), deltaSeconds)
 
   // 走在公路上（不在任何格子裡）時，所在部落不變
@@ -562,6 +620,34 @@ function movePlayer({ player, family }, state, deltaSeconds, onTribeChange) {
   if (tribe !== null && tribe !== state.tribe) {
     state.tribe = tribe
     onTribeChange(tribe)
+  }
+}
+
+const ignore = () => {}
+
+/** options 裡的系統設定與回呼，沒給的補上預設值（不做事） */
+function withDefaults(options) {
+  return {
+    reducedMotion: false,
+    onStats: ignore,
+    onTribeChange: ignore,
+    onSpotChange: ignore,
+    onMemberTap: ignore,
+    onBeachChange: ignore,
+    onCastBite: ignore,
+    onCastDone: ignore,
+    onCastCancel: ignore,
+    ...options,
+  }
+}
+
+/** 回傳取消甩竿的函式：甩竿中才取消並呼叫 onCastCancel（#233） */
+function castStopper(state, onCastCancel) {
+  return () => {
+    if (state.cast.phase === 'casting') {
+      state.cast = cancelCast()
+      onCastCancel()
+    }
   }
 }
 
@@ -574,22 +660,18 @@ function movePlayer({ player, family }, state, deltaSeconds, onTribeChange) {
  *   onTribeChange(部落代碼) 角色走進另一個部落的格子時呼叫,
  *   onSpotChange({ tribe, hex, slot } 或 null) 角色走進或離開某一件的範圍時呼叫（#201）,
  *   onMemberTap() 點到目前範圍那一件的家人時呼叫（#201 規格修訂 2）,
- *   onBeachChange(部落代碼或 null) 角色走進或離開海邊的範圍時呼叫（#232）,
+ *   onBeachChange({ tribe, name } 或 null) 角色走到或離開釣點的水邊時呼叫（#233，取代 #232 的海邊；name 是那一格的名稱）,
+ *   onCastBite() 上鉤時呼叫、onCastDone() 上鉤結束時呼叫（#233 規格修訂 3）,
+ *   onCastCancel() 甩竿中被取消時呼叫（離開水邊、切到背景）,
  *   spots 後端給的地點清單（部落 → 12 個地點），四件上方招牌的名稱用它
  * }
- * 回傳 { dispose } 給離開頁面時停掉。
+ * 回傳 { dispose, cast }：dispose 給離開頁面時停掉（甩竿中的直接清掉、不呼叫 onCastCancel）；
+ * cast() 在水邊時開始甩竿（#233）。
  */
 export function createIslandScene(container, options) {
-  const {
-    startTribe,
-    reducedMotion = false,
-    onStats = () => {},
-    onTribeChange = () => {},
-    onSpotChange = () => {},
-    onMemberTap = () => {},
-    onBeachChange = () => {},
-    spots = {},
-  } = options
+  const { startTribe, spots = {} } = options
+  const callbacks = withDefaults(options)
+  const { onStats, onMemberTap, onCastCancel } = callbacks
   const level = initialQuality({ width: window.innerWidth, userAgent: navigator.userAgent })
   const renderer = buildRenderer(container, level)
   const governor = createQualityGovernor(level)
@@ -598,6 +680,7 @@ export function createIslandScene(container, options) {
   const world = buildWorld(spots)
   const state = createPlayerState(startTribe, camera.aspect)
   state.tapMember = memberTapper(state, world.family, onMemberTap)
+  state.stopCasting = castStopper(state, onCastCancel)
   const unwatchResize = watchResize(container, renderer, camera)
   const clock = createFrameClock()
   // 失焦或切分頁時暫停時鐘：回來的第一張重新開始，不把離開的時間算進去
@@ -608,18 +691,15 @@ export function createIslandScene(container, options) {
     if (frame === null) {
       return // 分頁在背景：不移動、不繪圖
     }
-    advanceWorld(world, state, camera, frame, {
-      reducedMotion,
-      onTribeChange,
-      onSpotChange,
-      onBeachChange,
-    })
+    advanceWorld(world, state, camera, frame, callbacks)
     renderer.render(world.scene, camera)
     trackQuality(renderer, governor, reportStats, now, frame)
   })
 
   return {
+    cast: () => startFishing(state),
     dispose() {
+      state.cast = cancelCast()
       renderer.setAnimationLoop(null)
       unwatchResize()
       unbindInput()

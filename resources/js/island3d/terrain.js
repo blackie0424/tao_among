@@ -3,6 +3,7 @@
 // 位置都讀 islandMap.js；這個檔只管繪圖。
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { landOutline } from './fishingSpots'
 import { ISLAND_DECOR, ISLAND_MAP, roadSegments, tribeHexes } from './islandMap'
 import { PADDY_COLORS, paddyShape } from './paddyShape'
 import {
@@ -18,7 +19,7 @@ const HEX_THICKNESS = 0.6
 // 海很大：鏡頭拉到最遠也看不到邊
 const SEA_RADIUS = 3000
 const SEA_SEGMENTS = 64
-const SEA_LEVEL = -0.35
+export const SEA_LEVEL = -0.35
 // 陸地比部落格子低一點、公路比格子高一點，重疊的地方才不會閃爍
 const LAND_LEVEL = -0.12
 const LAND_THICKNESS = 0.6
@@ -38,6 +39,10 @@ const STEM_LENGTH = 0.7
 const STEM_WIDTH = 0.03
 const STEM_TILT = 0.25
 const ROAD_LEVEL = 0.05
+// #233 釣點格的砂石：蓋在部落格子頂面（0）與地形上、在公路下
+const GRAVEL_LEVEL = 0.02
+// #233 砂石小路：在砂石上、公路下各差一層，接到公路與釣點格的地方不會兩種顏色搶著顯示（z-fighting）
+const PATH_LEVEL = 0.035
 // 地形網格比陸地高一點點；四個角都低於 TERRAIN_DRAW_MIN 的格子不畫，露出下面的陸地（#223）
 const TERRAIN_LIFT = 0.005
 const TERRAIN_DRAW_MIN = 0.03
@@ -63,6 +68,8 @@ const COLORS = {
   land: '#5fae73',
   beach: '#8c9196',
   road: '#ead9ae',
+  // #233 釣點格與砂石小路：比公路灰一點的砂石色
+  gravel: '#c9bfae',
   river: '#5fb4d6',
   labelBackground: '#ffffff',
   labelText: '#12394a',
@@ -319,22 +326,42 @@ export function labelTexture(text) {
   return texture
 }
 
-/** 公路：每一段是一塊長方形，折點補一個圓，形狀和可走範圍一致 */
-function buildRoads() {
+/** 公路：每一段是一塊長方形，折點補一個圓，形狀和可走範圍一致；砂石小路（#233）同樣畫法、砂石色 */
+export function buildRoads() {
   const group = new THREE.Group()
+  addRoadPieces(group, roadSegments({ roads: ISLAND_MAP.roads }), COLORS.road, ROAD_LEVEL)
+  addRoadPieces(group, roadSegments({ roads: ISLAND_MAP.paths }), COLORS.gravel, PATH_LEVEL)
+  return group
+}
+
+/** 每一段路畫一塊長方形，起點補一個圓，畫在高度 level */
+function addRoadPieces(group, segments, color, level) {
   const width = ISLAND_MAP.roadHalfWidth * 2
-  roadSegments(ISLAND_MAP).forEach(({ from, to }) => {
+  segments.forEach(({ from, to }) => {
     const length = Math.hypot(to.x - from.x, to.z - from.z)
-    const strip = flatMesh(new THREE.PlaneGeometry(length, width), COLORS.road)
+    const strip = flatMesh(new THREE.PlaneGeometry(length, width), color)
     strip.rotation.set(-Math.PI / 2, 0, -Math.atan2(to.z - from.z, to.x - from.x))
-    strip.position.set((from.x + to.x) / 2, ROAD_LEVEL, (from.z + to.z) / 2)
+    strip.position.set((from.x + to.x) / 2, level, (from.z + to.z) / 2)
     const joint = flatMesh(
       new THREE.CircleGeometry(ISLAND_MAP.roadHalfWidth, ROAD_JOINT_SEGMENTS),
-      COLORS.road
+      color
     )
     joint.rotation.x = -Math.PI / 2
-    joint.position.set(from.x, ROAD_LEVEL, from.z)
+    joint.position.set(from.x, level, from.z)
     group.add(strip, joint)
+  })
+}
+
+/** 釣點格（#233）：格子裡陸地那一塊畫成砂石，海那一半露出海面 */
+export function buildFishingGrounds() {
+  const group = new THREE.Group()
+  ISLAND_MAP.fishingSpots.forEach((spot) => {
+    const geometry = new THREE.ShapeGeometry(outlineShape(landOutline(spot, ISLAND_MAP)))
+    geometry.rotateX(Math.PI / 2)
+    const ground = flatMesh(geometry, COLORS.gravel)
+    ground.material.side = THREE.DoubleSide
+    ground.position.y = GRAVEL_LEVEL
+    group.add(ground)
   })
   return group
 }
@@ -457,7 +484,7 @@ export function buildTerrain(loader) {
   const group = new THREE.Group()
   const boats = ISLAND_DECOR.boats.map((boat) => buildBoat(loader, boat))
   const field = islandHeightField()
-  group.add(buildSea(), buildBeach(), buildInland(), buildRoads())
+  group.add(buildSea(), buildBeach(), buildInland(), buildRoads(), buildFishingGrounds())
   group.add(buildTerrainMesh(field), buildRivers(islandRiverRuns(field), field))
   group.add(buildPaddies(), ...boats)
   group.add(...ISLAND_MAP.tribes.flatMap(tribeHexes).map(buildHex))

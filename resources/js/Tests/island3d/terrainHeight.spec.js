@@ -294,9 +294,24 @@ describe('island3d/terrainHeight 整座島的實際地形（#223 驗收條件 1�
     })
   })
 
-  it('平地範圍：18 格、每段公路、14 處水田、6 個特色建築', () => {
+  it('12 個釣點格（#233）的中心、頂點與邊上的點都是 0', () => {
+    ISLAND_MAP.fishingSpots.forEach((center) => {
+      expect(heightAt(field, center)).toBe(0)
+      hexVertices(ISLAND_MAP.hexRadius, center).forEach((corner) =>
+        expect(heightAt(field, corner)).toBe(0)
+      )
+      for (let angle = 0; angle < Math.PI * 2; angle += Math.PI / 12) {
+        const r = ISLAND_MAP.hexRadius * Math.cos(Math.PI / 6)
+        expect(
+          heightAt(field, { x: center.x + Math.cos(angle) * r, z: center.z + Math.sin(angle) * r })
+        ).toBe(0)
+      }
+    })
+  })
+
+  it('平地範圍：18 格、12 個釣點格（#233）、每段公路與砂石小路、14 處水田、6 個特色建築', () => {
     const zones = flatZones()
-    expect(zones.filter((zone) => zone.polygon)).toHaveLength(18 + 14 + LANDMARKS.length)
+    expect(zones.filter((zone) => zone.polygon)).toHaveLength(18 + 12 + 14 + LANDMARKS.length)
     expect(zones.filter((zone) => zone.segment)).toHaveLength(roadSegments(ISLAND_MAP).length)
   })
 })

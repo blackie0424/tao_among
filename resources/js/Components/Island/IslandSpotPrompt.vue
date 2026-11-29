@@ -6,7 +6,8 @@
        → 點照片 ④ 玩家「ikongo o ya?」→ ⑤ 家人講那條魚。
        #232：③ 是「你帶了什麼魚來？」＋玩家自己的魚；⑤ 是 answer（家人回答、並排、可以改成多數或記下來，發出 change／record）；
        玩家沒有魚時 ② 提醒先去海邊找魚。①②④ 按空白鍵或點對話框空白的地方是下一句，③⑤ 是關掉（發出 activate）
-       #232：在海邊（beach）時，橫條是「海邊」＋找魚的說明；對話是（放回手上的魚 →）找到一條魚＋照片＋按鈕（發出 beach-action） -->
+       #232：在海邊（beach）時，對話是（放回手上的魚 →）找到一條魚＋照片＋按鈕（發出 beach-action）；
+       #233 起海邊是釣點的水邊，橫條是「釣點」＋說明＋「釣魚」按鈕 -->
   <div>
     <!-- 螢幕報讀器只讀這一行的整句（規格修訂 3）。這一行一直都在、對話框沒開時是空的，
          打開後換成第一句，報讀器才會讀到（live region 要先存在，內容改變才會報讀） -->
@@ -216,15 +217,36 @@
         </p>
       </div>
       <button
-        v-else
+        v-else-if="spot"
         type="button"
         data-testid="spot-prompt"
-        class="pointer-events-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-island bg-white px-4 py-2.5 text-left shadow-lg"
+        :class="bannerClass"
         @click="emit('activate')"
       >
-        <span class="text-elder-body font-extrabold">{{ spot ? spot.npc : BEACH_NAME }}</span>
+        <span class="text-elder-body font-extrabold">{{ spot.npc }}</span>
         <span class="text-elder-aux font-bold text-island-accent">{{ hint }}</span>
       </button>
+      <!-- #233 釣點的水邊：橫條是「釣點」＋說明＋「釣魚」按鈕（按了發出 activate，由上層叫 3D 畫面甩竿） -->
+      <div v-else data-testid="spot-prompt" :class="bannerClass">
+        <span class="text-elder-body font-extrabold">{{ beachName }}</span>
+        <span
+          v-if="bite"
+          data-testid="bite-notice"
+          role="status"
+          class="text-elder-body font-extrabold text-island-accent"
+        >
+          {{ BITE_NOTICE }}
+        </span>
+        <span v-else class="text-elder-aux font-bold text-island-accent">{{ FISHING_HINT }}</span>
+        <button
+          type="button"
+          data-testid="cast-button"
+          :class="actionButton"
+          @click="emit('activate')"
+        >
+          {{ CAST_LABEL }}
+        </button>
+      </div>
     </div>
 
     <ResultDetailDialog
@@ -262,6 +284,10 @@ const props = defineProps({
   // { fish 那條魚（沒有任何魚為 null）, released 有沒有先放回手上的魚, collectedNumber 已在圖鑑時是第幾條 }；
   // beachActions 找到魚後的按鈕 [{ key, label }]，記錄還沒載入完成時為 null
   beach: { type: Boolean, default: false },
+  // #233 規格修訂 3：上鉤了（甩竿後等到魚，橫條顯示「有魚上鉤了！」）
+  bite: { type: Boolean, default: false },
+  // #233 規格修訂 4：水邊橫條的名稱（那一格的招牌：vanwa 或「釣點」）
+  beachName: { type: String, default: '釣點' },
   caught: { type: Object, default: null },
   beachActions: { type: Array, default: null },
   // #232 ⑤ 家人的回答：{ line 家人說的話, rows 並排（這個部落有說法時；否則 null）, ownTribe 是不是玩家自己的部落,
@@ -278,8 +304,12 @@ const WHICH_FISH = '你帶了什麼魚來？'
 const QUESTION_LABELS = { food_category: '分類', processing_method: '處理' }
 // 手上的魚自己的記錄還沒載入或讀不到時（不當成沒記）
 const RECORD_STATE_TEXT = { loading: '載入中…', failed: '讀不到你的記錄，請稍後再問一次' }
-// #232 海邊
-const BEACH_NAME = '海邊'
+// #233 釣點的水邊（取代 #232 公路上的海邊）
+const FISHING_HINT = '按『釣魚』朝海裡甩竿'
+const CAST_LABEL = '釣魚'
+// 規格修訂 3：上鉤時橫條的提示
+const BITE_NOTICE = '有魚上鉤了！'
+// #232 找到魚的對話
 const BEACH_LINES = {
   confirm: '你手上已經有一條魚了，要放回海裡、再找一條嗎？',
   released: '你把手上的魚放回海裡。',
@@ -301,16 +331,15 @@ const STEPS = {
   found: 'found',
   empty: 'empty',
 }
+const bannerClass =
+  'pointer-events-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-island bg-white px-4 py-2.5 text-left shadow-lg'
 const actionButton =
   'flex min-h-touch-primary items-center justify-center rounded-island border-2 border-island-line bg-white px-4 text-elder-body font-bold'
 
-// 有家人的地點或海邊才有提示（同時只會有一個）
+// 有家人的地點或釣點的水邊才有提示（同時只會有一個）
 const active = computed(() => Boolean(props.spot) || props.beach)
-// 電腦按空白鍵；觸控裝置點那位家人（海邊是點提示找魚）
-const hint = computed(() => {
-  if (!props.spot) return props.touch ? '點一下找魚' : '按空白鍵找魚'
-  return props.touch ? '點一下對方' : '按空白鍵'
-})
+// 家人的橫條：電腦按空白鍵；觸控裝置點那位家人
+const hint = computed(() => (props.touch ? '點一下對方' : '按空白鍵'))
 const hello = computed(() =>
   props.fish.length
     ? `${props.speaker}，你好`

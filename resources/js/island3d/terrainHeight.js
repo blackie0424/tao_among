@@ -31,7 +31,7 @@ const smoothstep = (t) => {
 
 /**
  * 平地範圍：{ polygon } 一圈頂點（格子、水田與特色建築的佔地），或 { segment: { from, to, halfWidth } }
- * 有寬度的一段路。預設是整座島的 18 格、每段公路、14 處水田、6 個特色建築。
+ * 有寬度的一段路。預設是整座島的 18 格、12 個釣點格（#233）、每段公路與砂石小路、14 處水田、6 個特色建築。
  */
 export function flatZones({
   map = ISLAND_MAP,
@@ -39,9 +39,9 @@ export function flatZones({
   landmarks = LANDMARKS,
 } = {}) {
   return [
-    ...map.tribes
-      .flatMap(tribeHexes)
-      .map((center) => ({ polygon: hexVertices(map.hexRadius, center) })),
+    ...[...map.tribes.flatMap(tribeHexes), ...(map.fishingSpots ?? [])].map((center) => ({
+      polygon: hexVertices(map.hexRadius, center),
+    })),
     ...[...paddies, ...landmarks].map((item) => ({ polygon: footprintCorners(item) })),
     ...roadSegments(map).map(({ from, to }) => ({
       segment: { from, to, halfWidth: map.roadHalfWidth },
