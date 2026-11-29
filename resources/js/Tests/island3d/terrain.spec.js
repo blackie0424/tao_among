@@ -237,6 +237,23 @@ describe('island3d/terrain 釣點格的砂石與砂石小路（#233）', () => {
     })
   })
 
+  it('砂石小路畫在公路下面一層、釣點格砂石上面一層：交界重疊的地方不會兩種顏色搶著顯示（chung 實測：交界顏色詭異）', () => {
+    const pieces = buildRoads().children
+    const levelOf = (color) =>
+      new Set(
+        pieces
+          .filter((mesh) => '#' + mesh.material.color.getHexString() === color)
+          .map((mesh) => mesh.position.y)
+      )
+    const [roadLevel] = levelOf(ROAD)
+    const [pathLevel] = levelOf(GRAVEL)
+    const groundLevel = buildFishingGrounds().children[0].position.y
+    expect(levelOf(ROAD).size).toBe(1)
+    expect(levelOf(GRAVEL).size).toBe(1)
+    expect(roadLevel - pathLevel).toBeGreaterThanOrEqual(0.01)
+    expect(pathLevel - groundLevel).toBeGreaterThanOrEqual(0.01)
+  })
+
   it('公路是沙色、砂石小路是砂石色', () => {
     const colors = buildRoads().children.map((mesh) => '#' + mesh.material.color.getHexString())
     const roadPieces = roadSegments({ roads: ISLAND_MAP.roads }).length * 2

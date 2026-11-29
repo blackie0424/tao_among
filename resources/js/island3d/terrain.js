@@ -41,6 +41,8 @@ const STEM_TILT = 0.25
 const ROAD_LEVEL = 0.05
 // #233 釣點格的砂石：蓋在部落格子頂面（0）與地形上、在公路下
 const GRAVEL_LEVEL = 0.02
+// #233 砂石小路：在砂石上、公路下各差一層，接到公路與釣點格的地方不會兩種顏色搶著顯示（z-fighting）
+const PATH_LEVEL = 0.035
 // 地形網格比陸地高一點點；四個角都低於 TERRAIN_DRAW_MIN 的格子不畫，露出下面的陸地（#223）
 const TERRAIN_LIFT = 0.005
 const TERRAIN_DRAW_MIN = 0.03
@@ -327,25 +329,25 @@ export function labelTexture(text) {
 /** 公路：每一段是一塊長方形，折點補一個圓，形狀和可走範圍一致；砂石小路（#233）同樣畫法、砂石色 */
 export function buildRoads() {
   const group = new THREE.Group()
-  addRoadPieces(group, roadSegments({ roads: ISLAND_MAP.roads }), COLORS.road)
-  addRoadPieces(group, roadSegments({ roads: ISLAND_MAP.paths }), COLORS.gravel)
+  addRoadPieces(group, roadSegments({ roads: ISLAND_MAP.roads }), COLORS.road, ROAD_LEVEL)
+  addRoadPieces(group, roadSegments({ roads: ISLAND_MAP.paths }), COLORS.gravel, PATH_LEVEL)
   return group
 }
 
-/** 每一段路畫一塊長方形，起點補一個圓 */
-function addRoadPieces(group, segments, color) {
+/** 每一段路畫一塊長方形，起點補一個圓，畫在高度 level */
+function addRoadPieces(group, segments, color, level) {
   const width = ISLAND_MAP.roadHalfWidth * 2
   segments.forEach(({ from, to }) => {
     const length = Math.hypot(to.x - from.x, to.z - from.z)
     const strip = flatMesh(new THREE.PlaneGeometry(length, width), color)
     strip.rotation.set(-Math.PI / 2, 0, -Math.atan2(to.z - from.z, to.x - from.x))
-    strip.position.set((from.x + to.x) / 2, ROAD_LEVEL, (from.z + to.z) / 2)
+    strip.position.set((from.x + to.x) / 2, level, (from.z + to.z) / 2)
     const joint = flatMesh(
       new THREE.CircleGeometry(ISLAND_MAP.roadHalfWidth, ROAD_JOINT_SEGMENTS),
       color
     )
     joint.rotation.x = -Math.PI / 2
-    joint.position.set(from.x, ROAD_LEVEL, from.z)
+    joint.position.set(from.x, level, from.z)
     group.add(strip, joint)
   })
 }
