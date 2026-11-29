@@ -12,7 +12,7 @@ import {
 } from './seaLife'
 import { SEA_LEVEL } from './terrain'
 
-const FOAM = { width: 0.18, lift: 0.04, color: '#ffffff' }
+const FOAM = { width: 0.3, lift: 0.04, color: '#ffffff' }
 // 魚影：身長、身寬佔身長的比例、尾巴長佔身長的比例
 const FISH = {
   length: 0.6,
