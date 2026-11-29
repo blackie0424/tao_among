@@ -229,7 +229,15 @@
       <!-- #233 釣點的水邊：橫條是「釣點」＋說明＋「釣魚」按鈕（按了發出 activate，由上層叫 3D 畫面甩竿） -->
       <div v-else data-testid="spot-prompt" :class="bannerClass">
         <span class="text-elder-body font-extrabold">{{ FISHING_SPOT_NAME }}</span>
-        <span class="text-elder-aux font-bold text-island-accent">{{ FISHING_HINT }}</span>
+        <span
+          v-if="bite"
+          data-testid="bite-notice"
+          role="status"
+          class="text-elder-body font-extrabold text-island-accent"
+        >
+          {{ BITE_NOTICE }}
+        </span>
+        <span v-else class="text-elder-aux font-bold text-island-accent">{{ FISHING_HINT }}</span>
         <button
           type="button"
           data-testid="cast-button"
@@ -276,6 +284,8 @@ const props = defineProps({
   // { fish 那條魚（沒有任何魚為 null）, released 有沒有先放回手上的魚, collectedNumber 已在圖鑑時是第幾條 }；
   // beachActions 找到魚後的按鈕 [{ key, label }]，記錄還沒載入完成時為 null
   beach: { type: Boolean, default: false },
+  // #233 規格修訂 3：上鉤了（甩竿後等到魚，橫條顯示「有魚上鉤了！」）
+  bite: { type: Boolean, default: false },
   caught: { type: Object, default: null },
   beachActions: { type: Array, default: null },
   // #232 ⑤ 家人的回答：{ line 家人說的話, rows 並排（這個部落有說法時；否則 null）, ownTribe 是不是玩家自己的部落,
@@ -296,6 +306,8 @@ const RECORD_STATE_TEXT = { loading: '載入中…', failed: '讀不到你的記
 const FISHING_SPOT_NAME = '釣點'
 const FISHING_HINT = '按『釣魚』朝海裡甩竿'
 const CAST_LABEL = '釣魚'
+// 規格修訂 3：上鉤時橫條的提示
+const BITE_NOTICE = '有魚上鉤了！'
 // #232 找到魚的對話
 const BEACH_LINES = {
   confirm: '你手上已經有一條魚了，要放回海裡、再找一條嗎？',

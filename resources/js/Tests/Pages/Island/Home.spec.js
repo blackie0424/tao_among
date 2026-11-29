@@ -1078,6 +1078,41 @@ describe('Island/Home 地圖頁', () => {
       expect(wrapper.get('[data-testid="npc-line"]').text()).toBe('你找到一條魚！')
     })
 
+    it('上鉤（cast-bite）：橫條顯示「有魚上鉤了！」，對話框還不開；甩完才開、文字消失（規格修訂 3）', async () => {
+      fixRandom(0)
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+      await pressSpace()
+      expect(prompt(wrapper).text()).not.toContain('有魚上鉤了！')
+
+      sceneOptions().onCastBite()
+      await flushPromises()
+      expect(prompt(wrapper).get('[data-testid="bite-notice"]').text()).toBe('有魚上鉤了！')
+      expect(dialog(wrapper).exists()).toBe(false)
+
+      await castDone()
+      expect(dialog(wrapper).exists()).toBe(true)
+      expect(wrapper.find('[data-testid="bite-notice"]').exists()).toBe(false)
+    })
+
+    it('上鉤後被取消或離開水邊：「有魚上鉤了！」消失（規格修訂 3）', async () => {
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+      await pressSpace()
+      sceneOptions().onCastBite()
+      await flushPromises()
+
+      sceneOptions().onCastCancel()
+      await flushPromises()
+      expect(wrapper.find('[data-testid="bite-notice"]').exists()).toBe(false)
+
+      await pressSpace()
+      sceneOptions().onCastBite()
+      await reachBeach(null)
+      await reachBeach('iratay')
+      expect(wrapper.find('[data-testid="bite-notice"]').exists()).toBe(false)
+    })
+
     it('甩竿中再按空白鍵：不開對話框（3D 畫面不重新甩）', async () => {
       const wrapper = await mountPage()
       await reachBeach('iratay')

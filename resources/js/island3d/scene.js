@@ -419,6 +419,7 @@ function buildWorld(spots) {
     householdSigns,
     fishingSigns,
     gear.bobber,
+    gear.splash,
     family.group,
     animals.group,
     player.group,
@@ -482,9 +483,13 @@ function startFishing(state) {
   state.cast = startCast(state.cast, state.elapsedSeconds)
 }
 
-/** 甩竿的時間往前走；滿 2 秒呼叫 onCastDone 並回到沒在甩竿 */
-function advanceFishing(world, state, { reducedMotion, onCastDone }) {
+/** 甩竿的時間往前走：進到上鉤時呼叫 onCastBite，上鉤結束呼叫 onCastDone 並回到沒在甩竿（規格修訂 3） */
+function advanceFishing(world, state, { reducedMotion, onCastBite, onCastDone }) {
+  const before = state.cast.stage
   state.cast = advanceCast(state.cast, state.elapsedSeconds)
+  if (state.cast.stage === 'bite' && before !== 'bite') {
+    onCastBite()
+  }
   if (state.cast.phase === 'done') {
     state.cast = createCast()
     onCastDone()
@@ -511,13 +516,13 @@ function memberTapper(state, family, onMemberTap) {
 
 /** 每張畫面要更新的東西：玩家、家人、動物、船、鏡頭、標示與招牌、點地面的提示 */
 function advanceWorld(world, state, camera, frame, callbacks) {
-  const { reducedMotion, onTribeChange, onSpotChange, onBeachChange, onCastDone } = callbacks
+  const { reducedMotion, onTribeChange, onSpotChange, onBeachChange } = callbacks
   const { family, animals, tapRings, occlusion, boats, signs, labels } = world
   state.elapsedSeconds = frame.elapsedSeconds
   movePlayer(world, state, frame.deltaSeconds, onTribeChange)
   reportSpot(state, onSpotChange)
   reportWaterEdge(state, onBeachChange)
-  advanceFishing(world, state, { reducedMotion, onCastDone })
+  advanceFishing(world, state, callbacks)
   family.update(frame.elapsedSeconds, frame.deltaSeconds, {
     currentTribe: state.tribe,
     reducedMotion,
@@ -617,6 +622,24 @@ function movePlayer({ player, family }, state, deltaSeconds, onTribeChange) {
   }
 }
 
+const ignore = () => {}
+
+/** options 裡的系統設定與回呼，沒給的補上預設值（不做事） */
+function withDefaults(options) {
+  return {
+    reducedMotion: false,
+    onStats: ignore,
+    onTribeChange: ignore,
+    onSpotChange: ignore,
+    onMemberTap: ignore,
+    onBeachChange: ignore,
+    onCastBite: ignore,
+    onCastDone: ignore,
+    onCastCancel: ignore,
+    ...options,
+  }
+}
+
 /** 回傳取消甩竿的函式：甩竿中才取消並呼叫 onCastCancel（#233） */
 function castStopper(state, onCastCancel) {
   return () => {
@@ -637,25 +660,17 @@ function castStopper(state, onCastCancel) {
  *   onSpotChange({ tribe, hex, slot } 或 null) 角色走進或離開某一件的範圍時呼叫（#201）,
  *   onMemberTap() 點到目前範圍那一件的家人時呼叫（#201 規格修訂 2）,
  *   onBeachChange(部落代碼或 null) 角色走到或離開釣點的水邊時呼叫（#233，取代 #232 的海邊）,
- *   onCastDone() 甩竿滿 2 秒時呼叫（#233）, onCastCancel() 甩竿中被取消時呼叫（離開水邊、切到背景）,
+ *   onCastBite() 上鉤時呼叫、onCastDone() 上鉤結束時呼叫（#233 規格修訂 3）,
+ *   onCastCancel() 甩竿中被取消時呼叫（離開水邊、切到背景）,
  *   spots 後端給的地點清單（部落 → 12 個地點），四件上方招牌的名稱用它
  * }
  * 回傳 { dispose, cast }：dispose 給離開頁面時停掉（甩竿中的直接清掉、不呼叫 onCastCancel）；
  * cast() 在水邊時開始甩竿（#233）。
  */
 export function createIslandScene(container, options) {
-  const {
-    startTribe,
-    reducedMotion = false,
-    onStats = () => {},
-    onTribeChange = () => {},
-    onSpotChange = () => {},
-    onMemberTap = () => {},
-    onBeachChange = () => {},
-    onCastDone = () => {},
-    onCastCancel = () => {},
-    spots = {},
-  } = options
+  const { startTribe, spots = {} } = options
+  const callbacks = withDefaults(options)
+  const { onStats, onMemberTap, onCastCancel } = callbacks
   const level = initialQuality({ width: window.innerWidth, userAgent: navigator.userAgent })
   const renderer = buildRenderer(container, level)
   const governor = createQualityGovernor(level)
@@ -670,7 +685,6 @@ export function createIslandScene(container, options) {
   // 失焦或切分頁時暫停時鐘：回來的第一張重新開始，不把離開的時間算進去
   const unbindInput = bindInput(state, renderer, camera, clock.pause)
 
-  const callbacks = { reducedMotion, onTribeChange, onSpotChange, onBeachChange, onCastDone }
   renderer.setAnimationLoop((now) => {
     const frame = clock.tick(now, document.hidden)
     if (frame === null) {

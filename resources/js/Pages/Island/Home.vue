@@ -16,8 +16,9 @@
         @spot-change="reachSpot"
         @member-tap="toggleDialog"
         @beach-change="reachBeach"
+        @cast-bite="biting = casting"
         @cast-done="onCastDone"
-        @cast-cancel="casting = false"
+        @cast-cancel="stopCast"
       />
       <IslandSpotPrompt
         ref="spotPrompt"
@@ -33,6 +34,7 @@
         :unknown-processing-method="unknown_processing_method"
         :answer="answer"
         :beach="reachedBeach !== null && !currentSpot"
+        :bite="biting"
         :caught="caught"
         :beach-actions="beachActions"
         @activate="toggleDialog"
@@ -310,29 +312,34 @@ function browserStorage() {
 function reachBeach(tribe) {
   reachedBeach.value = tribe
   if (tribe === null) {
-    casting.value = false
+    stopCast()
   }
   if (!currentSpot.value) {
     dialogOpen.value = false
   }
 }
 
-// #233 在釣點的水邊甩竿：叫 3D 畫面甩竿，甩完（cast-done）才打開找到魚的對話框。
-// 被取消（cast-cancel）、離開水邊、分頁切到背景後就不打開
+// #233 在釣點的水邊甩竿：叫 3D 畫面甩竿，上鉤（cast-bite）時橫條顯示「有魚上鉤了！」，
+// 上鉤結束（cast-done）才打開找到魚的對話框。被取消（cast-cancel）、離開水邊、分頁切到背景後就不打開
 const world = ref(null)
 const casting = ref(false)
+const biting = ref(false)
+function stopCast() {
+  casting.value = false
+  biting.value = false
+}
 function startCast() {
   casting.value = true
   world.value?.cast()
 }
 function onCastDone() {
   if (!casting.value || reachedBeach.value === null || currentSpot.value) return
-  casting.value = false
+  stopCast()
   openBeach()
   dialogOpen.value = true
 }
 function stopCastWhenHidden() {
-  if (document.hidden) casting.value = false
+  if (document.hidden) stopCast()
 }
 
 // 載入這條魚自己部落的三題（記錄視窗、判斷「收進圖鑑」用）

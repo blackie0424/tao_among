@@ -49,12 +49,13 @@ const props = defineProps({
 // spot-change：角色走進某一件的範圍帶 { tribe, hex, slot }，離開帶 null；
 // member-tap：點到目前範圍那一件的家人（規格修訂 2）；
 // beach-change：角色走到釣點的水邊帶那個釣點的部落代碼，離開帶 null（#233，取代 #232 的海邊）；
-// cast-done：甩竿滿 2 秒；cast-cancel：甩竿中被取消（離開水邊、切到背景）（#233）
+// cast-bite：上鉤（規格修訂 3）；cast-done：上鉤結束；cast-cancel：甩竿中被取消（離開水邊、切到背景）（#233）
 const emit = defineEmits([
   'tribe-change',
   'spot-change',
   'member-tap',
   'beach-change',
+  'cast-bite',
   'cast-done',
   'cast-cancel',
 ])
@@ -87,6 +88,7 @@ onMounted(async () => {
       onSpotChange: (spot) => emit('spot-change', spot),
       onMemberTap: () => emit('member-tap'),
       onBeachChange: (beach) => emit('beach-change', beach),
+      onCastBite: () => emit('cast-bite'),
       onCastDone: () => emit('cast-done'),
       onCastCancel: () => emit('cast-cancel'),
       spots: props.spots,
