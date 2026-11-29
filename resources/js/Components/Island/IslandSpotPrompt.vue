@@ -6,8 +6,9 @@
        → 點照片 ④ 玩家「ikongo o ya?」→ ⑤ 家人講那條魚。
        #232：③ 是「你帶了什麼魚來？」＋玩家自己的魚；⑤ 是 answer（家人回答、並排、可以改成多數或記下來，發出 change／record）；
        玩家沒有魚時 ② 提醒先去海邊找魚。①②④ 按空白鍵或點對話框空白的地方是下一句，③⑤ 是關掉（發出 activate）
-       #232：在海邊（beach）時，對話是（放回手上的魚 →）找到一條魚＋照片＋按鈕（發出 beach-action）；
-       #233 起海邊是釣點的水邊，橫條是「釣點」＋說明＋「釣魚」按鈕 -->
+       #232：在海邊（beach）時，對話是找到一條魚＋照片；
+       #233 起海邊是釣點的水邊，橫條是「釣點」＋說明＋「釣魚」按鈕；
+       #243：找到魚之後釣魚的叔叔問「這條你認得嗎？」＋按鈕（發出 beach-action），選了之後叔叔接著說 caught.result 的幾句 -->
   <div>
     <!-- 螢幕報讀器只讀這一行的整句（規格修訂 3）。這一行一直都在、對話框沒開時是空的，
          打開後換成第一句，報讀器才會讀到（live region 要先存在，內容改變才會報讀） -->
@@ -47,8 +48,8 @@
             >
               {{ speaker }}
             </p>
-            <p v-else-if="spot" class="text-elder-aux font-bold text-island-muted">
-              {{ spot.npc }}
+            <p v-else-if="npcName" class="text-elder-aux font-bold text-island-muted">
+              {{ npcName }}
             </p>
             <!-- 字一個一個跑（規格修訂 3），報讀器讀上面那一行整句 -->
             <p
@@ -60,8 +61,9 @@
               {{ shownLine }}
             </p>
 
-            <!-- #232 找到的那條魚：照片跟著這一句出現，已經在圖鑑裡時多一行、句子跑完才出現按鈕 -->
-            <template v-if="step === STEPS.found || step === STEPS.confirm">
+            <!-- #232 找到的那條魚：照片跟著這一句出現。#243 叔叔問「這條你認得嗎？」時，
+                 已在網袋（優先）或已在圖鑑多一行，句子跑完才出現按鈕 -->
+            <template v-if="step === STEPS.found || step === STEPS.uncleAsk">
               <img
                 data-testid="found-photo"
                 :src="caught.fish.image_url"
@@ -70,27 +72,39 @@
                 height="128"
                 class="mt-2 aspect-[4/3] w-full rounded-island bg-island-line object-cover min-[801px]:w-[170px]"
               />
-              <p
-                v-if="step === STEPS.found && caught.collectedNumber !== null"
-                class="mt-2 text-elder-body font-bold"
-              >
-                圖鑑裡已經有這條（第 {{ caught.collectedNumber }} 條）
-              </p>
-              <div
-                v-if="!typing && beachActions"
-                data-testid="beach-actions"
-                class="mt-3 flex flex-wrap gap-2"
-              >
-                <button
-                  v-for="action in beachActions"
-                  :key="action.key"
-                  type="button"
-                  :class="actionButton"
-                  @click="emit('beach-action', action.key)"
+              <template v-if="step === STEPS.uncleAsk">
+                <p v-if="caught.inNet" class="mt-2 text-elder-body font-bold">網袋裡已經有這條</p>
+                <p
+                  v-else-if="caught.collectedNumber !== null"
+                  class="mt-2 text-elder-body font-bold"
                 >
-                  {{ action.label }}
-                </button>
-              </div>
+                  圖鑑裡已經有這條（第 {{ caught.collectedNumber }} 條）
+                </p>
+                <p
+                  v-if="beachNotice"
+                  data-testid="beach-notice"
+                  role="alert"
+                  class="mt-2 text-elder-body font-bold text-red-700"
+                >
+                  {{ beachNotice }}
+                </p>
+                <div
+                  v-if="!typing && beachActions"
+                  data-testid="beach-actions"
+                  class="mt-3 flex flex-wrap gap-2"
+                >
+                  <button
+                    v-for="action in beachActions"
+                    :key="action.key"
+                    type="button"
+                    :disabled="action.disabled === true"
+                    :class="[actionButton, 'disabled:opacity-50']"
+                    @click="emit('beach-action', action.key)"
+                  >
+                    {{ action.label }}
+                  </button>
+                </div>
+              </template>
             </template>
 
             <!-- 句子跑完才出現：③ 的照片、⑤ 的按鈕 -->
@@ -237,11 +251,14 @@
         >
           {{ BITE_NOTICE }}
         </span>
-        <span v-else class="text-elder-aux font-bold text-island-accent">{{ FISHING_HINT }}</span>
+        <span v-else class="text-elder-aux font-bold text-island-accent">
+          {{ netFull ? NET_FULL_HINT : FISHING_HINT }}
+        </span>
         <button
           type="button"
           data-testid="cast-button"
-          :class="actionButton"
+          :disabled="netFull"
+          :class="[actionButton, 'disabled:opacity-50']"
           @click="emit('activate')"
         >
           {{ CAST_LABEL }}
@@ -280,9 +297,10 @@ const props = defineProps({
   tribes: { type: Array, required: true },
   resultOptions: { type: Object, required: true },
   unknownProcessingMethod: { type: String, required: true },
-  // #232 海邊：beach 走進了海邊的範圍；caught 打開對話框時找到的結果
-  // { fish 那條魚（沒有任何魚為 null）, released 有沒有先放回手上的魚, collectedNumber 已在圖鑑時是第幾條 }；
-  // beachActions 找到魚後的按鈕 [{ key, label }]，記錄還沒載入完成時為 null
+  // #232 海邊：beach 走進了海邊的範圍；caught 打開對話框時釣起的結果
+  // { key, fish 那條魚（沒有任何魚為 null）, inNet 已在網袋, collectedNumber 已在圖鑑時是第幾條,
+  //   resume 從「這條你認得嗎？」開始, result 選了之後叔叔接著說的幾句（還沒選為 null）}（#243）；
+  // beachActions「這條你認得嗎？」的按鈕 [{ key, label, disabled }]
   beach: { type: Boolean, default: false },
   // #233 規格修訂 3：上鉤了（甩竿後等到魚，橫條顯示「有魚上鉤了！」）
   bite: { type: Boolean, default: false },
@@ -290,6 +308,9 @@ const props = defineProps({
   beachName: { type: String, default: '釣點' },
   caught: { type: Object, default: null },
   beachActions: { type: Array, default: null },
+  // #243「這條你認得嗎？」下面的提示（放進網袋沒成功、被限流的倒數）；netFull 網袋滿了，水邊不能甩竿
+  beachNotice: { type: String, default: null },
+  netFull: { type: Boolean, default: false },
   // #232 ⑤ 家人的回答：{ line 家人說的話, rows 並排（這個部落有說法時；否則 null）, ownTribe 是不是玩家自己的部落,
   // canRecord 可以「記下來」（自己部落、手上還沒記的魚）, busy 正在改記錄或被限流, notice 改記錄的錯誤或倒數,
   // recordState 手上的魚自己的記錄 loading 載入中／failed 讀不到（這時沒有並排與「記下來」），已知為 null }
@@ -309,27 +330,30 @@ const FISHING_HINT = '按『釣魚』朝海裡甩竿'
 const CAST_LABEL = '釣魚'
 // 規格修訂 3：上鉤時橫條的提示
 const BITE_NOTICE = '有魚上鉤了！'
-// #232 找到魚的對話
+// #243 網袋滿時水邊橫條的提示（AC 5）
+const NET_FULL_HINT = '網袋滿了，先回部落'
+// #232 找到魚的對話；#243 釣魚的叔叔問認不認得
 const BEACH_LINES = {
-  confirm: '你手上已經有一條魚了，要放回海裡、再找一條嗎？',
-  released: '你把手上的魚放回海裡。',
   found: '你找到一條魚！',
   empty: '海裡現在沒有魚。',
+  uncleAsk: '這條你認得嗎？',
 }
+// #243 海邊帶路的人的稱呼（族語稱呼之後再換）
+const UNCLE = '釣魚的叔叔'
 // 字一個一個跑時每個字的間隔（毫秒，規格修訂 3）
 const TYPING_INTERVAL_MS = 50
 // 對話的步驟：① 問好、② 你好、③ 選魚、④ 問、⑤ 講那條魚
-// #232 海邊：confirm 手上已經有魚、問要不要換（規格修訂 3）、released 放回手上的魚、found 找到一條魚、empty 海裡沒有魚
+// #232 海邊：found 找到一條魚、empty 海裡沒有魚；#243 uncleAsk 叔叔問認不認得、result 選了之後叔叔接著說
 const STEPS = {
   greet: 'greet',
   hello: 'hello',
   pick: 'pick',
   ask: 'ask',
   answer: 'answer',
-  confirm: 'confirm',
-  released: 'released',
   found: 'found',
   empty: 'empty',
+  uncleAsk: 'uncleAsk',
+  result: 'result',
 }
 const bannerClass =
   'pointer-events-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-island bg-white px-4 py-2.5 text-left shadow-lg'
@@ -349,12 +373,14 @@ const hello = computed(() =>
 // 打開時的第一句：家人是 ① 問好；海邊依找到的結果
 function firstStep() {
   if (props.spot || !props.caught) return STEPS.greet
-  if (props.caught.confirm) return STEPS.confirm
+  if (props.caught.result) return STEPS.result
   if (!props.caught.fish) return STEPS.empty
-  return props.caught.released ? STEPS.released : STEPS.found
+  return props.caught.resume ? STEPS.uncleAsk : STEPS.found
 }
 
 const step = ref(firstStep())
+// result 這一步說到第幾句
+const resultIndex = ref(0)
 const askedId = ref(null)
 const askedFish = computed(() => props.fish.find((item) => item.id === askedId.value) ?? null)
 const showsAskedPhoto = computed(
@@ -376,6 +402,11 @@ const whoSaidButton = ref(null)
 
 // 這一步的那一句：①④ 玩家說、②③⑤ 家人說
 const isPlayerStep = computed(() => step.value === STEPS.greet || step.value === STEPS.ask)
+// 說話的人：家人是這一件的稱呼；海邊叔叔說的句子是「釣魚的叔叔」，找到魚、沒有魚是旁白
+const npcName = computed(() => {
+  if (props.spot) return props.spot.npc
+  return step.value === STEPS.uncleAsk || step.value === STEPS.result ? UNCLE : null
+})
 const line = computed(() => {
   switch (step.value) {
     case STEPS.greet:
@@ -388,6 +419,8 @@ const line = computed(() => {
       return ASK
     case STEPS.answer:
       return props.answer?.line ?? ''
+    case STEPS.result:
+      return props.caught?.result?.[resultIndex.value] ?? ''
     default:
       return BEACH_LINES[step.value]
   }
@@ -458,8 +491,10 @@ function next() {
     step.value = STEPS.pick
   } else if (step.value === STEPS.ask) {
     step.value = STEPS.answer
-  } else if (step.value === STEPS.released) {
-    step.value = STEPS.found
+  } else if (step.value === STEPS.found) {
+    step.value = STEPS.uncleAsk
+  } else if (step.value === STEPS.result && resultIndex.value < props.caught.result.length - 1) {
+    resultIndex.value += 1
   } else {
     emit('activate')
   }
@@ -471,6 +506,7 @@ watch(
   () => [props.open, props.spot, props.beach, props.caught?.key],
   () => {
     step.value = firstStep()
+    resultIndex.value = 0
     askedId.value = null
     detailOpen.value = false
   }
