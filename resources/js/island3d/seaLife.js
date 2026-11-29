@@ -88,7 +88,11 @@ export function spotCoast(spot, map) {
   const hex = hexVertices(map.hexRadius, spot)
   return map.coast
     .map((from, i) => clipToConvex(from, map.coast[(i + 1) % map.coast.length], hex))
-    .filter((piece) => piece !== null && lengthOf({ x: piece.to.x - piece.from.x, z: piece.to.z - piece.from.z }) > 0)
+    .filter(
+      (piece) =>
+        piece !== null &&
+        lengthOf({ x: piece.to.x - piece.from.x, z: piece.to.z - piece.from.z }) > 0
+    )
 }
 
 /** 沿著格內海岸線走 distance 的那一點與那一段的方向 */
