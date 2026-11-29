@@ -525,9 +525,11 @@ describe('Island/Home 地圖頁', () => {
       expect(dialog(wrapper).text()).toContain('akay kong')
       expect(prompt(wrapper).exists()).toBe(false)
 
-      // 這一件（iratay 第 2 戶 pananadengan）沒有魚：② 你好。這裡還沒有魚。→ 關掉（有魚時見 #216 的測試）
-      await pressSpace()
-      expect(dialog(wrapper).exists()).toBe(true)
+      // 沒有魚：② 你好 → ③ 閒聊 → ④ 還沒有 → ⑤ 叫你去海邊 → 關掉（有魚時見 #216 的測試；#243 AC 7）
+      for (let i = 0; i < 4; i++) {
+        await pressSpace()
+        expect(dialog(wrapper).exists()).toBe(true)
+      }
       await pressSpace()
       expect(dialog(wrapper).exists()).toBe(false)
       expect(prompt(wrapper).exists()).toBe(true)
@@ -563,9 +565,11 @@ describe('Island/Home 地圖頁', () => {
       await finishTyping()
       expect(dialog(wrapper).text()).toContain('kaka kong')
 
-      // 這一件（iratay 第 3 戶 tagakal）沒有魚：① 問好 → ② 你好。這裡還沒有魚。→ 關掉
-      await clickDialog(wrapper)
-      expect(dialog(wrapper).exists()).toBe(true)
+      // 沒有魚：① 問好 → ② 你好 → ③ 閒聊 → ④ 還沒有 → ⑤ 叫你去海邊 → 關掉（#243 AC 7）
+      for (let i = 0; i < 4; i++) {
+        await clickDialog(wrapper)
+        expect(dialog(wrapper).exists()).toBe(true)
+      }
       await clickDialog(wrapper)
       expect(dialog(wrapper).exists()).toBe(false)
     })
@@ -608,9 +612,11 @@ describe('Island/Home 地圖頁', () => {
       await pressSpace()
       return wrapper
     }
-    /** 打開對話框並按到 ③「你帶了什麼魚來？」＋照片 */
+    /** 打開對話框並按到 ⑤ 家人「好，拿給我看看。」＋照片（#243：② 你好 → ③ 閒聊 → ④ 玩家回答 → ⑤） */
     const openToPhotos = async (spot) => {
       const wrapper = await openAt(spot)
+      await pressSpace()
+      await pressSpace()
       await pressSpace()
       await pressSpace()
       return wrapper
@@ -621,7 +627,7 @@ describe('Island/Home 地圖頁', () => {
       await pressSpace()
     }
 
-    it('一句一句來：① 只有玩家的問好語 → ② 只有家人「阿海，你好」→ ③ 家人「你帶了什麼魚來？」才出現照片；句子右下角提示「按空白鍵」', async () => {
+    it('一句一句來：① 只有玩家的問好語 → ② 只有家人「阿海，你好」→ … → 家人「好，拿給我看看。」才出現照片；句子右下角提示「按空白鍵」', async () => {
       const wrapper = await openAt()
       expect(playerLine(wrapper).text()).toBe('akay kong')
       expect(dialog(wrapper).find('[data-testid="npc-line"]').exists()).toBe(false)
@@ -635,7 +641,10 @@ describe('Island/Home 地圖頁', () => {
       expect(dialog(wrapper).text()).not.toContain('akay kong')
 
       await pressSpace()
-      expect(npcLine(wrapper)).toBe('你帶了什麼魚來？')
+      await pressSpace()
+      expect(photos(wrapper)).toHaveLength(0)
+      await pressSpace()
+      expect(npcLine(wrapper)).toBe('好，拿給我看看。')
       expect(dialog(wrapper).text()).not.toContain('阿海，你好')
       expect(photos(wrapper)).toHaveLength(2)
     })
@@ -653,7 +662,10 @@ describe('Island/Home 地圖頁', () => {
       await reachSpot({ tribe: 'iratay', hex: 0, slot: 2 })
       await pressSpace()
       await pressSpace()
-      expect(npcLine(wrapper)).toBe('阿海，你好。你手上沒有魚，先去海邊找一條再來問我。')
+      await pressSpace()
+      await pressSpace()
+      await pressSpace()
+      expect(npcLine(wrapper)).toBe('去海邊看看吧，找到了拿來給我看。')
       expect(hint(wrapper)).toBe('按空白鍵')
     })
 
@@ -670,6 +682,9 @@ describe('Island/Home 地圖頁', () => {
       await reachSpot({ tribe: 'iratay', hex: 0, slot: 2 })
       await pressSpace()
       await pressSpace()
+      await pressSpace()
+      await pressSpace()
+      await pressSpace()
       expect(hint(wrapper)).toBe('點一下')
     })
 
@@ -681,7 +696,7 @@ describe('Island/Home 地圖頁', () => {
       await clickDialog(wrapper)
       expect(npcLine(wrapper)).toBe('阿海，你好')
       await clickDialog(wrapper)
-      expect(npcLine(wrapper)).toBe('你帶了什麼魚來？')
+      expect(npcLine(wrapper)).toBe('今天海很平靜，你去過海邊了嗎？')
     })
 
     it('點照片：④ 玩家「ikongo o ya?」＋剛才選的那條魚的照片（規格修訂 2），再按一下 ⑤ 家人才講那條魚', async () => {
@@ -705,6 +720,8 @@ describe('Island/Home 地圖頁', () => {
       await pressSpace()
       expect(dialog(wrapper).exists()).toBe(false)
 
+      await pressSpace()
+      await pressSpace()
       await pressSpace()
       await pressSpace()
       await pressSpace()
@@ -808,6 +825,8 @@ describe('Island/Home 地圖頁', () => {
       it('③ 的照片、⑤ 的按鈕在句子跑完後才出現', async () => {
         const wrapper = await openAt()
         await pressSpace()
+        await pressSpace()
+        await pressSpace()
         await pressSpaceOnce()
         expect(photos(wrapper)).toHaveLength(0)
         await finishTyping()
@@ -855,23 +874,67 @@ describe('Island/Home 地圖頁', () => {
 
       await pressSpace()
       await pressSpace()
+      await pressSpace()
+      await pressSpace()
       expect(photos(wrapper).map((photo) => photo.get('img').attributes('src'))).toEqual([
         '/a.jpg',
         '/b.jpg',
       ])
     })
 
-    it('手上沒魚、圖鑑也是空的：② 家人提醒先去海邊找魚，不列照片；再按就關掉（#232）', async () => {
+    it('#243 網袋與圖鑑都空：③ 閒聊 → ④ 玩家「還沒有。」→ ⑤「去海邊看看吧，找到了拿來給我看。」，不列照片；再按就關掉（AC 7）', async () => {
       const wrapper = await mountPage({ collection: [] })
       await reachSpot({ tribe: 'iratay', hex: 0, slot: 2 })
       await pressSpace()
 
       await pressSpace()
-      expect(npcLine(wrapper)).toBe('阿海，你好。你手上沒有魚，先去海邊找一條再來問我。')
+      expect(npcLine(wrapper)).toBe('阿海，你好')
+      await pressSpace()
+      expect(npcLine(wrapper)).toBe('今天海很平靜，你去過海邊了嗎？')
+      await pressSpace()
+      expect(playerLine(wrapper).text()).toBe('還沒有。')
+      expect(dialog(wrapper).get('[data-testid="spot-dialog-speaker"]').text()).toBe('阿海')
+      await pressSpace()
+      expect(npcLine(wrapper)).toBe('去海邊看看吧，找到了拿來給我看。')
       expect(photos(wrapper)).toHaveLength(0)
 
       await pressSpace()
       expect(dialog(wrapper).exists()).toBe(false)
+    })
+
+    it('#243 網袋空、圖鑑有魚：④ 玩家「網袋是空的，我想問以前記過的魚。」→ ⑤「好，拿給我看看。」＋圖鑑的照片（AC 7）', async () => {
+      const wrapper = await openAt()
+      await pressSpace()
+      await pressSpace()
+      await pressSpace()
+      expect(playerLine(wrapper).text()).toBe('網袋是空的，我想問以前記過的魚。')
+      expect(dialog(wrapper).get('[data-testid="spot-dialog-speaker"]').text()).toBe('阿海')
+      expect(photos(wrapper)).toHaveLength(0)
+
+      await pressSpace()
+      expect(npcLine(wrapper)).toBe('好，拿給我看看。')
+      expect(dialog(wrapper).text()).toContain('akay')
+      expect(photos(wrapper).map((photo) => photo.get('img').attributes('src'))).toEqual([
+        '/a.jpg',
+        '/b.jpg',
+      ])
+    })
+
+    it('#243 閒聊與回答的句子也一個字一個字跑，字在跑時按空白鍵先整句顯示；報讀器那一行是整句（AC 9）', async () => {
+      const wrapper = await openAt()
+      await pressSpace()
+      await pressSpace()
+      expect(npcLine(wrapper)).toBe('今天海很平靜，你去過海邊了嗎？')
+
+      await pressSpaceOnce()
+      vi.advanceTimersByTime(50 * 3)
+      await flushPromises()
+      expect(playerLine(wrapper).text()).toBe('網袋是')
+      expect(wrapper.get('[data-testid="line-for-reader"]').text()).toBe(
+        '網袋是空的，我想問以前記過的魚。'
+      )
+      await pressSpaceOnce()
+      expect(playerLine(wrapper).text()).toBe('網袋是空的，我想問以前記過的魚。')
     })
 
     it('家人講那條魚、旁邊放那條魚的照片；有可以看的說法才出現「誰說的？」；沒有「我來說」', async () => {
@@ -935,7 +998,7 @@ describe('Island/Home 地圖頁', () => {
       await dialog(wrapper).get('[data-testid="ask-another"]').trigger('click')
       await finishTyping()
 
-      expect(npcLine(wrapper)).toBe('你帶了什麼魚來？')
+      expect(npcLine(wrapper)).toBe('好，拿給我看看。')
       expect(photos(wrapper)[0].text()).toContain('聽過了')
       expect(photos(wrapper)[1].text()).not.toContain('聽過了')
     })
@@ -949,9 +1012,13 @@ describe('Island/Home 地圖頁', () => {
       expect(playerLine(wrapper).text()).toBe('akay kong')
       await pressSpace()
       await pressSpace()
+      await pressSpace()
+      await pressSpace()
       expect(photos(wrapper)[0].text()).toContain('聽過了')
 
       await reachSpot({ tribe: 'ivalino', hex: 0, slot: 1 })
+      await pressSpace()
+      await pressSpace()
       await pressSpace()
       await pressSpace()
       await pressSpace()
@@ -2107,9 +2174,11 @@ describe('Island/Home 地圖頁', () => {
       })
     const photos = (wrapper) => dialog(wrapper).findAll('[data-testid="fish-photo"]')
     const npcLine = (wrapper) => dialog(wrapper).get('[data-testid="npc-line"]').text()
-    /** 走到某部落第 1 戶的 pananadengan，按到 ③「你帶了什麼魚來？」 */
+    /** 走到某部落第 1 戶的 pananadengan，按到 ⑤ 家人「拿給我看看。」＋照片 */
     const openPhotos = async (tribe) => {
       await reachSpot({ tribe, hex: 0, slot: 1 })
+      await pressSpace()
+      await pressSpace()
       await pressSpace()
       await pressSpace()
       await pressSpace()
@@ -2127,18 +2196,23 @@ describe('Island/Home 地圖頁', () => {
         .findAll('button')
         .find((b) => b.text() === label)
 
-    it('③「你帶了什麼魚來？」：網袋的魚排第一並標記，接著圖鑑；同一條只出現一次（#243 起手上的魚改成網袋）', async () => {
+    it('#243 網袋有魚：④ 玩家「有，我帶了幾條魚來。」→ ⑤「拿給我看看。」＋照片：網袋的魚在前並標「網袋」，接著圖鑑；同一條只出現一次（AC 7）', async () => {
       const wrapper = await mountAsking({ net: [14] })
+      await reachSpot({ tribe: 'iratay', hex: 0, slot: 1 })
+      await pressSpace()
+      await pressSpace()
+      await pressSpace()
+      await pressSpace()
+      expect(dialog(wrapper).get('[data-testid="player-line"]').text()).toBe('有，我帶了幾條魚來。')
 
-      await openPhotos('iratay')
-
-      expect(npcLine(wrapper)).toBe('你帶了什麼魚來？')
+      await pressSpace()
+      expect(npcLine(wrapper)).toBe('拿給我看看。')
       expect(photos(wrapper).map((p) => p.get('img').attributes('src'))).toEqual([
         '/b.jpg',
         '/a.jpg',
       ])
-      expect(photos(wrapper)[0].find('[data-testid="held-tag"]').exists()).toBe(true)
-      expect(photos(wrapper)[1].find('[data-testid="held-tag"]').exists()).toBe(false)
+      expect(photos(wrapper)[0].get('[data-testid="net-tag"]').text()).toBe('網袋')
+      expect(photos(wrapper)[1].find('[data-testid="net-tag"]').exists()).toBe(false)
     })
 
     it('網袋的魚不在圖鑑裡：排在圖鑑前面', async () => {
@@ -2259,7 +2333,7 @@ describe('Island/Home 地圖頁', () => {
       expect(dialog(wrapper).get('[data-testid="change-notice"]').text()).toBe('請選一個選項')
     })
 
-    it('網袋的魚自己部落已經有回答、還沒收進圖鑑：問自己部落時不出現「記下來」（review 第 2 項）', async () => {
+    it('#243 網袋的魚自己部落已經有回答、還沒收進圖鑑：問自己部落時回答下方是「收進圖鑑」（AC 8）', async () => {
       const wrapper = await mountAsking({ net: [1] })
       const options = inertia.reload.mock.calls.at(-1)[0]
       await wrapper.setProps({
@@ -2273,6 +2347,81 @@ describe('Island/Home 地圖頁', () => {
       await flushPromises()
 
       await openPhotos('yayo')
+      await askFish(wrapper, 0)
+
+      expect(dialog(wrapper).get('[data-testid="record-asked"]').text()).toBe('收進圖鑑')
+      await dialog(wrapper).get('[data-testid="record-asked"]').trigger('click')
+      expect(wrapper.find('[data-testid="record-panel"]').exists()).toBe(true)
+    })
+
+    it('#243 在自己的部落把網袋的魚收進圖鑑：「網袋」標記拿掉；網袋還有魚時不說「網袋空了」（AC 8）', async () => {
+      const wrapper = await mountAsking({ net: [1, 14], collection: [] })
+      await reloadReturns(wrapper, answerFor(null))
+      await openPhotos('yayo')
+      await askFish(wrapper, 0)
+      await dialog(wrapper).get('[data-testid="record-asked"]').trigger('click')
+      await reloadReturns(wrapper, WITH_OPTIONS)
+      await wrapper
+        .findAll('[data-testid="record-panel"] [data-testid="option"]')[0]
+        .trigger('click')
+      inertia.formPosts.at(-1).options.onSuccess()
+      await flushPromises()
+
+      const collect = inertia.post.mock.calls.at(-1)
+      expect(collect[0]).toBe('/island/collection/1')
+      await wrapper.setProps({ net: [14], collection: [{ fish_id: 1, number: 1, my: {} }] })
+      collect[2].onSuccess()
+      collect[2].onFinish()
+      await flushPromises()
+      await wrapper
+        .findAll('[data-testid="record-panel"] button')
+        .find((b) => b.text() === '好了')
+        .trigger('click')
+      await finishTyping()
+
+      expect(dialog(wrapper).text()).not.toContain('網袋空了')
+      await dialog(wrapper).get('[data-testid="ask-another"]').trigger('click')
+      await finishTyping()
+      const tags = photos(wrapper).map((p) => p.find('[data-testid="net-tag"]').exists())
+      expect(photos(wrapper).map((p) => p.get('img').attributes('src'))).toEqual([
+        '/b.jpg',
+        '/k.jpg',
+      ])
+      expect(tags).toEqual([true, false])
+    })
+
+    it('#243 收進圖鑑後網袋變空：家人接著說「網袋空了，再去海邊看看吧。」，再按一下關掉（AC 8）', async () => {
+      const wrapper = await mountAsking({ net: [1], collection: [] })
+      await reloadReturns(wrapper, answerFor(null))
+      await openPhotos('yayo')
+      await askFish(wrapper, 0)
+      await dialog(wrapper).get('[data-testid="record-asked"]').trigger('click')
+      await reloadReturns(wrapper, WITH_OPTIONS)
+      await wrapper
+        .findAll('[data-testid="record-panel"] [data-testid="option"]')[0]
+        .trigger('click')
+      inertia.formPosts.at(-1).options.onSuccess()
+      await flushPromises()
+      const collect = inertia.post.mock.calls.at(-1)
+      await wrapper.setProps({ net: [], collection: [{ fish_id: 1, number: 1, my: {} }] })
+      collect[2].onSuccess()
+      collect[2].onFinish()
+      await flushPromises()
+      await wrapper
+        .findAll('[data-testid="record-panel"] button')
+        .find((b) => b.text() === '好了')
+        .trigger('click')
+      await finishTyping()
+
+      expect(npcLine(wrapper)).toBe('網袋空了，再去海邊看看吧。')
+      await pressSpace()
+      expect(dialog(wrapper).exists()).toBe(false)
+    })
+
+    it('#243 在別的部落問網袋的魚：不能記錄（AC 8）', async () => {
+      const wrapper = await mountAsking({ net: [1] })
+      await reloadReturns(wrapper, answerFor(null))
+      await openPhotos('iratay')
       await askFish(wrapper, 0)
 
       expect(dialog(wrapper).find('[data-testid="record-asked"]').exists()).toBe(false)
@@ -2302,6 +2451,12 @@ describe('Island/Home 地圖頁', () => {
       { key: 'processing_method', options: [], my_answer: null },
     ]
     /** 最近一次 partial reload 回來 */
+    // 記錄視窗要有選項才點得了（叫法一個選項、其餘沒記）
+    const WITH_OPTIONS = [
+      { key: 'name', options: ['魚K'], my_answer: null },
+      { key: 'food_category', options: ['oyod'], my_answer: null },
+      { key: 'processing_method', options: ['剝皮'], my_answer: null },
+    ]
     const reloadReturns = async (wrapper, questions) => {
       const options = inertia.reload.mock.calls.at(-1)[0]
       await wrapper.setProps({ record_questions: questions })
@@ -2331,7 +2486,8 @@ describe('Island/Home 地圖頁', () => {
 
       await reloadReturns(wrapper, answerFor('rahet'))
       expect(cells(wrapper, 'food_category')).toEqual(['rahet', 'oyod'])
-      expect(dialog(wrapper).find('[data-testid="record-asked"]').exists()).toBe(false)
+      // #243 AC 8：自己部落已經有回答、還沒收進圖鑑 →「收進圖鑑」
+      expect(dialog(wrapper).get('[data-testid="record-asked"]').text()).toBe('收進圖鑑')
     })
 
     it('網袋的魚的記錄載入失敗：寫「讀不到你的記錄」，不顯示「記下來」與並排（再審第 1 項）', async () => {

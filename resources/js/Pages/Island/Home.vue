@@ -40,11 +40,12 @@
         :beach-actions="beachActions"
         :beach-notice="beachNotice"
         :net-full="netFull"
+        :net-emptied="netEmptied"
         @activate="toggleDialog"
         @ask="markHeard"
         @beach-action="onBeachAction"
         @change="changeToMajority"
-        @record="openRecord(askedId)"
+        @record="openRecordFromFamily(askedId)"
       />
     </div>
     <p class="mt-2 px-1 text-elder-aux text-island-muted">
@@ -262,7 +263,7 @@ const currentSpotFish = computed(() => {
     .map((id) => ({
       ...fishById.value.get(id),
       has_detail: props.fish_speech[tribe]?.[id]?.has_detail === true,
-      held: inNet(id),
+      netted: inNet(id),
     }))
 })
 
@@ -286,6 +287,11 @@ function reachSpot(spot) {
   reachedSpot.value = spot
   dialogOpen.value = false
 }
+
+// #243 在自己的部落問家人時把網袋的魚收進圖鑑、網袋變空：家人接著說網袋空了（AC 8）。
+// familyRecordId 是從家人的回答打開記錄視窗的那條魚；記錄視窗蓋在對話框上，對話框不關
+const familyRecordId = ref(null)
+const netEmptied = ref(false)
 
 // ── 海邊找魚（#232）、分流與網袋（#243）──
 const reachedBeach = ref(null)
@@ -572,8 +578,17 @@ watch(
   { immediate: true }
 )
 
+function openRecordFromFamily(id) {
+  familyRecordId.value = id
+  showRecord(id)
+}
+
 function openRecord(id) {
   dialogOpen.value = false
+  showRecord(id)
+}
+
+function showRecord(id) {
   collectNotice.value = null
   recordTarget.value = id
   if (!recordLoaded(id)) loadRecord(id)
@@ -584,6 +599,7 @@ function closeRecord() {
   const id = recordingCatchId.value
   recordTarget.value = null
   recordingCatchId.value = null
+  familyRecordId.value = null
   if (id !== null && !isCollected(id) && reachedBeach.value !== null && !currentSpot.value) {
     showCaught({ id, resume: true })
     dialogOpen.value = true
@@ -610,6 +626,9 @@ function collect(id) {
   collecting.value = true
   const settle = (reloaded = true) => {
     collecting.value = false
+    if (isCollected(id) && familyRecordId.value === id && netFish.value.length === 0) {
+      netEmptied.value = true
+    }
     if (isCollected(id)) collectNotice.value = null
     else if (!reloaded) collectNotice.value = COLLECT_UNREADABLE
     else collectNotice.value = rejected ?? COLLECT_FAILED
@@ -667,6 +686,7 @@ function recordStateOf(id) {
 }
 
 watch(dialogOpen, (open) => {
+  netEmptied.value = false
   if (!open) forgetChangeError()
 })
 
@@ -697,13 +717,14 @@ const answer = computed(() => {
             unknown: props.unknown_processing_method,
           })
         : null,
-    // 「記下來」只給網袋裡還沒記的魚：已在圖鑑、或自己部落已經有回答（「有回答」同驗收條件 3、6）都不出現
-    canRecord:
-      recordState === null &&
-      ownTribe &&
-      inNet(id) &&
-      !isCollected(id) &&
-      !(recordLoaded(id) && hasOwnRecord()),
+    // #243 回答下方的記錄按鈕只給自己部落、網袋裡還沒收進圖鑑的魚：
+    // 自己部落已經有回答（「有回答」同 #232 驗收條件 3、6）是「收進圖鑑」，否則「記下來」（AC 8）
+    recordLabel:
+      recordState === null && ownTribe && inNet(id) && !isCollected(id)
+        ? recordLoaded(id) && hasOwnRecord()
+          ? '收進圖鑑'
+          : '記下來'
+        : null,
   }
 })
 

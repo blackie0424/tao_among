@@ -8,7 +8,9 @@
        玩家沒有魚時 ② 提醒先去海邊找魚。①②④ 按空白鍵或點對話框空白的地方是下一句，③⑤ 是關掉（發出 activate）
        #232：在海邊（beach）時，對話是找到一條魚＋照片；
        #233 起海邊是釣點的水邊，橫條是「釣點」＋說明＋「釣魚」按鈕；
-       #243：找到魚之後釣魚的叔叔問「這條你認得嗎？」＋按鈕（發出 beach-action），選了之後叔叔接著說 caught.result 的幾句 -->
+       #243：找到魚之後釣魚的叔叔問「這條你認得嗎？」＋按鈕（發出 beach-action），選了之後叔叔接著說 caught.result 的幾句；
+       家人打完招呼先閒聊：② 你好 → ③ 家人問去過海邊沒 → ④ 玩家依網袋、圖鑑回答 → ⑤ 家人「拿給我看看。」＋照片（或叫你去海邊）；
+       在自己的部落把網袋的魚收進圖鑑、網袋變空（netEmptied）時，家人接著說網袋空了 -->
   <div>
     <!-- 螢幕報讀器只讀這一行的整句（規格修訂 3）。這一行一直都在、對話框沒開時是空的，
          打開後換成第一句，報讀器才會讀到（live region 要先存在，內容改變才會報讀） -->
@@ -197,13 +199,13 @@
                   誰說的？
                 </button>
                 <button
-                  v-if="answer?.canRecord"
+                  v-if="answer?.recordLabel"
                   type="button"
                   data-testid="record-asked"
                   :class="actionButton"
                   @click="emit('record')"
                 >
-                  記下來
+                  {{ answer.recordLabel }}
                 </button>
                 <button
                   type="button"
@@ -292,7 +294,7 @@ const props = defineProps({
   open: { type: Boolean, default: false },
   speaker: { type: String, required: true },
   touch: { type: Boolean, default: false },
-  // #216：這一戶所在的部落、可以問的魚（#232 改成玩家自己的魚，每筆有 id、name、image_url、results、has_detail、held）、已經問過的魚編號
+  // #216：這一戶所在的部落、可以問的魚（#232 改成玩家自己的魚，每筆有 id、name、image_url、results、has_detail、netted 在網袋裡）、已經問過的魚編號
   tribe: { type: String, required: true },
   fish: { type: Array, default: () => [] },
   heard: { type: Set, default: () => new Set() },
@@ -314,18 +316,30 @@ const props = defineProps({
   beachNotice: { type: String, default: null },
   netFull: { type: Boolean, default: false },
   // #232 ⑤ 家人的回答：{ line 家人說的話, rows 並排（這個部落有說法時；否則 null）, ownTribe 是不是玩家自己的部落,
-  // canRecord 可以「記下來」（自己部落、手上還沒記的魚）, busy 正在改記錄或被限流, notice 改記錄的錯誤或倒數,
-  // recordState 手上的魚自己的記錄 loading 載入中／failed 讀不到（這時沒有並排與「記下來」），已知為 null }
+  // recordLabel 回答下方的記錄按鈕「記下來」或「收進圖鑑」（自己部落、網袋裡還沒收進圖鑑的魚；否則 null）,
+  // busy 正在改記錄或被限流, notice 改記錄的錯誤或倒數,
+  // recordState 網袋的魚自己的記錄 loading 載入中／failed 讀不到（這時沒有並排與記錄按鈕），已知為 null }
   answer: { type: Object, default: null },
+  // #243 在自己的部落收進圖鑑後網袋變空了
+  netEmptied: { type: Boolean, default: false },
 })
-// change：在自己的部落把那一題改成多數 { question, value }；record：記下手上的魚
+// change：在自己的部落把那一題改成多數 { question, value }；record：記下或收進網袋的魚
 const emit = defineEmits(['activate', 'ask', 'beach-action', 'change', 'record'])
 
 // 玩家問「這是什麼？」的族語
 const ASK = 'ikongo o ya?'
-const WHICH_FISH = '你帶了什麼魚來？'
+// #243 家人打完招呼的閒聊（原 #237）：③ 家人問、④ 玩家依網袋與圖鑑回答、⑤ 家人接話
+const CHAT = '今天海很平靜，你去過海邊了嗎？'
+const REPLY = {
+  net: '有，我帶了幾條魚來。',
+  collection: '網袋是空的，我想問以前記過的魚。',
+  none: '還沒有。',
+}
+const SHOW_FISH = { net: '拿給我看看。', collection: '好，拿給我看看。' }
+const GO_TO_BEACH = '去海邊看看吧，找到了拿來給我看。'
+const NET_EMPTIED = '網袋空了，再去海邊看看吧。'
 const QUESTION_LABELS = { food_category: '分類', processing_method: '處理' }
-// 手上的魚自己的記錄還沒載入或讀不到時（不當成沒記）
+// 網袋的魚自己的記錄還沒載入或讀不到時（不當成沒記）
 const RECORD_STATE_TEXT = { loading: '載入中…', failed: '讀不到你的記錄，請稍後再問一次' }
 // #233 釣點的水邊（取代 #232 公路上的海邊）
 const FISHING_HINT = '按『釣魚』朝海裡甩竿'
@@ -345,10 +359,15 @@ const UNCLE = '釣魚的叔叔'
 // 字一個一個跑時每個字的間隔（毫秒，規格修訂 3）
 const TYPING_INTERVAL_MS = 50
 // 對話的步驟：① 問好、② 你好、③ 選魚、④ 問、⑤ 講那條魚
+// #243 ② 之後多了 chat 家人閒聊、reply 玩家回答，接著 pick 選魚（有魚）或 noFish 叫你去海邊；netEmptied 網袋空了
 // #232 海邊：found 找到一條魚、empty 海裡沒有魚；#243 uncleAsk 叔叔問認不認得、result 選了之後叔叔接著說
 const STEPS = {
   greet: 'greet',
   hello: 'hello',
+  chat: 'chat',
+  reply: 'reply',
+  noFish: 'noFish',
+  netEmptied: 'netEmptied',
   pick: 'pick',
   ask: 'ask',
   answer: 'answer',
@@ -366,11 +385,11 @@ const actionButton =
 const active = computed(() => Boolean(props.spot) || props.beach)
 // 家人的橫條：電腦按空白鍵；觸控裝置點那位家人
 const hint = computed(() => (props.touch ? '點一下對方' : '按空白鍵'))
-const hello = computed(() =>
-  props.fish.length
-    ? `${props.speaker}，你好`
-    : `${props.speaker}，你好。你手上沒有魚，先去海邊找一條再來問我。`
-)
+// 玩家帶了什麼：網袋有魚、只有圖鑑、都沒有（軟刪除的魚不在 fish 裡）
+const carrying = computed(() => {
+  if (props.fish.some((item) => item.netted)) return 'net'
+  return props.fish.length ? 'collection' : 'none'
+})
 
 // 打開時的第一句：家人是 ① 問好；海邊依找到的結果
 function firstStep() {
@@ -403,7 +422,7 @@ function keep(question) {
 const whoSaidButton = ref(null)
 
 // 這一步的那一句：①④ 玩家說、②③⑤ 家人說
-const isPlayerStep = computed(() => step.value === STEPS.greet || step.value === STEPS.ask)
+const isPlayerStep = computed(() => [STEPS.greet, STEPS.ask, STEPS.reply].includes(step.value))
 // 說話的人：家人是這一件的稱呼；海邊叔叔說的句子是「釣魚的叔叔」，找到魚、沒有魚是旁白
 const npcName = computed(() => {
   if (props.spot) return props.spot.npc
@@ -414,9 +433,17 @@ const line = computed(() => {
     case STEPS.greet:
       return props.spot?.greeting ?? ''
     case STEPS.hello:
-      return hello.value
+      return `${props.speaker}，你好`
+    case STEPS.chat:
+      return CHAT
+    case STEPS.reply:
+      return REPLY[carrying.value]
     case STEPS.pick:
-      return WHICH_FISH
+      return SHOW_FISH[carrying.value] ?? ''
+    case STEPS.noFish:
+      return GO_TO_BEACH
+    case STEPS.netEmptied:
+      return NET_EMPTIED
     case STEPS.ask:
       return ASK
     case STEPS.answer:
@@ -489,8 +516,12 @@ function next() {
     finishTyping()
   } else if (step.value === STEPS.greet) {
     step.value = STEPS.hello
-  } else if (step.value === STEPS.hello && props.fish.length > 0) {
-    step.value = STEPS.pick
+  } else if (step.value === STEPS.hello) {
+    step.value = STEPS.chat
+  } else if (step.value === STEPS.chat) {
+    step.value = STEPS.reply
+  } else if (step.value === STEPS.reply) {
+    step.value = props.fish.length ? STEPS.pick : STEPS.noFish
   } else if (step.value === STEPS.ask) {
     step.value = STEPS.answer
   } else if (step.value === STEPS.found) {
@@ -511,6 +542,14 @@ watch([() => props.open, () => props.spot, () => props.beach, () => props.caught
   askedId.value = null
   detailOpen.value = false
 })
+
+// 在自己的部落收進圖鑑、網袋變空：家人接著說網袋空了，再按一下關掉
+watch(
+  () => props.netEmptied,
+  (emptied) => {
+    if (emptied && props.spot) step.value = STEPS.netEmptied
+  }
+)
 
 // 點裡面的按鈕不算
 function onDialogClick(event) {
