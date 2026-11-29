@@ -47,7 +47,12 @@ vi.mock('@inertiajs/vue3', async () => {
 })
 
 // 3D 繪圖模組換成假的：測試環境（jsdom）畫不出 3D，畫面由實機驗證
-const scene = vi.hoisted(() => ({ createIslandScene: vi.fn(), dispose: vi.fn(), cast: vi.fn() }))
+const scene = vi.hoisted(() => ({
+  createIslandScene: vi.fn(),
+  dispose: vi.fn(),
+  cast: vi.fn(),
+  showUncleLine: vi.fn(),
+}))
 vi.mock('@/island3d/scene', () => ({ createIslandScene: scene.createIslandScene }))
 
 import Home from '@/Pages/Island/Home.vue'
@@ -196,11 +201,14 @@ describe('Island/Home 地圖頁', () => {
   beforeEach(() => {
     // 對話框的字一個一個跑（#216 規格修訂 3）用 setInterval；換成假的，由測試決定何時跑完
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
-    scene.createIslandScene
-      .mockReset()
-      .mockReturnValue({ dispose: scene.dispose, cast: scene.cast })
+    scene.createIslandScene.mockReset().mockReturnValue({
+      dispose: scene.dispose,
+      cast: scene.cast,
+      showUncleLine: scene.showUncleLine,
+    })
     scene.dispose.mockReset()
     scene.cast.mockReset()
+    scene.showUncleLine.mockReset()
     inertia.reload.mockReset()
     inertia.post.mockReset()
     inertia.delete.mockReset()
@@ -2746,6 +2754,231 @@ describe('Island/Home 地圖頁', () => {
       await dialog(wrapper).get('[data-testid="answer-done"]').trigger('click')
 
       expect(dialog(wrapper).exists()).toBe(false)
+    })
+  })
+  describe('#243 釣魚的叔叔', () => {
+    const TAUGHT_KEY = 'island.uncleTaught.7'
+    const INTRO = [
+      '你來啦。今天海很平靜。',
+      '認得的魚就記下來；不認得的放進網袋，帶回去問家裡的人。',
+      '去水邊按『釣魚』試試看。',
+    ]
+    const RULES = '認得的魚就記下來；不認得的放進網袋，帶回去問家裡的人。'
+    const NET_FULL = '網袋滿了，帶回部落問問看吧。'
+    /** 角色走進或離開釣點格（3D 畫面回報第幾格或 null） */
+    const enterFishingSpot = async (index) => {
+      sceneOptions().onFishingSpotChange(index)
+      await flushPromises()
+      await finishTyping()
+    }
+    /** 角色走到或離開叔叔旁邊（3D 畫面回報第幾格的叔叔或 null；在水邊時 3D 畫面回報 null） */
+    const nearUncle = async (index) => {
+      sceneOptions().onUncleChange(index)
+      await flushPromises()
+    }
+    const npcLine = (wrapper) => wrapper.get('[data-testid="npc-line"]').text()
+    const npcName = (wrapper) => wrapper.get('[data-testid="npc-name"]').text()
+    const lastUncleLine = () => scene.showUncleLine.mock.calls.at(-1)?.[0]
+
+    afterEach(() => vi.restoreAllMocks())
+
+    it('第一次走進釣點格：對話框自動打開，釣魚的叔叔依序說三句，按完關掉（AC 11）', async () => {
+      const wrapper = await mountPage()
+
+      await enterFishingSpot(3)
+      expect(dialog(wrapper).exists()).toBe(true)
+      expect(npcName(wrapper)).toBe('釣魚的叔叔')
+      expect(npcLine(wrapper)).toBe(INTRO[0])
+      expect(wrapper.get('[data-testid="line-for-reader"]').text()).toBe(INTRO[0])
+
+      await pressSpace()
+      expect(npcLine(wrapper)).toBe(INTRO[1])
+      await pressSpace()
+      expect(npcLine(wrapper)).toBe(INTRO[2])
+      expect(npcName(wrapper)).toBe('釣魚的叔叔')
+
+      await pressSpace()
+      expect(dialog(wrapper).exists()).toBe(false)
+    })
+
+    it('字在跑時按空白鍵先整句顯示、點對話框空白處也是下一句（AC 9 同 #232）', async () => {
+      const wrapper = await mountPage()
+      sceneOptions().onFishingSpotChange(0)
+      await flushPromises()
+
+      await pressSpaceOnce()
+      expect(npcLine(wrapper)).toBe(INTRO[0])
+      await clickDialog(wrapper)
+      expect(npcLine(wrapper)).toBe(INTRO[1])
+    })
+
+    it('自動打開那一刻就記下已教過；之後再走進釣點格不自動打開，叔叔頭上出現短話，走出去就消失（AC 11）', async () => {
+      const wrapper = await mountPage()
+
+      await enterFishingSpot(3)
+      expect(window.localStorage.getItem(TAUGHT_KEY)).not.toBeNull()
+      expect(lastUncleLine()).not.toBe(3)
+      await pressSpace()
+      await pressSpace()
+      await pressSpace()
+      await enterFishingSpot(null)
+
+      await enterFishingSpot(5)
+      expect(dialog(wrapper).exists()).toBe(false)
+      expect(lastUncleLine()).toBe(5)
+
+      await enterFishingSpot(null)
+      expect(lastUncleLine()).toBeNull()
+    })
+
+    it('中途關掉或走開也算教過：重新整理後再走進釣點格不自動打開（AC 11）', async () => {
+      await mountPage()
+      await enterFishingSpot(0)
+      await enterFishingSpot(null)
+      mounted.splice(0).forEach((page) => page.unmount())
+      scene.createIslandScene.mockClear()
+
+      const wrapper = await mountPage()
+      await enterFishingSpot(0)
+
+      expect(dialog(wrapper).exists()).toBe(false)
+      expect(lastUncleLine()).toBe(0)
+    })
+
+    it('「已教過」依角色分開：別的角色在同一台瀏覽器第一次走進釣點格照樣自動打開', async () => {
+      window.localStorage.setItem(TAUGHT_KEY, '1')
+      const wrapper = await mountPage({ character_id: 8 })
+
+      await enterFishingSpot(0)
+
+      expect(dialog(wrapper).exists()).toBe(true)
+      expect(npcLine(wrapper)).toBe(INTRO[0])
+      expect(window.localStorage.getItem('island.uncleTaught.8')).not.toBeNull()
+    })
+
+    it('瀏覽器儲存讀不到時當成已教過：不自動打開，頭上出現短話（質疑 6）', async () => {
+      vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+        throw new Error('SecurityError')
+      })
+      const wrapper = await mountPage()
+
+      await enterFishingSpot(0)
+
+      expect(dialog(wrapper).exists()).toBe(false)
+      expect(lastUncleLine()).toBe(0)
+    })
+
+    it('瀏覽器儲存寫不進去時也當成已教過：不自動打開（質疑 6）', async () => {
+      vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+        throw new Error('QuotaExceededError')
+      })
+      const wrapper = await mountPage()
+
+      await enterFishingSpot(0)
+
+      expect(dialog(wrapper).exists()).toBe(false)
+    })
+
+    it('在叔叔旁邊、不在水邊：橫條顯示「釣魚的叔叔」＋「按空白鍵」；按空白鍵說規矩，按完關掉（AC 11）', async () => {
+      window.localStorage.setItem(TAUGHT_KEY, '1')
+      const wrapper = await mountPage()
+      await enterFishingSpot(0)
+
+      await nearUncle(0)
+      expect(prompt(wrapper).text()).toContain('釣魚的叔叔')
+      expect(prompt(wrapper).text()).toContain('按空白鍵')
+
+      const event = await pressSpace()
+      expect(event.defaultPrevented).toBe(true)
+      expect(npcName(wrapper)).toBe('釣魚的叔叔')
+      expect(npcLine(wrapper)).toBe(RULES)
+      expect(scene.cast).not.toHaveBeenCalled()
+
+      await pressSpace()
+      expect(dialog(wrapper).exists()).toBe(false)
+      expect(prompt(wrapper).text()).toContain('釣魚的叔叔')
+
+      await nearUncle(null)
+      expect(prompt(wrapper).exists()).toBe(false)
+    })
+
+    it('觸控裝置寫「點一下對方」；點叔叔（3D 畫面回報）打開對話（AC 11）', async () => {
+      mockTouch(true)
+      window.localStorage.setItem(TAUGHT_KEY, '1')
+      const wrapper = await mountPage()
+      await enterFishingSpot(0)
+      await nearUncle(0)
+
+      expect(prompt(wrapper).text()).toContain('點一下對方')
+      sceneOptions().onUncleTap()
+      await flushPromises()
+      await finishTyping()
+
+      expect(npcLine(wrapper)).toBe(RULES)
+    })
+
+    it('點橫條也打開對話', async () => {
+      window.localStorage.setItem(TAUGHT_KEY, '1')
+      const wrapper = await mountPage()
+      await enterFishingSpot(0)
+      await nearUncle(0)
+
+      await prompt(wrapper).trigger('click')
+      await finishTyping()
+
+      expect(npcLine(wrapper)).toBe(RULES)
+    })
+
+    it('網袋滿了：叔叔說「網袋滿了，帶回部落問問看吧。」（AC 11）', async () => {
+      window.localStorage.setItem(TAUGHT_KEY, '1')
+      const wrapper = await mountPage({ net: [1, 2, 14] })
+      await enterFishingSpot(0)
+      await nearUncle(0)
+
+      await pressSpace()
+
+      expect(npcLine(wrapper)).toBe(NET_FULL)
+    })
+
+    it('走開叔叔旁邊時對話框關掉', async () => {
+      window.localStorage.setItem(TAUGHT_KEY, '1')
+      const wrapper = await mountPage()
+      await enterFishingSpot(0)
+      await nearUncle(0)
+      await pressSpace()
+
+      await nearUncle(null)
+
+      expect(dialog(wrapper).exists()).toBe(false)
+    })
+
+    it('在水邊時空白鍵照 #233 是甩竿，不會叫出叔叔（AC 11）', async () => {
+      window.localStorage.setItem(TAUGHT_KEY, '1')
+      const wrapper = await mountPage()
+      await enterFishingSpot(0)
+      await nearUncle(0)
+      // 走到水邊：3D 畫面回報離開叔叔旁邊、到了水邊
+      await nearUncle(null)
+      sceneOptions().onBeachChange({ tribe: 'iratay', name: '釣點' })
+      await flushPromises()
+
+      await pressSpace()
+
+      expect(scene.cast).toHaveBeenCalledTimes(1)
+      expect(dialog(wrapper).exists()).toBe(false)
+    })
+
+    it('第一次自動打開時走到水邊：教學對話框關掉，水邊照常可以甩竿', async () => {
+      const wrapper = await mountPage()
+      await enterFishingSpot(0)
+      expect(dialog(wrapper).exists()).toBe(true)
+
+      sceneOptions().onBeachChange({ tribe: 'iratay', name: '釣點' })
+      await flushPromises()
+      expect(dialog(wrapper).exists()).toBe(false)
+
+      await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(1)
     })
   })
 })

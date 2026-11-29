@@ -19,6 +19,9 @@
         @cast-bite="biting = casting"
         @cast-done="onCastDone"
         @cast-cancel="stopCast"
+        @fishing-spot-change="enterFishingSpot"
+        @uncle-change="reachUncle"
+        @uncle-tap="talkToUncle"
       />
       <IslandSpotPrompt
         ref="spotPrompt"
@@ -41,6 +44,8 @@
         :beach-notice="beachNotice"
         :net-full="netFull"
         :net-emptied="netEmptied"
+        :uncle-near="uncleNear !== null"
+        :uncle-talk="uncleTalk"
         @activate="toggleDialog"
         @ask="markHeard"
         @beach-action="onBeachAction"
@@ -528,6 +533,78 @@ const beachNotice = computed(() => {
 })
 const rateLimitText = (seconds) => `送出太多次了，請等 ${seconds} 秒再試`
 
+// ── 釣魚的叔叔（#243 AC 10、11）──
+// 第一次走進任何一個釣點格時自動打開教規矩；之後走進釣點格只在叔叔頭上冒短話，在叔叔旁邊按空白鍵或點他才聊
+const UNCLE_RULES = '認得的魚就記下來；不認得的放進網袋，帶回去問家裡的人。'
+const UNCLE_INTRO = ['你來啦。今天海很平靜。', UNCLE_RULES, '去水邊按『釣魚』試試看。']
+// 「已教過」依角色分開存在這台瀏覽器
+const uncleTaughtKey = `island.uncleTaught.${props.character_id}`
+// 在第幾格的叔叔旁邊（不在水邊）；叔叔對話框的內容 { key, lines }（沒在跟叔叔說話為 null），key 每次打開加一
+const uncleNear = ref(null)
+const uncleTalk = ref(null)
+let uncleTalkKey = 0
+
+// 讀不到瀏覽器儲存時當成已教過（質疑 6）
+function uncleTaught() {
+  try {
+    return window.localStorage.getItem(uncleTaughtKey) !== null
+  } catch {
+    return true
+  }
+}
+
+// 記下已教過；寫不進去回傳 false（當成已教過、不自動打開）
+function rememberUncleTaught() {
+  try {
+    window.localStorage.setItem(uncleTaughtKey, '1')
+    return true
+  } catch {
+    return false
+  }
+}
+
+function openUncleTalk(lines) {
+  uncleTalk.value = { key: ++uncleTalkKey, lines }
+  dialogOpen.value = true
+}
+
+function closeUncleTalk() {
+  if (uncleTalk.value !== null) dialogOpen.value = false
+}
+
+// 走進釣點格（第幾格）或離開（null）：第一次自動打開的那一刻就記下已教過（中途關掉或走開也算）
+function enterFishingSpot(index) {
+  if (index === null) {
+    world.value?.showUncleLine(null)
+    closeUncleTalk()
+  } else if (!uncleTaught() && rememberUncleTaught()) {
+    world.value?.showUncleLine(null)
+    openUncleTalk(UNCLE_INTRO)
+  } else {
+    world.value?.showUncleLine(index)
+  }
+}
+
+// 走到叔叔旁邊（第幾格）或走開（null）；走開時跟叔叔的對話框關掉
+function reachUncle(index) {
+  uncleNear.value = index
+  if (index === null) closeUncleTalk()
+}
+
+// 再找叔叔聊：網袋沒滿說規矩、滿了叫你回部落；開著時再點一下就關掉
+function talkToUncle() {
+  if (uncleNear.value === null) return
+  if (dialogOpen.value) {
+    dialogOpen.value = false
+  } else {
+    openUncleTalk([netFull.value ? UNCLE_NET_FULL : UNCLE_RULES])
+  }
+}
+
+watch(dialogOpen, (open) => {
+  if (!open) uncleTalk.value = null
+})
+
 // ── 記錄視窗與圖鑑（#232）──
 // 寫入（記錄、收進圖鑑）後重新拿的資料：對話框、細節視窗、圖鑑都用新的
 // #243 收進圖鑑的魚同時離開網袋，所以也重新拿網袋
@@ -750,7 +827,9 @@ function changeToMajority({ question, value }) {
 }
 
 function toggleDialog() {
-  if (currentSpot.value) {
+  if (uncleTalk.value !== null) {
+    dialogOpen.value = false
+  } else if (currentSpot.value) {
     dialogOpen.value = !dialogOpen.value
   } else if (reachedBeach.value !== null) {
     if (dialogOpen.value) {
@@ -759,6 +838,8 @@ function toggleDialog() {
       // 網袋滿了不甩竿（AC 5）
       startCast()
     }
+  } else if (uncleNear.value !== null) {
+    talkToUncle()
   }
 }
 
@@ -772,7 +853,12 @@ function focusInDialog() {
 // #243 記錄視窗開著時（蓋在家人對話框上），空白鍵不操作底下的對話，照瀏覽器原本的行為
 function onKeydown(event) {
   if (recordTarget.value !== null) return
-  if (event.key === ' ' && (currentSpot.value || reachedBeach.value !== null) && !focusInDialog()) {
+  const prompting =
+    currentSpot.value ||
+    reachedBeach.value !== null ||
+    uncleNear.value !== null ||
+    uncleTalk.value !== null
+  if (event.key === ' ' && prompting && !focusInDialog()) {
     event.preventDefault()
     if (dialogOpen.value) {
       spotPrompt.value.next()

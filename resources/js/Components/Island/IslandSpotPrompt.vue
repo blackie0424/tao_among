@@ -10,7 +10,8 @@
        #233 起海邊是釣點的水邊，橫條是「釣點」＋說明＋「釣魚」按鈕；
        #243：找到魚之後釣魚的叔叔問「這條你認得嗎？」＋按鈕（發出 beach-action），選了之後叔叔接著說 caught.result 的幾句；
        家人打完招呼先閒聊：② 你好 → ③ 家人問去過海邊沒 → ④ 玩家依網袋、圖鑑回答 → ⑤ 家人「拿給我看看。」＋照片（或叫你去海邊）；
-       在自己的部落把網袋的魚收進圖鑑、網袋變空（netEmptied）時，家人接著說網袋空了 -->
+       在自己的部落把網袋的魚收進圖鑑、網袋變空（netEmptied）時，家人接著說網袋空了；
+       在叔叔旁邊（uncleNear）時橫條是「釣魚的叔叔」，uncleTalk 是叔叔說的幾句（第一次到釣點的教學、再找他聊） -->
   <div>
     <!-- 螢幕報讀器只讀這一行的整句（規格修訂 3）。這一行一直都在、對話框沒開時是空的，
          打開後換成第一句，報讀器才會讀到（live region 要先存在，內容改變才會報讀） -->
@@ -50,7 +51,11 @@
             >
               {{ speaker }}
             </p>
-            <p v-else-if="npcName" class="text-elder-aux font-bold text-island-muted">
+            <p
+              v-else-if="npcName"
+              data-testid="npc-name"
+              class="text-elder-aux font-bold text-island-muted"
+            >
               {{ npcName }}
             </p>
             <!-- 字一個一個跑（規格修訂 3），報讀器讀上面那一行整句 -->
@@ -245,7 +250,7 @@
         <span class="text-elder-aux font-bold text-island-accent">{{ hint }}</span>
       </button>
       <!-- #233 釣點的水邊：橫條是「釣點」＋說明＋「釣魚」按鈕（按了發出 activate，由上層叫 3D 畫面甩竿） -->
-      <div v-else data-testid="spot-prompt" :class="bannerClass">
+      <div v-else-if="beach" data-testid="spot-prompt" :class="bannerClass">
         <span class="text-elder-body font-extrabold">{{ beachName }}</span>
         <span
           v-if="bite"
@@ -268,6 +273,17 @@
           {{ CAST_LABEL }}
         </button>
       </div>
+      <!-- #243 在叔叔旁邊（不在水邊）：橫條是「釣魚的叔叔」＋操作說明，點了發出 activate -->
+      <button
+        v-else
+        type="button"
+        data-testid="spot-prompt"
+        :class="bannerClass"
+        @click="emit('activate')"
+      >
+        <span class="text-elder-body font-extrabold">{{ UNCLE }}</span>
+        <span class="text-elder-aux font-bold text-island-accent">{{ hint }}</span>
+      </button>
     </div>
 
     <ResultDetailDialog
@@ -322,6 +338,9 @@ const props = defineProps({
   answer: { type: Object, default: null },
   // #243 在自己的部落收進圖鑑後網袋變空了
   netEmptied: { type: Boolean, default: false },
+  // #243 在叔叔旁邊（不在水邊）；uncleTalk 叔叔說的幾句 { key, lines }（沒在跟叔叔說話為 null）
+  uncleNear: { type: Boolean, default: false },
+  uncleTalk: { type: Object, default: null },
 })
 // change：在自己的部落把那一題改成多數 { question, value }；record：記下或收進網袋的魚
 const emit = defineEmits(['activate', 'ask', 'beach-action', 'change', 'record'])
@@ -360,7 +379,8 @@ const UNCLE = '釣魚的叔叔'
 const TYPING_INTERVAL_MS = 50
 // 對話的步驟：① 問好、② 你好、③ 選魚、④ 問、⑤ 講那條魚
 // #243 ② 之後多了 chat 家人閒聊、reply 玩家回答，接著 pick 選魚（有魚）或 noFish 叫你去海邊；netEmptied 網袋空了
-// #232 海邊：found 找到一條魚、empty 海裡沒有魚；#243 uncleAsk 叔叔問認不認得、result 選了之後叔叔接著說
+// #232 海邊：found 找到一條魚、empty 海裡沒有魚；#243 uncleAsk 叔叔問認不認得、result 選了之後叔叔接著說、
+// uncleTalk 叔叔的教學或再找他聊
 const STEPS = {
   greet: 'greet',
   hello: 'hello',
@@ -375,14 +395,17 @@ const STEPS = {
   empty: 'empty',
   uncleAsk: 'uncleAsk',
   result: 'result',
+  uncleTalk: 'uncleTalk',
 }
 const bannerClass =
   'pointer-events-auto flex w-full max-w-xl flex-wrap items-center justify-between gap-x-4 gap-y-1 rounded-island bg-white px-4 py-2.5 text-left shadow-lg'
 const actionButton =
   'flex min-h-touch-primary items-center justify-center rounded-island border-2 border-island-line bg-white px-4 text-elder-body font-bold'
 
-// 有家人的地點或釣點的水邊才有提示（同時只會有一個）
-const active = computed(() => Boolean(props.spot) || props.beach)
+// 有家人的地點、釣點的水邊、叔叔旁邊才有提示（同時只會有一個）；跟叔叔說話時也有對話框
+const active = computed(
+  () => Boolean(props.spot) || props.beach || props.uncleNear || props.uncleTalk !== null
+)
 // 家人的橫條：電腦按空白鍵；觸控裝置點那位家人
 const hint = computed(() => (props.touch ? '點一下對方' : '按空白鍵'))
 // 玩家帶了什麼：網袋有魚、只有圖鑑、都沒有（軟刪除的魚不在 fish 裡）
@@ -393,6 +416,7 @@ const carrying = computed(() => {
 
 // 打開時的第一句：家人是 ① 問好；海邊依找到的結果
 function firstStep() {
+  if (props.uncleTalk) return STEPS.uncleTalk
   if (props.spot || !props.caught) return STEPS.greet
   if (props.caught.result) return STEPS.result
   if (!props.caught.fish) return STEPS.empty
@@ -402,6 +426,8 @@ function firstStep() {
 const step = ref(firstStep())
 // result 這一步說到第幾句
 const resultIndex = ref(0)
+// uncleTalk 這一步說到第幾句
+const uncleIndex = ref(0)
 const askedId = ref(null)
 const askedFish = computed(() => props.fish.find((item) => item.id === askedId.value) ?? null)
 const showsAskedPhoto = computed(
@@ -424,9 +450,10 @@ const whoSaidButton = ref(null)
 // 這一步的那一句：①④ 玩家說、②③⑤ 家人說
 const isPlayerStep = computed(() => [STEPS.greet, STEPS.ask, STEPS.reply].includes(step.value))
 // 說話的人：家人是這一件的稱呼；海邊叔叔說的句子是「釣魚的叔叔」，找到魚、沒有魚是旁白
+const UNCLE_STEPS = [STEPS.uncleAsk, STEPS.result, STEPS.uncleTalk]
 const npcName = computed(() => {
-  if (props.spot) return props.spot.npc
-  return step.value === STEPS.uncleAsk || step.value === STEPS.result ? UNCLE : null
+  if (UNCLE_STEPS.includes(step.value)) return UNCLE
+  return props.spot ? props.spot.npc : null
 })
 const line = computed(() => {
   switch (step.value) {
@@ -450,6 +477,8 @@ const line = computed(() => {
       return props.answer?.line ?? ''
     case STEPS.result:
       return props.caught?.result?.[resultIndex.value] ?? ''
+    case STEPS.uncleTalk:
+      return props.uncleTalk?.lines[uncleIndex.value] ?? ''
     default:
       return BEACH_LINES[step.value]
   }
@@ -528,6 +557,11 @@ function next() {
     step.value = STEPS.uncleAsk
   } else if (step.value === STEPS.result && resultIndex.value < props.caught.result.length - 1) {
     resultIndex.value += 1
+  } else if (
+    step.value === STEPS.uncleTalk &&
+    uncleIndex.value < props.uncleTalk.lines.length - 1
+  ) {
+    uncleIndex.value += 1
   } else {
     emit('activate')
   }
@@ -536,12 +570,22 @@ defineExpose({ next })
 
 // 關掉對話框或換到別的地方：下次從 ① 重新開始。
 // 各值分開比對：caught 會跟著網袋、圖鑑重新算出新的物件，只有 key 換了才是換內容（#243）
-watch([() => props.open, () => props.spot, () => props.beach, () => props.caught?.key], () => {
-  step.value = firstStep()
-  resultIndex.value = 0
-  askedId.value = null
-  detailOpen.value = false
-})
+watch(
+  [
+    () => props.open,
+    () => props.spot,
+    () => props.beach,
+    () => props.caught?.key,
+    () => props.uncleTalk?.key,
+  ],
+  () => {
+    step.value = firstStep()
+    resultIndex.value = 0
+    uncleIndex.value = 0
+    askedId.value = null
+    detailOpen.value = false
+  }
+)
 
 // 在自己的部落收進圖鑑、網袋變空：家人接著說網袋空了，再按一下關掉
 watch(
