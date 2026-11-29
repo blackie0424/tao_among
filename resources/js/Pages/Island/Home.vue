@@ -410,6 +410,7 @@ function loadRecord(id) {
 
 // 每次甩竿都釣一條新的：上一條還沒選就當成放回海裡（AC 4）
 function openBeach() {
+  beachLimited.value = false
   showCaught({ id: pickFish({ fishIds: props.island_fish.map((fish) => fish.id) }) })
 }
 
@@ -445,7 +446,7 @@ function reloadNet(done) {
 // 送出的結果（AC 6a）：成功或被拒（驗證錯誤）時回應已帶回網袋與圖鑑；
 // 其餘（被限流、逾時、網路中斷、伺服器錯誤）回應沒帶清單，重新取網袋與圖鑑，依實際狀態決定
 // （被限流確定沒寫入，但別的分頁可能改過網袋）。
-// onFinish 收到 'done' 成功、{ rejected } 被拒、{ reloaded } 重新取完（reloaded 是取得到沒有）
+// onFinish 收到 'done' 成功、{ rejected } 被拒、{ reloaded, limited } 重新取完（取得到沒有、是不是被限流）
 function writeNet(method, id, onFinish) {
   let outcome = null
   const options = {
@@ -456,7 +457,8 @@ function writeNet(method, id, onFinish) {
     onError: (errors) => (outcome = { rejected: errors.fish ?? null }),
     onFinish: () => {
       if (outcome === null) {
-        reloadNet((ok) => onFinish({ reloaded: ok }))
+        const limited = waitSeconds.value > 0
+        reloadNet((ok) => onFinish({ reloaded: ok, limited }))
         return
       }
       netUnknown.value = false
@@ -472,11 +474,13 @@ function writeNet(method, id, onFinish) {
 function putInNet(id) {
   netting.value = true
   beachNoticeText.value = null
+  beachLimited.value = false
   const netted = () => {
     showCaught({ id, result: netFull.value ? [UNCLE_NETTED, UNCLE_NET_FULL] : [UNCLE_NETTED] })
   }
   const settle = (outcome) => {
     netting.value = false
+    beachLimited.value = outcome.limited === true
     if (outcome === 'done' || (outcome.reloaded && inNet(id))) {
       netted()
     } else if ('rejected' in outcome) {
@@ -491,27 +495,32 @@ function putInNet(id) {
 // 資訊區的「放回海裡」（已決 1）
 const netBusy = ref(false)
 const netNotice = ref(null)
+// 放回海裡被限流：不論重新取的結果，倒數都要顯示（AC 6a）
+const netLimited = ref(false)
 const netNoticeText = computed(() => {
-  if (netNotice.value === null) return null
-  if (waitSeconds.value > 0) return `送出太多次了，請等 ${waitSeconds.value} 秒再試`
+  if (netLimited.value && waitSeconds.value > 0) return rateLimitText(waitSeconds.value)
   return netNotice.value
 })
 function releaseFromNet(id) {
   netBusy.value = true
   netNotice.value = null
+  netLimited.value = false
   writeNet('delete', id, (outcome) => {
     netBusy.value = false
+    netLimited.value = outcome.limited === true
     if (outcome.reloaded && inNet(id)) netNotice.value = NOT_RELEASED
   })
 }
 
-// 「這條你認得嗎？」下面的提示：被限流時是倒數
+// 「這條你認得嗎？」與叔叔接話下面的提示：被限流時是倒數（放進網袋被限流後，別的分頁已放進而接到成功的話也照樣顯示）
+const beachLimited = ref(false)
 const beachNotice = computed(() => {
-  if (waitSeconds.value > 0 && caught.value?.result === null) {
-    return `送出太多次了，請等 ${waitSeconds.value} 秒再試`
+  if (waitSeconds.value > 0 && (caught.value?.result === null || beachLimited.value)) {
+    return rateLimitText(waitSeconds.value)
   }
   return beachNoticeText.value
 })
+const rateLimitText = (seconds) => `送出太多次了，請等 ${seconds} 秒再試`
 
 // ── 記錄視窗與圖鑑（#232）──
 // 寫入（記錄、收進圖鑑）後重新拿的資料：對話框、細節視窗、圖鑑都用新的
@@ -636,7 +645,7 @@ function forgetChangeError() {
 // 限流倒數：魚島的寫入共用同一個限流，「改成…」、網袋、收進圖鑑都看這一個
 const { waitSeconds } = useRateLimitCountdown()
 const changeNotice = computed(() => {
-  if (waitSeconds.value > 0) return `送出太多次了，請等 ${waitSeconds.value} 秒再試`
+  if (waitSeconds.value > 0) return rateLimitText(waitSeconds.value)
   return changeError.value
 })
 // 自己部落這條魚的記錄：圖鑑裡有就用圖鑑的；網袋裡還沒收進圖鑑的用載入的記錄；都沒有當成沒記

@@ -1553,6 +1553,8 @@ describe('Island/Home 地圖頁', () => {
       reload.onSuccess()
       reload.onFinish()
       await flushPromises()
+      // 限流的倒數照樣顯示（再審第 1 項）；字跑完要快轉時間，倒數會結束，所以先看
+      expect(beachNoticeOf(wrapper)).toBe('送出太多次了，請等 30 秒再試')
       await finishTyping()
 
       expect(npcLine(wrapper)).toBe('放進網袋了，帶回去問家裡的人。')
@@ -1616,6 +1618,25 @@ describe('Island/Home 地圖頁', () => {
 
       expect(netArea(wrapper).text()).toContain('讀不到網袋，請稍後再試')
       expect(netArea(wrapper).text()).not.toMatch(/\d \/ 3/)
+      // 限流的倒數照樣顯示（再審第 1 項）
+      expect(netArea(wrapper).text()).toContain('送出太多次了，請等 30 秒再試')
+    })
+
+    it('#243 放回海裡被限流、別的分頁已經放回那條：數字照取回的清單，限流倒數照樣顯示（再審第 1 項）', async () => {
+      const wrapper = await mountPage({ net: [14, 2] })
+
+      await netArea(wrapper).findAll('[data-testid="net-release"]')[1].trigger('click')
+      limitedBy(20)
+      inertia.delete.mock.calls.at(-1)[1].onFinish()
+      await flushPromises()
+      const reload = inertia.reload.mock.calls.at(-1)[0]
+      await wrapper.setProps({ net: [14] })
+      reload.onSuccess()
+      reload.onFinish()
+      await flushPromises()
+
+      expect(netArea(wrapper).text()).toContain('網袋 1 / 3')
+      expect(netArea(wrapper).text()).toContain('送出太多次了，請等 20 秒再試')
     })
 
     it('#243 放進結果不知道（逾時）：重新取網袋與圖鑑，取回有這條就當成已放進（AC 6a）', async () => {

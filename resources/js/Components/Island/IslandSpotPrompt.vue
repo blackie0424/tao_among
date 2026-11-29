@@ -80,14 +80,6 @@
                 >
                   圖鑑裡已經有這條（第 {{ caught.collectedNumber }} 條）
                 </p>
-                <p
-                  v-if="beachNotice"
-                  data-testid="beach-notice"
-                  role="alert"
-                  class="mt-2 text-elder-body font-bold text-red-700"
-                >
-                  {{ beachNotice }}
-                </p>
                 <div
                   v-if="!typing && beachActions"
                   data-testid="beach-actions"
@@ -106,6 +98,16 @@
                 </div>
               </template>
             </template>
+
+            <!-- #243 放進網袋的結果或限流倒數：叔叔問「這條你認得嗎？」與接話時都顯示 -->
+            <p
+              v-if="beachNotice && (step === STEPS.uncleAsk || step === STEPS.result)"
+              data-testid="beach-notice"
+              role="alert"
+              class="mt-2 text-elder-body font-bold text-red-700"
+            >
+              {{ beachNotice }}
+            </p>
 
             <!-- 句子跑完才出現：③ 的照片、⑤ 的按鈕 -->
             <template v-if="!typing">
