@@ -1,0 +1,253 @@
+<?php
+
+use App\Models\Fish;
+use App\Models\FishTribeResponse;
+use App\Models\IslandCharacter;
+use App\Models\IslandCollectedFish;
+use App\Models\IslandNetFish;
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Carbon;
+
+uses(RefreshDatabase::class);
+
+// #243：網袋——釣起不認得的魚放進網袋（最多 3 條、存伺服器），帶回部落問，收進圖鑑時離開網袋
+
+function netPlayer(string $tribe = 'yayo', string $name = '阿海'): User
+{
+    $user = User::factory()->create();
+    IslandCharacter::create(['user_id' => $user->id, 'name' => $name, 'tribe' => $tribe]);
+
+    return $user;
+}
+
+function netCharacterOf(User $user): IslandCharacter
+{
+    return IslandCharacter::where('user_id', $user->id)->firstOrFail();
+}
+
+function putInNet(User $user, int $fishId)
+{
+    return test()->actingAs($user)->post("/island/net/{$fishId}");
+}
+
+function releaseFromNet(User $user, int $fishId)
+{
+    return test()->actingAs($user)->delete("/island/net/{$fishId}");
+}
+
+function netFishIds(User $user): array
+{
+    return IslandNetFish::where('island_character_id', netCharacterOf($user)->id)->orderBy('id')->pluck('fish_id')->all();
+}
+
+function netAt(User $user, Fish $fish, string $at): void
+{
+    IslandNetFish::create(['island_character_id' => netCharacterOf($user)->id, 'fish_id' => $fish->id, 'netted_at' => $at]);
+}
+
+// AC 1：放進網袋
+
+it('#243 放進網袋：記下放進的時間、回上一頁', function () {
+    Carbon::setTestNow('2026-11-29 09:00:00');
+    $player = netPlayer();
+    $fish = Fish::factory()->create();
+
+    putInNet($player, $fish->id)->assertRedirect()->assertSessionHasNoErrors();
+
+    $row = IslandNetFish::firstOrFail();
+    expect($row->island_character_id)->toBe(netCharacterOf($player)->id)
+        ->and($row->fish_id)->toBe($fish->id)
+        ->and($row->netted_at->toDateTimeString())->toBe('2026-11-29 09:00:00');
+});
+
+it('#243 網袋已有 3 條：拒收，訊息「網袋滿了，先回部落問問看」', function () {
+    $player = netPlayer();
+    foreach (Fish::factory()->count(3)->create() as $fish) {
+        netAt($player, $fish, '2026-11-29 08:00:00');
+    }
+    $fourth = Fish::factory()->create();
+
+    putInNet($player, $fourth->id)->assertSessionHasErrors(['fish' => '網袋滿了，先回部落問問看']);
+
+    expect(netFishIds($player))->not->toContain($fourth->id)
+        ->and(count(netFishIds($player)))->toBe(3);
+});
+
+it('#243 網袋裡被軟刪除的魚不佔容量：另外 2 條加上軟刪除的 1 條時還能放', function () {
+    $player = netPlayer();
+    [$a, $b, $c] = Fish::factory()->count(3)->create()->all();
+    foreach ([$a, $b, $c] as $fish) {
+        netAt($player, $fish, '2026-11-29 08:00:00');
+    }
+    $c->delete();
+    $fourth = Fish::factory()->create();
+
+    putInNet($player, $fourth->id)->assertSessionHasNoErrors();
+
+    expect(netFishIds($player))->toContain($fourth->id);
+});
+
+it('#243 同一條魚已在網袋：不重複、不改放進的時間', function () {
+    $player = netPlayer();
+    $fish = Fish::factory()->create();
+    netAt($player, $fish, '2026-11-29 08:00:00');
+    Carbon::setTestNow('2026-11-29 09:00:00');
+
+    putInNet($player, $fish->id)->assertSessionHasNoErrors();
+
+    expect(IslandNetFish::count())->toBe(1)
+        ->and(IslandNetFish::first()->netted_at->toDateTimeString())->toBe('2026-11-29 08:00:00');
+});
+
+it('#243 網袋滿了時再放已在網袋的那條：不算新的一條，不拒收', function () {
+    $player = netPlayer();
+    $fish = Fish::factory()->count(3)->create();
+    foreach ($fish as $one) {
+        netAt($player, $one, '2026-11-29 08:00:00');
+    }
+
+    putInNet($player, $fish[0]->id)->assertSessionHasNoErrors();
+
+    expect(IslandNetFish::count())->toBe(3);
+});
+
+it('#243 軟刪除的魚不能放進網袋', function () {
+    $player = netPlayer();
+    $fish = Fish::factory()->create();
+    $fish->delete();
+
+    putInNet($player, $fish->id)->assertNotFound();
+
+    expect(IslandNetFish::count())->toBe(0);
+});
+
+it('#243 沒有角色的使用者不能放進網袋（先去設角色）', function () {
+    $user = User::factory()->create();
+    $fish = Fish::factory()->create();
+
+    test()->actingAs($user)->post("/island/net/{$fish->id}")->assertRedirect(route('island.character'));
+
+    expect(IslandNetFish::count())->toBe(0);
+});
+
+it('#243 沒登入不能放進網袋（先去設角色）', function () {
+    $fish = Fish::factory()->create();
+
+    test()->post("/island/net/{$fish->id}")->assertRedirect(route('island.character'));
+
+    expect(IslandNetFish::count())->toBe(0);
+});
+
+it('#243 只放進自己角色的網袋：別人滿了不影響我，別人的網袋不變', function () {
+    $player = netPlayer('yayo', '甲');
+    $other = netPlayer('yayo', '乙');
+    foreach (Fish::factory()->count(3)->create() as $fish) {
+        netAt($other, $fish, '2026-11-29 08:00:00');
+    }
+    $mine = Fish::factory()->create();
+
+    putInNet($player, $mine->id)->assertSessionHasNoErrors();
+
+    expect(netFishIds($player))->toBe([$mine->id])
+        ->and(count(netFishIds($other)))->toBe(3);
+});
+
+// AC 6：放回海裡（已決 1）
+
+it('#243 放回海裡：那條離開網袋、回上一頁；不在網袋時不做事', function () {
+    $player = netPlayer();
+    [$a, $b] = Fish::factory()->count(2)->create()->all();
+    netAt($player, $a, '2026-11-29 08:00:00');
+    netAt($player, $b, '2026-11-29 08:05:00');
+
+    releaseFromNet($player, $a->id)->assertRedirect()->assertSessionHasNoErrors();
+    releaseFromNet($player, $a->id)->assertRedirect()->assertSessionHasNoErrors();
+
+    expect(netFishIds($player))->toBe([$b->id]);
+});
+
+it('#243 放回海裡只動自己的網袋', function () {
+    $player = netPlayer('yayo', '甲');
+    $other = netPlayer('yayo', '乙');
+    $fish = Fish::factory()->create();
+    netAt($other, $fish, '2026-11-29 08:00:00');
+
+    releaseFromNet($player, $fish->id)->assertRedirect();
+
+    expect(netFishIds($other))->toBe([$fish->id]);
+});
+
+// AC 2：收進圖鑑時離開網袋
+
+it('#243 收進圖鑑成功：那條魚同時離開網袋', function () {
+    $player = netPlayer('yayo');
+    $fish = Fish::factory()->create();
+    netAt($player, $fish, '2026-11-29 08:00:00');
+    FishTribeResponse::create(['user_id' => $player->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'food_category' => 'oyod']);
+
+    test()->actingAs($player)->post("/island/collection/{$fish->id}")->assertSessionHasNoErrors();
+
+    expect(netFishIds($player))->toBe([])
+        ->and(IslandCollectedFish::where('fish_id', $fish->id)->exists())->toBeTrue();
+});
+
+it('#243 收進圖鑑被拒（自己部落沒有回答）：網袋不變', function () {
+    $player = netPlayer('yayo');
+    $fish = Fish::factory()->create();
+    netAt($player, $fish, '2026-11-29 08:00:00');
+
+    test()->actingAs($player)->post("/island/collection/{$fish->id}")->assertSessionHasErrors('fish');
+
+    expect(netFishIds($player))->toBe([$fish->id]);
+});
+
+it('#243 已在圖鑑的魚再收一次：離開網袋，收集時間不變', function () {
+    $player = netPlayer('yayo');
+    $fish = Fish::factory()->create();
+    IslandCollectedFish::create(['island_character_id' => netCharacterOf($player)->id, 'fish_id' => $fish->id, 'collected_at' => '2026-11-28 10:00:00']);
+    netAt($player, $fish, '2026-11-29 08:00:00');
+    FishTribeResponse::create(['user_id' => $player->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'food_category' => 'oyod']);
+    Carbon::setTestNow('2026-11-29 09:00:00');
+
+    test()->actingAs($player)->post("/island/collection/{$fish->id}")->assertSessionHasNoErrors();
+
+    expect(netFishIds($player))->toBe([])
+        ->and(IslandCollectedFish::first()->collected_at->toDateTimeString())->toBe('2026-11-28 10:00:00');
+});
+
+it('#243 魚被硬刪除：網袋那一筆跟著刪除', function () {
+    $player = netPlayer();
+    $fish = Fish::factory()->create();
+    netAt($player, $fish, '2026-11-29 08:00:00');
+
+    $fish->forceDelete();
+
+    expect(IslandNetFish::count())->toBe(0);
+});
+
+// AC 3：主畫面帶網袋清單
+
+function netHomeProps(User $user): array
+{
+    return test()->actingAs($user)->get('/island')->assertOk()->inertiaProps();
+}
+
+it('#243 /island 帶網袋：依放進的時間排（同時間依編號），不列軟刪除的魚', function () {
+    $player = netPlayer();
+    [$a, $b, $c] = Fish::factory()->count(3)->create()->all();
+    netAt($player, $b, '2026-11-29 08:00:00');
+    netAt($player, $c, '2026-11-29 09:00:00');
+    netAt($player, $a, '2026-11-29 08:00:00');
+    $c->delete();
+
+    expect(netHomeProps($player)['net'])->toBe([$b->id, $a->id]);
+});
+
+it('#243 /island 的網袋只有自己角色的；沒放過是空的', function () {
+    $player = netPlayer('yayo', '甲');
+    $other = netPlayer('yayo', '乙');
+    netAt($other, Fish::factory()->create(), '2026-11-29 08:00:00');
+
+    expect(netHomeProps($player)['net'])->toBe([]);
+});

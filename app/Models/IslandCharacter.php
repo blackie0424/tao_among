@@ -15,6 +15,9 @@ class IslandCharacter extends Model
 {
     public const NAME_MAX_LENGTH = 20;
 
+    /** #243 網袋最多放幾條魚（chung 於 Discord 確認） */
+    public const NET_CAPACITY = 3;
+
     /** 沒登入的人設角色時建立的訪客帳號，users.source 的值；分辨訪客一律看這個 */
     public const GUEST_SOURCE = 'island_guest';
 
@@ -51,9 +54,53 @@ class IslandCharacter extends Model
                 'created_at' => now(),
                 'updated_at' => now(),
             ]]);
+            // #243 收進圖鑑的魚離開網袋（已經收過、重複呼叫時也是）
+            $this->netFish()->where('fish_id', $fish->id)->delete();
 
             return true;
         });
+    }
+
+    /** #243 網袋：釣起、還不認得、帶回部落問的魚 */
+    public function netFish(): HasMany
+    {
+        return $this->hasMany(IslandNetFish::class);
+    }
+
+    /**
+     * #243 放進網袋：滿了（未軟刪除的魚已有 NET_CAPACITY 條）回傳 false；
+     * 已經在網袋的不變（不重複、不改放進的時間，也不算新的一條）。
+     */
+    public function putInNet(Fish $fish): bool
+    {
+        // 鎖住角色那一列再數：兩個分頁同時放進時，後到的要等先到的提交後才數，不會超過容量
+        return DB::transaction(function () use ($fish) {
+            self::whereKey($this->id)->lockForUpdate()->first();
+            if ($this->netFish()->where('fish_id', $fish->id)->exists()) {
+                return true;
+            }
+            if ($this->netFish()->whereHas('fish')->count() >= self::NET_CAPACITY) {
+                return false;
+            }
+            IslandNetFish::create(['island_character_id' => $this->id, 'fish_id' => $fish->id, 'netted_at' => now()]);
+
+            return true;
+        });
+    }
+
+    /**
+     * #243 網袋清單：魚編號，依放進的時間（同時間依網袋紀錄編號）排，軟刪除的魚不列。
+     *
+     * @return list<int>
+     */
+    public function net(): array
+    {
+        return $this->netFish()
+            ->whereHas('fish')
+            ->orderBy('netted_at')
+            ->orderBy('id')
+            ->pluck('fish_id')
+            ->all();
     }
 
     /**
