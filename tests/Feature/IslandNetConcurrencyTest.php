@@ -30,3 +30,22 @@ it('#243 網袋剩一格時同時放進兩條：只有一條成功，網袋最�
 
     expect(IslandNetFish::where('island_character_id', $character->id)->count())->toBe(3);
 });
+
+// #247 AC 3：拿出時先鎖角色那一列再挑最早的一格，兩個程序不會挑到同一格。
+it('#247 AC 3 同一條魚有兩格時同時拿出兩次：各拿一格，網袋空了', function () {
+    skipUnlessMysqlProcesses();
+    $user = User::factory()->create();
+    $character = IslandCharacter::create(['user_id' => $user->id, 'name' => '阿海', 'tribe' => 'yayo']);
+    $fish = Fish::factory()->create();
+    foreach (range(1, 2) as $ignored) {
+        IslandNetFish::create(['island_character_id' => $character->id, 'fish_id' => $fish->id, 'netted_at' => now()]);
+    }
+
+    $take = sprintf(
+        'App\Models\IslandCharacter::findOrFail(%d)->takeFromNet(%d);',
+        $character->id, $fish->id
+    );
+    runConcurrentWorkers([$take, $take]);
+
+    expect(IslandNetFish::where('island_character_id', $character->id)->count())->toBe(0);
+});
