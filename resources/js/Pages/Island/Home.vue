@@ -520,17 +520,22 @@ function putInNet(id) {
   netPosting.value = true
   beachNoticeText.value = null
   beachLimited.value = false
-  writeNet('post', id, (outcome) => {
-    netting.value = false
-    beachLimited.value = outcome.limited === true
-    if (outcome === 'done') {
-      showCaught({ id, result: netFull.value ? [NETTED_LINE, NET_FULL_LINE] : [NETTED_LINE] })
-    } else if ('rejected' in outcome) {
-      showCaught({ id, result: [outcome.rejected ?? NOT_NETTED] })
-    } else if (!outcome.limited) {
-      beachNoticeText.value = outcome.reloaded ? NET_UNSURE_PUT : NET_UNREADABLE
-    }
-  }, () => (netPosting.value = false))
+  writeNet(
+    'post',
+    id,
+    (outcome) => {
+      netting.value = false
+      beachLimited.value = outcome.limited === true
+      if (outcome === 'done') {
+        showCaught({ id, result: netFull.value ? [NETTED_LINE, NET_FULL_LINE] : [NETTED_LINE] })
+      } else if ('rejected' in outcome) {
+        showCaught({ id, result: [outcome.rejected ?? NOT_NETTED] })
+      } else if (!outcome.limited) {
+        beachNoticeText.value = outcome.reloaded ? NET_UNSURE_PUT : NET_UNREADABLE
+      }
+    },
+    () => (netPosting.value = false)
+  )
 }
 
 // 資訊區每一格的「放回海裡」：伺服器拿出這條魚最早放進的一格（#247 AC 3、6）
