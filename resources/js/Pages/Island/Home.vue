@@ -49,6 +49,7 @@
         :uncle-talk="uncleTalk"
         @activate="toggleDialog"
         @ask="markHeard"
+        @answered="takeAfterAnswer"
         @beach-action="onBeachAction"
         @change="changeToMajority"
         @record="showRecord(askedId)"
@@ -230,7 +231,7 @@ const isTouch = window.matchMedia?.('(pointer: coarse)').matches ?? false
 // 跟著 island_fish 更新（寫入後 partial reload 拿到新的結果、照片）
 const fishById = computed(() => new Map(props.island_fish.map((fish) => [fish.id, fish])))
 // #232 可以問的魚：#243 起網袋的魚排前面、接著圖鑑依編號（同一條只列一次）；
-// has_detail 是這一戶所在部落有沒有說法（給「誰說的？」）
+// has_detail 是這一戶所在部落有沒有說法（給「誰說的？」）；#247 net_count 是這條在網袋的格數（照片列「網袋 ×K」）
 const currentSpotFish = computed(() => {
   const tribe = reachedSpot.value?.tribe
   const ids = [...props.net, ...props.collection.map((entry) => entry.fish_id)].filter(
@@ -242,6 +243,7 @@ const currentSpotFish = computed(() => {
       ...fishById.value.get(id),
       has_detail: props.fish_speech[tribe]?.[id]?.has_detail === true,
       netted: inNet(id),
+      net_count: netCountOf(id),
     }))
 })
 
@@ -252,6 +254,7 @@ const currentHeard = computed(() => new Set(heardByTribe.value[reachedSpot.value
 function markHeard(id) {
   askedId.value = id
   forgetChangeError()
+  askRound += 1
   const tribe = reachedSpot.value.tribe
   heardByTribe.value = {
     ...heardByTribe.value,
@@ -264,7 +267,7 @@ function reachSpot(spot) {
   dialogOpen.value = false
 }
 
-// #243 問家人後網袋變空：家人接著說網袋空了（AC 8）
+// #243 問家人後網袋變空：家人接著說網袋空了（#247 AC 8：回答時拿出確定成功、取回的網袋是空的）
 const netEmptied = ref(false)
 
 // ── 海邊找魚（#232）、帶回去與網袋（#243、#247）──
@@ -285,7 +288,8 @@ const UNCLE_RELEASED = '放回去讓牠長大。'
 const netFish = computed(() =>
   props.net.filter((id) => fishById.value.has(id)).map((id) => fishById.value.get(id))
 )
-const inNet = (id) => netFish.value.some((fish) => fish.id === id)
+const netCountOf = (id) => netFish.value.filter((fish) => fish.id === id).length
+const inNet = (id) => netCountOf(id) > 0
 // 重新取網袋失敗：不知道網袋裡有什麼，不顯示數字、不當成空袋；容量由伺服器把關（AC 6a）
 const netUnknown = ref(false)
 const netFull = computed(() => !netUnknown.value && netFish.value.length >= NET_CAPACITY)
@@ -669,8 +673,9 @@ function forgetChangeError() {
 }
 // 限流倒數：魚島的寫入共用同一個限流，「改成…」、網袋、圖鑑都看這一個
 const { waitSeconds } = useRateLimitCountdown()
+// 回答時拿出被限流：倒數已寫在「沒從網袋拿出來」那一行，這裡不重複
 const changeNotice = computed(() => {
-  if (waitSeconds.value > 0) return rateLimitText(waitSeconds.value)
+  if (waitSeconds.value > 0 && !familyNetLimited.value) return rateLimitText(waitSeconds.value)
   return changeError.value
 })
 // 自己部落這條魚的記錄：用圖鑑的（#247 網袋的魚一定在圖鑑）；不在圖鑑當成沒記
@@ -680,8 +685,49 @@ const RECORD_FROM_ANSWER = '打開圖鑑寫'
 
 watch(dialogOpen, (open) => {
   netEmptied.value = false
-  if (!open) forgetChangeError()
+  if (!open) {
+    forgetChangeError()
+    askRound += 1
+  }
 })
+
+// ── #247 問網袋裡的魚：家人的回答出現時拿出一格（AC 8）──
+// 一次問答＝點一條魚、家人的回答出現；每換問一條或關掉對話框 askRound 加一，晚回來的結果只算原本那一次。
+// familyNet { round, text, limited }：確定沒拿出（被拒、被限流）或結果不知道時回答下方那一行
+const NOT_TAKEN = '沒從網袋拿出來'
+let askRound = 0
+const familyNet = ref(null)
+const familyNetNotice = computed(() => {
+  const entry = familyNet.value
+  if (!entry || entry.round !== askRound) return null
+  if (!entry.limited) return entry.text
+  return waitSeconds.value > 0 ? `${NOT_TAKEN}：${rateLimitText(waitSeconds.value)}` : NOT_TAKEN
+})
+const familyNetLimited = computed(
+  () => familyNetNotice.value !== null && familyNet.value.limited === true
+)
+
+// 不自動重送（質疑 2）；網袋確定空了才讓家人接「網袋空了」，結果不知道時不推測成敗（AC 6a）
+function takeAfterAnswer(id) {
+  if (!inNet(id)) return
+  const round = askRound
+  familyNet.value = null
+  writeNet('delete', id, (outcome) => {
+    if (round !== askRound) return
+    if (outcome === 'done') {
+      netEmptied.value = netFish.value.length === 0
+    } else if ('rejected' in outcome) {
+      familyNet.value = {
+        round,
+        text: outcome.rejected ? `${NOT_TAKEN}：${outcome.rejected}` : NOT_TAKEN,
+      }
+    } else if (outcome.limited) {
+      familyNet.value = { round, limited: true }
+    } else {
+      familyNet.value = { round, text: outcome.reloaded ? NET_UNSURE_TAKE : NET_UNREADABLE }
+    }
+  })
+}
 
 const answer = computed(() => {
   const id = askedId.value
@@ -709,6 +755,7 @@ const answer = computed(() => {
           })
         : null,
     recordLabel: isCollected(id) ? RECORD_FROM_ANSWER : null,
+    netNotice: familyNetNotice.value,
   }
 })
 

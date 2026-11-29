@@ -4,14 +4,14 @@
        點橫條發出 activate，由上層切換 open。
        #216：對話一句一句來（規格修訂 1）：① 玩家問好 → ② 家人「{角色名}，你好」→ ③「你想認識哪一條魚？」＋照片
        → 點照片 ④ 玩家「ikongo o ya?」→ ⑤ 家人講那條魚。
-       #232：③ 是「你帶了什麼魚來？」＋玩家自己的魚；⑤ 是 answer（家人回答、並排、可以改成多數或記下來，發出 change／record）；
+       #232：③ 是「你帶了什麼魚來？」＋玩家自己的魚；⑤ 是 answer（家人回答、並排、可以改成多數或打開圖鑑寫，發出 change／record）；
        玩家沒有魚時 ② 提醒先去海邊找魚。①②④ 按空白鍵或點對話框空白的地方是下一句，③⑤ 是關掉（發出 activate）
        #232：在海邊（beach）時，對話是找到一條魚＋照片；
        #233 起海邊是釣點的水邊，橫條是「釣點」＋說明＋「釣魚」按鈕；
        #243：找到魚之後釣魚的叔叔問話＋按鈕（發出 beach-action），選了之後叔叔接著說 caught.result 的幾句；
        #247：叔叔問「這條要帶回去嗎？」＋「帶回去」「放回海裡」；照片下一行是釣起時記進圖鑑的結果（catchNotice）；
        家人打完招呼先閒聊：② 你好 → ③ 家人問去過海邊沒 → ④ 玩家依網袋、圖鑑回答 → ⑤ 家人「拿給我看看。」＋照片（或叫你去海邊）；
-       問完家人後網袋變空（netEmptied）時，家人接著說網袋空了；
+       #247 問網袋裡的魚，回答出現時從網袋拿出一格；拿出後網袋變空（netEmptied）時，回答之後家人接著說網袋空了；
        在叔叔旁邊（uncleNear）時橫條是「釣魚的叔叔」，uncleTalk 是叔叔說的幾句（第一次到釣點的教學、再找他聊） -->
   <div>
     <!-- 螢幕報讀器只讀這一行的整句（規格修訂 3）。這一行一直都在、對話框沒開時是空的，
@@ -154,6 +154,14 @@
                 </tbody>
               </table>
               <p
+                v-if="step === STEPS.answer && answer?.netNotice"
+                data-testid="family-net-notice"
+                role="alert"
+                class="mt-2 text-elder-body font-bold text-red-700"
+              >
+                {{ answer.netNotice }}
+              </p>
+              <p
                 v-if="step === STEPS.answer && answer?.notice"
                 data-testid="change-notice"
                 role="alert"
@@ -215,12 +223,7 @@
                 >
                   問別條
                 </button>
-                <button
-                  type="button"
-                  data-testid="answer-done"
-                  :class="actionButton"
-                  @click="emit('activate')"
-                >
+                <button type="button" data-testid="answer-done" :class="actionButton" @click="next">
                   好
                 </button>
               </div>
@@ -329,16 +332,18 @@ const props = defineProps({
   netFull: { type: Boolean, default: false },
   // #232 ⑤ 家人的回答：{ line 家人說的話, rows 並排（這個部落有說法時；否則 null）, ownTribe 是不是玩家自己的部落,
   // recordLabel 回答下方的記錄按鈕「打開圖鑑寫」（#247 那條魚在圖鑑時；否則 null）,
-  // busy 正在改記錄或被限流, notice 改記錄的錯誤或倒數 }
+  // busy 正在改記錄或被限流, notice 改記錄的錯誤或倒數,
+  // netNotice #247 回答時從網袋拿出一格的結果（「沒從網袋拿出來」等；沒有為 null）}
   answer: { type: Object, default: null },
-  // #243 問完家人後網袋變空了
+  // #243 問完家人後網袋變空了（#247 拿出確定成功、取回的網袋是空的）
   netEmptied: { type: Boolean, default: false },
   // #243 在叔叔旁邊（不在水邊）；uncleTalk 叔叔說的幾句 { key, lines }（沒在跟叔叔說話為 null）
   uncleNear: { type: Boolean, default: false },
   uncleTalk: { type: Object, default: null },
 })
-// change：在自己的部落把那一題改成多數 { question, value }；record：打開那條魚的記錄視窗
-const emit = defineEmits(['activate', 'ask', 'beach-action', 'change', 'record'])
+// change：在自己的部落把那一題改成多數 { question, value }；record：打開那條魚的記錄視窗；
+// answered：家人的回答出現了（魚編號，#247 一次問答只發一次）
+const emit = defineEmits(['activate', 'answered', 'ask', 'beach-action', 'change', 'record'])
 
 // 玩家問「這是什麼？」的族語
 const ASK = 'ikongo o ya?'
@@ -542,8 +547,10 @@ const NEXT_STEP = {
 }
 
 // 這一步之後的下一步；沒有下一步（要關掉）為 null
+// #247 回答之後網袋空了（拿出確定成功）：家人接著說網袋空了，再按一下才關掉
 function stepAfter(current) {
   if (current === STEPS.reply) return props.fish.length ? STEPS.pick : STEPS.noFish
+  if (current === STEPS.answer && props.netEmptied) return STEPS.netEmptied
   return NEXT_STEP[current] ?? null
 }
 
@@ -566,8 +573,13 @@ function next() {
   }
   if (nextLineInStep()) return
   const following = stepAfter(step.value)
-  if (following) step.value = following
-  else emit('activate')
+  if (!following) {
+    emit('activate')
+    return
+  }
+  step.value = following
+  // 只在從 ④ 換到 ⑤ 時發一次：之後整句顯示、重繪、看並排都不會再換到這一步（#247 AC 8）
+  if (following === STEPS.answer) emit('answered', askedId.value)
 }
 defineExpose({ next })
 
@@ -587,14 +599,6 @@ watch(
     uncleIndex.value = 0
     askedId.value = null
     detailOpen.value = false
-  }
-)
-
-// 問完家人網袋變空：家人接著說網袋空了，再按一下關掉
-watch(
-  () => props.netEmptied,
-  (emptied) => {
-    if (emptied && props.spot) step.value = STEPS.netEmptied
   }
 )
 
