@@ -255,6 +255,8 @@ function markHeard(id) {
   askedId.value = id
   forgetChangeError()
   askRound += 1
+  // 每次問答重新開始：只有這次拿出確定成功、網袋空了才接「網袋空了」（#247 AC 8）
+  netEmptied.value = false
   const tribe = reachedSpot.value.tribe
   heardByTribe.value = {
     ...heardByTribe.value,

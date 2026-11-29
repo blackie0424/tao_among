@@ -2457,6 +2457,25 @@ describe('Island/Home 地圖頁', () => {
         expect(npcLine(wrapper)).toBe('網袋空了，再去海邊看看吧。')
       })
 
+      it('拿出後網袋空了、接著問別條（圖鑑的魚，沒有拿出）：按「好」直接關掉，不說「網袋空了」（審查第 3 步）', async () => {
+        const wrapper = await mountAsking({ net: [2] })
+        await askInIvalino(wrapper, 0)
+        await wrapper.setProps({ net: [] })
+        deletes()[0][1].onSuccess()
+        deletes()[0][1].onFinish()
+        await flushPromises()
+
+        await dialogButton(wrapper, '問別條').trigger('click')
+        await finishTyping()
+        await askFish(wrapper, 1)
+        expect(deletes()).toHaveLength(1)
+        await dialogButton(wrapper, '好').trigger('click')
+        await finishTyping()
+
+        expect(dialog(wrapper).exists()).toBe(false)
+        expect(wrapper.text()).not.toContain('網袋空了')
+      })
+
       it('拿出後網袋還有魚：不說「網袋空了」，回答之後照常關掉', async () => {
         const wrapper = await mountAsking({ net: [2, 14] })
         await askInIvalino(wrapper, 0)
