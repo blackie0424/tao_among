@@ -769,7 +769,9 @@ function focusInDialog() {
   return Boolean(document.activeElement?.closest?.('[data-island-dialog], [role="dialog"]'))
 }
 
+// #243 記錄視窗開著時（蓋在家人對話框上），空白鍵不操作底下的對話，照瀏覽器原本的行為
 function onKeydown(event) {
+  if (recordTarget.value !== null) return
   if (event.key === ' ' && (currentSpot.value || reachedBeach.value !== null) && !focusInDialog()) {
     event.preventDefault()
     if (dialogOpen.value) {

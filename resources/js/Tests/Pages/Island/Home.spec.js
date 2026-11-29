@@ -2418,6 +2418,54 @@ describe('Island/Home 地圖頁', () => {
       expect(dialog(wrapper).exists()).toBe(false)
     })
 
+    it('#243 記錄視窗開著、焦點不在視窗裡：空白鍵不操作底下的家人對話（審查第 3 步）', async () => {
+      const wrapper = await mountAsking({ net: [1], collection: [] })
+      await reloadReturns(wrapper, answerFor(null))
+      await openPhotos('yayo')
+      await askFish(wrapper, 0)
+      const line = npcLine(wrapper)
+      await dialog(wrapper).get('[data-testid="record-asked"]').trigger('click')
+      await reloadReturns(wrapper, WITH_OPTIONS)
+      document.activeElement?.blur?.()
+
+      const event = await pressSpace()
+
+      expect(event.defaultPrevented).toBe(false)
+      expect(wrapper.find('[data-testid="record-panel"]').exists()).toBe(true)
+      expect(dialog(wrapper).exists()).toBe(true)
+      expect(npcLine(wrapper)).toBe(line)
+    })
+
+    it('#243 收進圖鑑後網袋變空、記錄視窗還開著：空白鍵不會在玩家看到前關掉「網袋空了」（審查第 3 步）', async () => {
+      const wrapper = await mountAsking({ net: [1], collection: [] })
+      await reloadReturns(wrapper, answerFor(null))
+      await openPhotos('yayo')
+      await askFish(wrapper, 0)
+      await dialog(wrapper).get('[data-testid="record-asked"]').trigger('click')
+      await reloadReturns(wrapper, WITH_OPTIONS)
+      await wrapper
+        .findAll('[data-testid="record-panel"] [data-testid="option"]')[0]
+        .trigger('click')
+      inertia.formPosts.at(-1).options.onSuccess()
+      await flushPromises()
+      const collect = inertia.post.mock.calls.at(-1)
+      await wrapper.setProps({ net: [], collection: [{ fish_id: 1, number: 1, my: {} }] })
+      collect[2].onSuccess()
+      collect[2].onFinish()
+      await flushPromises()
+      document.activeElement?.blur?.()
+
+      await pressSpace()
+      await pressSpace()
+      await wrapper
+        .findAll('[data-testid="record-panel"] button')
+        .find((b) => b.text() === '好了')
+        .trigger('click')
+      await finishTyping()
+
+      expect(npcLine(wrapper)).toBe('網袋空了，再去海邊看看吧。')
+    })
+
     it('#243 在別的部落問網袋的魚：不能記錄（AC 8）', async () => {
       const wrapper = await mountAsking({ net: [1] })
       await reloadReturns(wrapper, answerFor(null))
