@@ -173,7 +173,7 @@ const SEED_STEP = 7919
 const UINT32 = 2 ** 32
 
 /** 0～1 的亂數產生器（mulberry32），種子固定時結果固定 */
-function seededRandom(seed) {
+export function seededRandom(seed) {
   let state = seed >>> 0
   return () => {
     state = (state + 0x6d2b79f5) >>> 0

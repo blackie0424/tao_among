@@ -46,6 +46,7 @@ import {
 } from './fishingSpots'
 import { advanceCast, cancelCast, createCast, facingWhileCasting, startCast } from './fishingCast'
 import { createFishingGear } from './fishingGear'
+import { createSeaLife } from './seaLifeMeshes'
 import {
   clearInput,
   createMovementInput,
@@ -384,18 +385,19 @@ function createStatsReporter(onStats, governor) {
   }
 }
 
-/** 畫完一張之後：畫面變慢就降畫質，並回報目前的畫質與每秒張數 */
-function trackQuality(renderer, governor, reportStats, now, frame) {
+/** 畫完一張之後：畫面變慢就降畫質（釣點的魚影跟著減少，#244），並回報目前的畫質與每秒張數 */
+function trackQuality({ renderer, governor, seaLife }, reportStats, now, frame) {
   const lowered = sampleFrame(governor, now, frame)
   if (lowered) {
     renderer.setPixelRatio(pixelRatioFor(lowered, window.devicePixelRatio))
+    seaLife.setQuality(lowered)
   }
   if (!frame.interrupted) {
     reportStats(frame.frameMs)
   }
 }
 
-/** 場景裡的東西：整座島（terrain.js）、地標與家屋四件（landmarkMeshes.js）、家人與釣魚的叔叔（familyMeshes.js）、動物（animalMeshes.js）、玩家、點地面的提示 */
+/** 場景裡的東西：整座島（terrain.js）、釣點的白浪與魚影（seaLifeMeshes.js）、地標與家屋四件（landmarkMeshes.js）、家人與釣魚的叔叔（familyMeshes.js）、動物（animalMeshes.js）、玩家、點地面的提示 */
 function buildWorld(spots) {
   const loader = new GLTFLoader()
   const scene = new THREE.Scene()
@@ -410,6 +412,7 @@ function buildWorld(spots) {
   const householdSigns = buildHouseholdSigns(spots)
   const fishingSigns = buildFishingSigns(ISLAND_MAP.fishingSpots)
   const gear = createFishingGear()
+  const seaLife = createSeaLife()
   player.group.add(gear.rod)
   const households = buildHouseholds()
   // 擋住角色時變半透明的：家屋四件與每個地標（招牌不算，#228 驗收條件 5）
@@ -425,6 +428,7 @@ function buildWorld(spots) {
     occlusion.group,
     householdSigns,
     fishingSigns,
+    seaLife.group,
     gear.bobber,
     gear.splash,
     family.group,
@@ -443,6 +447,7 @@ function buildWorld(spots) {
     occlusion,
     boats: terrain.boats,
     gear,
+    seaLife,
     signs: [landmarks.signs, householdSigns, fishingSigns],
     // 拉近時放大的名字標示（#228 驗收條件 4）；叔叔頭上的短話同名字標示（#243 驗收條件 11）
     labels: [...nameLabelsOf({ landmarks, householdSigns, animals }), ...uncles.labels],
@@ -548,10 +553,10 @@ function memberTapper(state, { family, uncles }, { onMemberTap, onUncleTap }) {
   }
 }
 
-/** 每張畫面要更新的東西：玩家、家人、動物、船、鏡頭、標示與招牌、點地面的提示 */
+/** 每張畫面要更新的東西：玩家、家人、動物、船、釣點的白浪與魚影、鏡頭、標示與招牌、點地面的提示 */
 function advanceWorld(world, state, camera, frame, callbacks) {
   const { reducedMotion, onTribeChange, onSpotChange, onBeachChange } = callbacks
-  const { family, uncles, animals, tapRings, occlusion, boats, signs, labels } = world
+  const { family, uncles, animals, tapRings, occlusion, boats, signs, labels, seaLife } = world
   state.elapsedSeconds = frame.elapsedSeconds
   movePlayer(world, state, frame.deltaSeconds, onTribeChange)
   reportSpot(state, onSpotChange)
@@ -577,6 +582,7 @@ function advanceWorld(world, state, camera, frame, callbacks) {
   if (!reducedMotion) {
     bobBoats(boats, frame.elapsedSeconds)
   }
+  seaLife.update(frame.elapsedSeconds, { player: state.position, reducedMotion })
   followPlayer(camera, state)
   occlusion.update({ ...state.position, y: CHEST_HEIGHT }, camera.position)
   const range = rangeOf(camera, state.rig)
@@ -742,7 +748,7 @@ export function createIslandScene(container, options) {
     }
     advanceWorld(world, state, camera, frame, callbacks)
     renderer.render(world.scene, camera)
-    trackQuality(renderer, governor, reportStats, now, frame)
+    trackQuality({ renderer, governor, seaLife: world.seaLife }, reportStats, now, frame)
   })
 
   return {
