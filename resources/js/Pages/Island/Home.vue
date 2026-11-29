@@ -381,11 +381,12 @@ function collectCatch(id) {
   )
 }
 
-// 「這條要帶回去嗎？」的按鈕：不論在不在圖鑑、在不在網袋都是這兩個（AC 5）
+// 「這條要帶回去嗎？」的按鈕：不論在不在圖鑑、在不在網袋都是這兩個（AC 5）。
+// 「帶回去」只在送出中、或它自己被限流的倒數期間停用（#243 AC 6a）；釣起時的圖鑑寫入被限流不停用（AC 5）
 const beachActions = computed(() => {
   const fish = caught.value?.fish
   if (!fish || caught.value.result) return null
-  const busy = netting.value || waitSeconds.value > 0
+  const busy = netting.value || (beachLimited.value && waitSeconds.value > 0)
   return [
     { key: 'net', label: '帶回去', disabled: busy },
     { key: 'release', label: '放回海裡' },

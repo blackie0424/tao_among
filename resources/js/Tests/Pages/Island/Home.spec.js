@@ -1381,6 +1381,26 @@ describe('Island/Home 地圖頁', () => {
       expect(catchNoticeOf(wrapper)).toBe('沒記進圖鑑：送出太多次了，請等 30 秒再試')
     })
 
+    it('#247 圖鑑寫入被限流：倒數期間「帶回去」「放回海裡」照常能按，按「帶回去」照樣送網袋（AC 5，安西第 2 步審查 1）', async () => {
+      fixRandom(0)
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+      await castAndCatch()
+      limitedBy(30)
+      inertia.post.mock.calls.at(-1)[2].onFinish()
+      await flushPromises()
+
+      // 字跑完要快轉時間會讓倒數結束，所以直接按到 ② 並把句子整句顯示，不快轉
+      await pressSpaceOnce()
+      await pressSpaceOnce()
+      expect(catchNoticeOf(wrapper)).toBe('沒記進圖鑑：送出太多次了，請等 30 秒再試')
+      expect(beachButton(wrapper, '帶回去').attributes('disabled')).toBeUndefined()
+      expect(beachButton(wrapper, '放回海裡').attributes('disabled')).toBeUndefined()
+
+      await beachButton(wrapper, '帶回去').trigger('click')
+      expect(inertia.post.mock.calls.at(-1)[0]).toBe('/island/net/1')
+    })
+
     it('#247 圖鑑寫入結果不知道、重新取回有這條：一律寫「圖鑑第 N 條」，不說是這次記進的（AC 5、質疑 4）', async () => {
       fixRandom(0)
       const wrapper = await mountPage()
