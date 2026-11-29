@@ -42,7 +42,6 @@ import {
   seaDirection,
   tapDestination,
   uncleNearby,
-  unclePositions,
   waterEdgeAt,
 } from './fishingSpots'
 import { advanceCast, cancelCast, createCast, facingWhileCasting, startCast } from './fishingCast'
@@ -66,8 +65,6 @@ import { createWalkable } from './walkable'
 
 // 整座島的範圍（海岸線以內）：鏡頭拉到最遠時對準它的中心、整個看得到
 const ISLAND_BOUNDS = boundingCircle(ISLAND_DECOR.coast)
-// 每個釣點格的釣魚的叔叔站在哪（#243）
-const UNCLE_POSITIONS = unclePositions(ISLAND_MAP)
 // 山與船：點到它們沒有反應，就算畫面上它們後面是可走的地面
 const TAP_BLOCKERS = tapBlockers(ISLAND_DECOR)
 // 鏡頭看得到的最近、最遠距離：最近的隨鏡頭遠近調整（拉遠時重疊的地面才不會閃爍）
@@ -489,15 +486,15 @@ function reportWaterEdge(state, onBeachChange) {
 
 /**
  * #243 角色走進或離開釣點格時呼叫 onFishingSpotChange（第幾格或 null）；
- * 走到或離開叔叔旁邊（不在水邊）時呼叫 onUncleChange（第幾格的叔叔或 null）
+ * 走到或離開叔叔旁邊時呼叫 onUncleChange（第幾格的叔叔或 null；叔叔會走動，用他現在的位置）
  */
-function reportUncle(state, { onFishingSpotChange, onUncleChange }) {
+function reportUncle(state, uncles, { onFishingSpotChange, onUncleChange }) {
   const spot = fishingSpotAt(state.position, ISLAND_MAP)
   if (spot !== state.fishingSpot) {
     state.fishingSpot = spot
     onFishingSpotChange(spot)
   }
-  const near = uncleNearby(state.position, ISLAND_MAP, UNCLE_POSITIONS)
+  const near = uncleNearby(state.position, uncles.positions())
   if (near !== state.uncleNear) {
     state.uncleNear = near
     onUncleChange(near)
@@ -559,13 +556,14 @@ function advanceWorld(world, state, camera, frame, callbacks) {
   movePlayer(world, state, frame.deltaSeconds, onTribeChange)
   reportSpot(state, onSpotChange)
   reportWaterEdge(state, onBeachChange)
-  reportUncle(state, callbacks)
   advanceFishing(world, state, callbacks)
-  uncles.update(frame.deltaSeconds, {
+  uncles.update(frame.elapsedSeconds, frame.deltaSeconds, {
     reducedMotion,
     lineAt: state.uncleLine,
     spotAt: state.fishingSpot,
+    player: state.position,
   })
+  reportUncle(state, uncles, callbacks)
   family.update(frame.elapsedSeconds, frame.deltaSeconds, {
     currentTribe: state.tribe,
     reducedMotion,
@@ -713,7 +711,7 @@ function castStopper(state, onCastCancel) {
  *   onCastBite() 上鉤時呼叫、onCastDone() 上鉤結束時呼叫（#233 規格修訂 3）,
  *   onCastCancel() 甩竿中被取消時呼叫（離開水邊、切到背景）,
  *   onFishingSpotChange(第幾格或 null) 角色走進或離開釣點格時呼叫（#243）,
- *   onUncleChange(第幾格或 null) 角色走到或離開叔叔旁邊（不在水邊）時呼叫、onUncleTap() 在叔叔旁邊點到叔叔時呼叫（#243）,
+ *   onUncleChange(第幾格或 null) 角色走到或離開叔叔旁邊時呼叫、onUncleTap() 在叔叔旁邊點到叔叔時呼叫（#243）,
  *   spots 後端給的地點清單（部落 → 12 個地點），四件上方招牌的名稱用它
  * }
  * 回傳 { dispose, cast, showUncleLine }：dispose 給離開頁面時停掉（甩竿中的直接清掉、不呼叫 onCastCancel）；

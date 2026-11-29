@@ -2952,20 +2952,37 @@ describe('Island/Home 地圖頁', () => {
       expect(dialog(wrapper).exists()).toBe(false)
     })
 
-    it('在水邊時空白鍵照 #233 是甩竿，不會叫出叔叔（AC 11）', async () => {
+    it('在水邊（也在叔叔旁邊）時空白鍵照 #233 是甩竿，不會叫出叔叔；橫條是釣點（AC 11，規格修訂 2）', async () => {
       window.localStorage.setItem(TAUGHT_KEY, '1')
       const wrapper = await mountPage()
       await enterFishingSpot(0)
       await nearUncle(0)
-      // 走到水邊：3D 畫面回報離開叔叔旁邊、到了水邊
-      await nearUncle(null)
       sceneOptions().onBeachChange({ tribe: 'iratay', name: '釣點' })
       await flushPromises()
 
+      expect(prompt(wrapper).text()).toContain('釣點')
+      expect(prompt(wrapper).text()).not.toContain('釣魚的叔叔')
       await pressSpace()
 
       expect(scene.cast).toHaveBeenCalledTimes(1)
       expect(dialog(wrapper).exists()).toBe(false)
+    })
+
+    it('在水邊點叔叔（3D 畫面回報）也能打開對話（規格修訂 2）', async () => {
+      window.localStorage.setItem(TAUGHT_KEY, '1')
+      const wrapper = await mountPage()
+      await enterFishingSpot(0)
+      await nearUncle(0)
+      sceneOptions().onBeachChange({ tribe: 'iratay', name: '釣點' })
+      await flushPromises()
+
+      sceneOptions().onUncleTap()
+      await flushPromises()
+      await finishTyping()
+
+      expect(npcName(wrapper)).toBe('釣魚的叔叔')
+      expect(npcLine(wrapper)).toBe(RULES)
+      expect(scene.cast).not.toHaveBeenCalled()
     })
 
     it('第一次自動打開時走到水邊：教學對話框關掉，水邊照常可以甩竿', async () => {

@@ -2,7 +2,8 @@
 import { HOUSEHOLDS, spotKey } from './households'
 import { BACKREST_FRONT_Z } from './householdShapes'
 import { wanderPosition } from './wander'
-import { seaDirection, unclePositions } from './fishingSpots'
+import { BITE_SECONDS, SWING_SECONDS, WAIT_SECONDS, advanceCast } from './fishingCast'
+import { seaDirection, uncleFishingSpots } from './fishingSpots'
 import { ISLAND_MAP } from './islandMap'
 
 /** 每一件的家人 */
@@ -144,20 +145,139 @@ export const PALETTE_SWAPS = [
 export const UNCLE_LOOK = { model: 'male-b', palette: 3 }
 
 /**
- * #243 每個釣點格一位釣魚的叔叔：{ index 第幾個釣點格, tribe 那一格的部落, position 站的地方（unclePositions）,
- *   heading 朝海, look 外觀 }。依 fishingSpots 的順序
+ * #243 每個釣點格一位釣魚的叔叔：{ index 第幾個釣點格, tribe 那一格的部落, spots 釣魚位置（uncleFishingSpots）,
+ *   seaward 每個釣魚位置面海的方向, look 外觀 }。依 fishingSpots 的順序
  */
 export function fishingUncles(map = ISLAND_MAP) {
-  return unclePositions(map).map((position, index) => {
-    const sea = seaDirection(position, map)
-    return {
-      index,
-      tribe: map.fishingSpots[index].tribe,
-      position,
-      heading: Math.atan2(sea.x, sea.z),
-      look: UNCLE_LOOK,
+  return uncleFishingSpots(map).map((spots, index) => ({
+    index,
+    tribe: map.fishingSpots[index].tribe,
+    spots,
+    seaward: spots.map((spot) => seaDirection(spot, map)),
+    look: UNCLE_LOOK,
+  }))
+}
+
+// ── 叔叔的作息（規格修訂 2）：在一個位置甩竿 2～3 次（每次同 #233），中間停一下，再走到下一個位置，輪流不停 ──
+
+const UNCLE_CASTS = { min: 2, max: 3 }
+// 兩次甩竿之間、甩完走之前停幾秒；走路的速度
+const UNCLE_REST_SECONDS = 1.5
+const UNCLE_WALK_SPEED = 0.8
+// 先排好幾圈（每圈每個位置各一次）再重複，每次甩幾竿、等多久才不會每圈都一樣
+const UNCLE_ROUNDS = 4
+// 每位叔叔的作息錯開幾秒
+const UNCLE_OFFSET_SECONDS = 3.7
+// 固定種子的亂數（同一位叔叔每次排出來都一樣，不同叔叔不一樣）
+const SEED_STEP = 7919
+const UINT32 = 2 ** 32
+
+/** 0～1 的亂數產生器（mulberry32），種子固定時結果固定 */
+function seededRandom(seed) {
+  let state = seed >>> 0
+  return () => {
+    state = (state + 0x6d2b79f5) >>> 0
+    let mixed = Math.imul(state ^ (state >>> 15), 1 | state)
+    mixed ^= mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)
+    return ((mixed ^ (mixed >>> 14)) >>> 0) / UINT32
+  }
+}
+
+const between = (low, high, random) => low + random() * (high - low)
+
+/** 在第 spot 個位置的一段：甩竿 casts 次（每次一段 cast、一段 rest） */
+function castsAt(spot, random) {
+  const casts = Math.floor(between(UNCLE_CASTS.min, UNCLE_CASTS.max + 1, random))
+  return Array.from({ length: casts }, () => {
+    const waitSeconds = between(WAIT_SECONDS.min, WAIT_SECONDS.max, random)
+    return [
+      { kind: 'cast', spot, waitSeconds, seconds: SWING_SECONDS + waitSeconds + BITE_SECONDS },
+      { kind: 'rest', spot, seconds: UNCLE_REST_SECONDS },
+    ]
+  }).flat()
+}
+
+/** 排好的作息：[{ kind cast／rest／walk, spot, start, seconds, ... }]，和總秒數 */
+function buildRoutine(uncle) {
+  const random = seededRandom(uncle.index * SEED_STEP + 1)
+  const { spots } = uncle
+  const parts = Array.from({ length: UNCLE_ROUNDS * spots.length }, (_, k) => {
+    const spot = k % spots.length
+    const from = spots[spot]
+    const to = spots[(spot + 1) % spots.length]
+    const walk = {
+      kind: 'walk',
+      spot,
+      from,
+      to,
+      seconds: Math.hypot(to.x - from.x, to.z - from.z) / UNCLE_WALK_SPEED,
     }
+    return [...castsAt(spot, random), walk]
+  }).flat()
+  let start = 0
+  const steps = parts.map((part) => {
+    const step = { ...part, start }
+    start += part.seconds
+    return step
   })
+  return { steps, seconds: start }
+}
+
+const routines = new WeakMap()
+function routineOf(uncle) {
+  if (!routines.has(uncle)) routines.set(uncle, buildRoutine(uncle))
+  return routines.get(uncle)
+}
+
+const headingOf = (direction) => Math.atan2(direction.x, direction.z)
+
+/** 站在第 spot 個位置朝海 */
+function standing(uncle, spot, cast = null) {
+  const facing = uncle.seaward[spot]
+  return {
+    position: { ...uncle.spots[spot] },
+    heading: headingOf(facing),
+    facing,
+    pose: 'idle',
+    cast,
+  }
+}
+
+/** 走在 from 到 to 之間，進度 progress（0～1） */
+function walking({ from, to }, progress) {
+  return {
+    position: { x: from.x + (to.x - from.x) * progress, z: from.z + (to.z - from.z) * progress },
+    heading: headingOf({ x: to.x - from.x, z: to.z - from.z }),
+    facing: null,
+    pose: 'walk',
+    cast: null,
+  }
+}
+
+/**
+ * 過了 seconds 秒，這位叔叔在做什麼：{ position, heading, facing 甩竿時面海的方向（走路時 null）,
+ *   pose 'walk' 或 'idle', cast 甩竿狀態（同 fishingCast.js 的 advanceCast；沒在甩竿為 null） }。
+ * reducedMotion 時站在第一個位置朝海、不走不甩竿
+ */
+export function uncleActivity(uncle, seconds, { reducedMotion = false } = {}) {
+  if (reducedMotion) {
+    return standing(uncle, 0)
+  }
+  const { steps, seconds: total } = routineOf(uncle)
+  const at = (seconds + uncle.index * UNCLE_OFFSET_SECONDS) % total
+  const step = steps.findLast((candidate) => candidate.start <= at)
+  const elapsed = at - step.start
+  if (step.kind === 'walk') {
+    return walking(step, elapsed / step.seconds)
+  }
+  if (step.kind === 'rest') {
+    return standing(uncle, step.spot)
+  }
+  const cast = advanceCast(
+    { phase: 'casting', startedAt: 0, waitSeconds: step.waitSeconds },
+    elapsed
+  )
+  return standing(uncle, step.spot, cast.phase === 'casting' ? cast : null)
 }
 
 // ── 走動 ──

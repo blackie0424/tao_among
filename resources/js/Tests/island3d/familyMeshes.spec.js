@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import * as THREE from 'three'
 import { createFamily, createUncles, recolorGeometry } from '@/island3d/familyMeshes'
+import { uncleActivity } from '@/island3d/family'
 
 /** 兩個三角形：第一個在色塊 [0, 1]（衣服），第二個在 [1, 2]（皮膚） */
 function twoTriangles() {
@@ -226,39 +227,114 @@ describe('island3d/familyMeshes 玩家停下時轉向家人（#219 規格修訂 
 
 // ── 釣魚的叔叔（#243） ──
 
-describe('island3d/familyMeshes 釣魚的叔叔（#243 驗收條件 10、11）', () => {
+describe('island3d/familyMeshes 釣魚的叔叔（#243 驗收條件 10、11，規格修訂 2）', () => {
+  const north = { x: 0, z: 1 }
+  // 手建的兩位叔叔：第 0 格在 (10, 0)、(14, 0) 兩個位置之間釣；第 1 格在 (40, 5)、(44, 5)
   const uncles = [
-    { index: 0, tribe: 'iraraley', position: { x: 10, z: 0 }, heading: 0.5, look },
-    { index: 1, tribe: 'iraraley', position: { x: 40, z: 5 }, heading: -1, look },
+    {
+      index: 0,
+      tribe: 'iraraley',
+      spots: [
+        { x: 10, z: 0 },
+        { x: 14, z: 0 },
+      ],
+      seaward: [north, north],
+      look,
+    },
+    {
+      index: 1,
+      tribe: 'iraraley',
+      spots: [
+        { x: 40, z: 5 },
+        { x: 44, z: 5 },
+      ],
+      seaward: [north, north],
+      look,
+    },
   ]
+  const far = { x: -100, z: -100 }
   const lines = []
   const labelMaterial = (text) => {
     lines.push(text)
     return new THREE.SpriteMaterial()
   }
   const build = () => createUncles(instantLoader, uncles, { labelMaterial })
+  const options = (more = {}) => ({
+    reducedMotion: false,
+    lineAt: null,
+    spotAt: 0,
+    player: far,
+    ...more,
+  })
+  const placeOf = (figure) => ({ x: figure.group.position.x, z: figure.group.position.z })
+  /** 從 from 秒到 to 秒，每 0.1 秒一張畫面 */
+  const run = (built, from, to, more) => {
+    for (let t = from; t <= to + 1e-9; t += 0.1) built.update(t, 0.1, options(more))
+  }
 
-  it('每位叔叔站在自己的位置、朝自己的方向，站著、手上拿著釣竿', () => {
+  it('沒人靠近時照 uncleActivity 的位置、朝向、姿勢；手上拿著釣竿', () => {
     const built = build()
-    built.update(0.5, { reducedMotion: false, lineAt: null })
-    built.figures.forEach((figure, i) => {
-      expect(figure.group.position.x).toBe(uncles[i].position.x)
-      expect(figure.group.position.z).toBe(uncles[i].position.z)
-      expect(figure.group.rotation.y).toBe(uncles[i].heading)
-      expect(figure.pose).toBe('idle')
-      expect(figure.rod.visible).toBe(true)
-      expect(figure.group.children).toContain(figure.rod)
+    ;[0, 3, 7.5, 20, 41.3].forEach((t) => {
+      built.update(t, 0.1, options())
+      built.figures.forEach((figure, i) => {
+        const expected = uncleActivity(uncles[i], t)
+        expect(placeOf(figure)).toEqual(expected.position)
+        expect(figure.group.rotation.y).toBeCloseTo(expected.heading, 9)
+        expect(figure.pose).toBe(expected.pose)
+        expect(figure.rod.visible).toBe(true)
+        expect(figure.group.children).toContain(figure.rod)
+      })
     })
+    expect(built.positions()).toEqual(built.figures.map(placeOf))
+  })
+
+  it('甩竿中浮標落在面前的海上；走動時沒有浮標', () => {
+    const built = build()
+    const casting = Array.from({ length: 600 }, (_, k) => k * 0.1).find(
+      (t) => uncleActivity(uncles[0], t).cast?.stage === 'wait'
+    )
+    const walking = Array.from({ length: 600 }, (_, k) => k * 0.1).find(
+      (t) => uncleActivity(uncles[0], t).pose === 'walk'
+    )
+
+    built.update(casting, 0.1, options())
+    expect(built.figures[0].bobber.visible).toBe(true)
+    expect(built.figures[0].bobber.position.z).toBeGreaterThan(built.figures[0].group.position.z)
+
+    built.update(walking, 0.1, options())
+    expect(built.figures[0].bobber.visible).toBe(false)
+  })
+
+  it('玩家走到叔叔 3 單位內：叔叔停下、轉向玩家、不甩竿；走開後從停下的地方接著釣', () => {
+    const built = build()
+    run(built, 0, 5)
+    const stopAt = placeOf(built.figures[0])
+    const player = { x: stopAt.x + 2, z: stopAt.z }
+
+    run(built, 5.1, 30, { player })
+    expect(placeOf(built.figures[0])).toEqual(stopAt)
+    expect(built.figures[0].pose).toBe('idle')
+    expect(built.figures[0].group.rotation.y).toBeCloseTo(Math.atan2(2, 0), 9)
+    expect(built.figures[0].bobber.visible).toBe(false)
+    // 另一格的叔叔照常
+    const other = uncleActivity(uncles[1], 30).position
+    expect(placeOf(built.figures[1]).x).toBeCloseTo(other.x, 6)
+    expect(placeOf(built.figures[1]).z).toBeCloseTo(other.z, 6)
+
+    built.update(30.1, 0.1, options())
+    expect(
+      Math.hypot(placeOf(built.figures[0]).x - stopAt.x, placeOf(built.figures[0]).z - stopAt.z)
+    ).toBeLessThan(0.2)
   })
 
   it('頭上的短話「今天海很平靜」：只有 lineAt 那一格的叔叔顯示，null 時都不顯示', () => {
     const built = build()
     expect(lines).toContain('今天海很平靜')
 
-    built.update(0.5, { reducedMotion: false, lineAt: 1 })
+    built.update(0.5, 0.1, options({ lineAt: 1 }))
     expect(built.labels.map((label) => label.visible)).toEqual([false, true])
 
-    built.update(0.5, { reducedMotion: false, lineAt: null })
+    built.update(0.6, 0.1, options())
     expect(built.labels.map((label) => label.visible)).toEqual([false, false])
   })
 
@@ -275,20 +351,25 @@ describe('island3d/familyMeshes 釣魚的叔叔（#243 驗收條件 10、11）',
 
   it('點叔叔：射線碰到那一位的判斷範圍才算點到那一位', () => {
     const built = build()
-    built.update(0.5, { reducedMotion: false, lineAt: null })
+    built.update(0, 0.1, options())
     built.group.updateMatrixWorld(true)
-    const down = (x, z) =>
+    const down = ({ x, z }) =>
       new THREE.Raycaster(new THREE.Vector3(x, 10, z), new THREE.Vector3(0, -1, 0))
+    const [first, second] = built.positions()
 
-    expect(built.isTapped(down(10, 0), 0)).toBe(true)
-    expect(built.isTapped(down(10, 0), 1)).toBe(false)
-    expect(built.isTapped(down(40, 5), 1)).toBe(true)
-    expect(built.isTapped(down(25, 0), 0)).toBe(false)
+    expect(built.isTapped(down(first), 0)).toBe(true)
+    expect(built.isTapped(down(first), 1)).toBe(false)
+    expect(built.isTapped(down(second), 1)).toBe(true)
+    expect(built.isTapped(down({ x: 25, z: 0 }), 0)).toBe(false)
   })
 
-  it('減少動態效果：站著不動（動畫不往前推）', () => {
+  it('減少動態效果：站在第一個釣魚位置不動、不甩竿', () => {
     const built = build()
-    built.update(0.5, { reducedMotion: true, lineAt: null })
-    built.figures.forEach((figure) => expect(figure.pose).toBe('idle'))
+    run(built, 0, 20, { reducedMotion: true })
+    built.figures.forEach((figure, i) => {
+      expect(placeOf(figure)).toEqual(uncles[i].spots[0])
+      expect(figure.pose).toBe('idle')
+      expect(figure.bobber.visible).toBe(false)
+    })
   })
 })

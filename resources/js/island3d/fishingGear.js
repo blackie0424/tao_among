@@ -38,8 +38,7 @@ function bobberOffset({ stage, progress, waitSeconds }) {
   return 0
 }
 
-/** 一支釣竿（握竿處在玩家身上的手的位置），一開始不顯示；#243 釣魚的叔叔也拿同一款 */
-export function buildRod() {
+function buildRod() {
   const rod = new THREE.Group()
   const pole = new THREE.Mesh(
     new THREE.CylinderGeometry(ROD.radius * 0.5, ROD.radius, ROD.length, SEGMENTS),

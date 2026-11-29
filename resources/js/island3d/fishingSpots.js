@@ -156,53 +156,77 @@ export function tapDestination({ ground, sea }, map) {
 
 // ── #243 釣魚的叔叔 ──
 
-/** 玩家離叔叔多近（而且不在水邊）可以找他聊 */
+/** 玩家離叔叔多近可以找他聊、叔叔會停下來 */
 export const UNCLE_TALK_DISTANCE = 3
-// 叔叔站的地方：從海岸線往陸地內幾單位（要在水邊之外、又不能離海太遠）、沿海岸線往旁邊挪幾單位（站在水邊落點旁邊）
-const UNCLE_DEPTHS = [3.5, 3, 4]
-const UNCLE_SIDES = [2.5, -2.5, 0]
-const UNCLE_MAX_COAST_DISTANCE = 4.5
-const UNCLE_EDGE_MARGIN = 0.5
-// 離水邊落點至少多遠（不擋住玩家站的地方）
+// 叔叔的釣魚位置：在格子裡每隔 UNCLE_GRID 取一點，離海岸線在 UNCLE_COAST_GAP 範圍裡（水邊裡、不貼著海），
+// 從離海岸線最近點（格子中心算）近的開始挑，兩個位置至少隔 UNCLE_SPREAD，最多取 UNCLE_MAX_SPOTS 個
+const UNCLE_GRID = 0.5
+const UNCLE_COAST_GAP = { min: 0.6, max: 1.6 }
+const UNCLE_SPREAD = 2.5
+const UNCLE_MAX_SPOTS = 3
+// 離水邊落點至少多遠（不擋住玩家站的地方）；檢查走動路線時每隔多遠看一點
 const UNCLE_LANDING_GAP = 1.5
-
-/** 叔叔可以站在 point：在那一格的陸地上、在水邊之外但不離海太遠、不擋住水邊落點 */
-function uncleCanStand(point, spot, landing, map) {
+const UNCLE_PATH_STEP = 0.25
+/** 叔叔可以在 point 釣魚：在那一格的陸地上、在水邊裡、不擋住水邊落點 */
+function uncleCanFish(point, spot, landing, map) {
   const gap = coastDistance(point, map.coast)
   return (
     isInsideHex(point, map.hexRadius, spot) &&
     isOnLand(point, map.coast) &&
-    gap > WATER_EDGE_DISTANCE + UNCLE_EDGE_MARGIN &&
-    gap <= UNCLE_MAX_COAST_DISTANCE &&
+    gap >= UNCLE_COAST_GAP.min &&
+    gap <= UNCLE_COAST_GAP.max &&
     distance(point, landing) >= UNCLE_LANDING_GAP
   )
 }
 
-/** 一個釣點格的叔叔站在哪：海岸線上離格子中心最近的點往陸地內、往旁邊挪，依序試到第一個站得了的位置 */
-function uncleOf(spot, map) {
-  const { edge, at } = nearestOnCoast(spot, map.coast)
-  const inward = inwardNormal(edge, map.coast)
-  const along = { x: inward.z, z: -inward.x }
+/** 格子範圍裡每隔 UNCLE_GRID 的點（先 x 再 z，順序固定） */
+function gridPoints(spot, radius) {
+  const count = Math.floor(radius / UNCLE_GRID)
+  const offsets = Array.from({ length: count * 2 + 1 }, (_, k) => (k - count) * UNCLE_GRID)
+  return offsets.flatMap((dx) => offsets.map((dz) => ({ x: spot.x + dx, z: spot.z + dz })))
+}
+
+/** 從 from 直走到 to 都在那一格的陸地上 */
+function uncleCanWalk(from, to, spot, map) {
+  const steps = Math.max(1, Math.ceil(distance(from, to) / UNCLE_PATH_STEP))
+  return Array.from({ length: steps + 1 }, (_, k) => ({
+    x: from.x + ((to.x - from.x) * k) / steps,
+    z: from.z + ((to.z - from.z) * k) / steps,
+  })).every((point) => isInsideHex(point, map.hexRadius, spot) && isOnLand(point, map.coast))
+}
+
+/** 釣魚位置依序走一圈（最後一個走回第一個）的每一段都走得到 */
+const walkableLoop = (points, spot, map) =>
+  points.every((from, k) => uncleCanWalk(from, points[(k + 1) % points.length], spot, map))
+
+/**
+ * 一個釣點格叔叔的釣魚位置：水邊裡站得了的點，從離「海岸線上離格子中心最近的點」近的開始挑；
+ * 跟已挑的都隔 UNCLE_SPREAD 以上、加進去之後一圈都走得到才收，最多 UNCLE_MAX_SPOTS 個
+ */
+function uncleSpotsOf(spot, map) {
+  const { at } = nearestOnCoast(spot, map.coast)
   const landing = landingOf(spot, map.coast)
-  const candidates = UNCLE_DEPTHS.flatMap((depth) =>
-    UNCLE_SIDES.map((side) => ({
-      x: at.x + inward.x * depth + along.x * side,
-      z: at.z + inward.z * depth + along.z * side,
-    }))
-  )
-  return candidates.find((point) => uncleCanStand(point, spot, landing, map)) ?? candidates[0]
+  return gridPoints(spot, map.hexRadius)
+    .filter((point) => uncleCanFish(point, spot, landing, map))
+    .sort((a, b) => distance(a, at) - distance(b, at))
+    .reduce((chosen, point) => {
+      if (chosen.length >= UNCLE_MAX_SPOTS) return chosen
+      if (chosen.some((other) => distance(other, point) < UNCLE_SPREAD)) return chosen
+      const next = [...chosen, point]
+      return walkableLoop(next, spot, map) ? next : chosen
+    }, [])
 }
 
-/** 每個釣點格的叔叔站在哪，依 fishingSpots 的順序 */
-export function unclePositions(map) {
-  return (map.fishingSpots ?? []).map((spot) => uncleOf(spot, map))
+/** 每個釣點格叔叔的釣魚位置（2～3 個），依 fishingSpots 的順序 */
+export function uncleFishingSpots(map) {
+  return (map.fishingSpots ?? []).map((spot) => uncleSpotsOf(spot, map))
 }
 
-/** 在第幾格的叔叔旁邊（UNCLE_TALK_DISTANCE 以內）而且不在水邊；都不是時 null。在水邊時空白鍵是甩竿（#233） */
-export function uncleNearby(point, map, uncles = unclePositions(map)) {
-  if (waterEdgeAt(point, map) !== null) {
-    return null
-  }
-  const index = uncles.findIndex((uncle) => distance(uncle, point) <= UNCLE_TALK_DISTANCE)
+/**
+ * 在第幾格的叔叔旁邊（UNCLE_TALK_DISTANCE 以內）；都不是時 null。positions 是每位叔叔現在的位置。
+ * 在水邊也算（點叔叔可以聊；空白鍵在水邊照 #233 甩竿，由畫面決定）
+ */
+export function uncleNearby(point, positions) {
+  const index = positions.findIndex((uncle) => distance(uncle, point) <= UNCLE_TALK_DISTANCE)
   return index === -1 ? null : index
 }
