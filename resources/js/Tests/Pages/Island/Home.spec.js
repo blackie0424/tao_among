@@ -154,6 +154,17 @@ const mountPage = async (overrides = {}) => {
 
 const mountBasePage = mountPage
 
+/** 魚島寫入被限流（429）：觸發 Inertia 的 invalid 事件 */
+const limitedBy = (seconds) =>
+  inertia.handlers
+    .filter((h) => h.name === 'invalid')
+    .forEach((h) =>
+      h.handler({
+        detail: { response: { status: 429, headers: { 'retry-after': String(seconds) } } },
+        preventDefault: vi.fn(),
+      })
+    )
+
 const valueOf = (wrapper, label) =>
   wrapper
     .findAll('dt')
@@ -1038,6 +1049,10 @@ describe('Island/Home 地圖頁', () => {
     const beachButton = (wrapper, label) =>
       wrapper.findAll('[data-testid="beach-actions"] button').find((b) => b.text() === label)
     const netArea = (wrapper) => wrapper.get('[data-testid="net"]')
+    const beachNoticeOf = (wrapper) => {
+      const notice = wrapper.find('[data-testid="beach-notice"]')
+      return notice.exists() ? notice.text() : null
+    }
     const netPhotos = (wrapper) =>
       netArea(wrapper)
         .findAll('[data-testid="net-fish"] img')
@@ -1521,6 +1536,88 @@ describe('Island/Home 地圖頁', () => {
       expect(npcLine(wrapper)).toBe('這條你認得嗎？')
     })
 
+    it('#243 放進被限流：也重新取網袋與圖鑑；別的分頁已放進這條就當成已放進（審查第 2 步 1）', async () => {
+      fixRandom(0)
+      const wrapper = await mountPage({ net: [2] })
+      await reachBeach('iratay')
+      await catchAndAsk()
+
+      await beachButton(wrapper, '不認得，放進網袋').trigger('click')
+      limitedBy(30)
+      inertia.post.mock.calls.at(-1)[2].onFinish()
+      await flushPromises()
+
+      const reload = inertia.reload.mock.calls.at(-1)[0]
+      expect(reload.only).toEqual(['net', 'collection'])
+      await wrapper.setProps({ net: [2, 1] })
+      reload.onSuccess()
+      reload.onFinish()
+      await flushPromises()
+      await finishTyping()
+
+      expect(npcLine(wrapper)).toBe('放進網袋了，帶回去問家裡的人。')
+      expect(netArea(wrapper).text()).toContain('網袋 2 / 3')
+    })
+
+    it('#243 放進被限流、重新取別的分頁已放滿：數字與「釣魚」按鈕依取回的清單（審查第 2 步 1）', async () => {
+      fixRandom(0)
+      const wrapper = await mountPage({ net: [2] })
+      await reachBeach('iratay')
+      await catchAndAsk()
+
+      await beachButton(wrapper, '不認得，放進網袋').trigger('click')
+      limitedBy(30)
+      inertia.post.mock.calls.at(-1)[2].onFinish()
+      await flushPromises()
+      const reload = inertia.reload.mock.calls.at(-1)[0]
+      await wrapper.setProps({ net: [2, 14, 99] })
+      reload.onSuccess()
+      reload.onFinish()
+      await flushPromises()
+      expect(beachNoticeOf(wrapper)).toBe('送出太多次了，請等 30 秒再試')
+
+      await wrapper.setProps({ net: [2, 14, 1] })
+      expect(netArea(wrapper).text()).toContain('網袋 3 / 3')
+      await pressSpace()
+      expect(
+        prompt(wrapper).get('[data-testid="cast-button"]').attributes('disabled')
+      ).toBeDefined()
+    })
+
+    it('#243 放回海裡被限流：重新取網袋，還在網袋就提示並倒數（審查第 2 步 1）', async () => {
+      const wrapper = await mountPage({ net: [14, 2] })
+
+      await netArea(wrapper).findAll('[data-testid="net-release"]')[1].trigger('click')
+      limitedBy(20)
+      inertia.delete.mock.calls.at(-1)[1].onFinish()
+      await flushPromises()
+      const reload = inertia.reload.mock.calls.at(-1)[0]
+      expect(reload.only).toEqual(['net', 'collection'])
+      await wrapper.setProps({ net: [2] })
+      reload.onSuccess()
+      reload.onFinish()
+      await flushPromises()
+
+      expect(netArea(wrapper).text()).toContain('網袋 1 / 3')
+      expect(netArea(wrapper).text()).toContain('送出太多次了，請等 20 秒再試')
+    })
+
+    it('#243 放回海裡被限流、重新取也失敗：資訊區「讀不到網袋，請稍後再試」，不顯示數字（審查第 2 步 1）', async () => {
+      const wrapper = await mountPage({ net: [2] })
+
+      await netArea(wrapper).get('[data-testid="net-release"]').trigger('click')
+      limitedBy(30)
+      inertia.delete.mock.calls.at(-1)[1].onFinish()
+      await flushPromises()
+      const reload = inertia.reload.mock.calls.at(-1)[0]
+      expect(reload.only).toEqual(['net', 'collection'])
+      reload.onFinish()
+      await flushPromises()
+
+      expect(netArea(wrapper).text()).toContain('讀不到網袋，請稍後再試')
+      expect(netArea(wrapper).text()).not.toMatch(/\d \/ 3/)
+    })
+
     it('#243 放進結果不知道（逾時）：重新取網袋與圖鑑，取回有這條就當成已放進（AC 6a）', async () => {
       fixRandom(0)
       const wrapper = await mountPage()
@@ -1684,6 +1781,7 @@ describe('Island/Home 地圖頁', () => {
       lastCollectCall()[2].onFinish()
       await flushPromises()
       expect(inertia.reload.mock.calls.at(-1)[0].only).toEqual(['net', 'collection'])
+      inertia.reload.mock.calls.at(-1)[0].onSuccess()
       inertia.reload.mock.calls.at(-1)[0].onFinish()
       await flushPromises()
 
@@ -1799,6 +1897,42 @@ describe('Island/Home 地圖頁', () => {
       lastCollectCall()[2].onFinish()
       await flushPromises()
       const reload = inertia.reload.mock.calls.at(-1)[0]
+      await wrapper.setProps({ collection: [{ fish_id: 1, number: 1, my: { name: '魚K' } }] })
+      reload.onSuccess()
+      reload.onFinish()
+      await flushPromises()
+
+      expect(panel(wrapper).text()).not.toContain('還沒收進圖鑑')
+    })
+
+    it('#243 收進圖鑑結果不知道、重新取也失敗：不斷定沒收進，寫「讀不到圖鑑，請稍後再試」（審查第 2 步 2）', async () => {
+      const wrapper = await mountPage()
+      await recordCatch(wrapper)
+      await panelButton(wrapper, '魚K').trigger('click')
+      inertia.formPosts.at(-1).options.onSuccess()
+      await flushPromises()
+
+      lastCollectCall()[2].onFinish()
+      await flushPromises()
+      inertia.reload.mock.calls.at(-1)[0].onFinish()
+      await flushPromises()
+
+      expect(panel(wrapper).text()).toContain('讀不到圖鑑，請稍後再試')
+      expect(panel(wrapper).text()).not.toContain('還沒收進圖鑑')
+    })
+
+    it('#243 收進圖鑑被限流：也重新取網袋與圖鑑，別的分頁已收進就不顯示失敗的提示（審查第 2 步 1）', async () => {
+      const wrapper = await mountPage()
+      await recordCatch(wrapper)
+      await panelButton(wrapper, '魚K').trigger('click')
+      inertia.formPosts.at(-1).options.onSuccess()
+      await flushPromises()
+
+      limitedBy(30)
+      lastCollectCall()[2].onFinish()
+      await flushPromises()
+      const reload = inertia.reload.mock.calls.at(-1)[0]
+      expect(reload.only).toEqual(['net', 'collection'])
       await wrapper.setProps({ collection: [{ fish_id: 1, number: 1, my: { name: '魚K' } }] })
       reload.onSuccess()
       reload.onFinish()

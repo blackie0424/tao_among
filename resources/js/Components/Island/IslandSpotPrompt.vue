@@ -501,16 +501,14 @@ function next() {
 }
 defineExpose({ next })
 
-// 關掉對話框或換到別的地方：下次從 ① 重新開始
-watch(
-  () => [props.open, props.spot, props.beach, props.caught?.key],
-  () => {
-    step.value = firstStep()
-    resultIndex.value = 0
-    askedId.value = null
-    detailOpen.value = false
-  }
-)
+// 關掉對話框或換到別的地方：下次從 ① 重新開始。
+// 各值分開比對：caught 會跟著網袋、圖鑑重新算出新的物件，只有 key 換了才是換內容（#243）
+watch([() => props.open, () => props.spot, () => props.beach, () => props.caught?.key], () => {
+  step.value = firstStep()
+  resultIndex.value = 0
+  askedId.value = null
+  detailOpen.value = false
+})
 
 // 點裡面的按鈕不算
 function onDialogClick(event) {

@@ -442,11 +442,12 @@ function reloadNet(done) {
   })
 }
 
-// 送出的結果分三種（AC 6a）：成功或被拒（驗證錯誤）時回應已帶回網袋與圖鑑；
-// 被限流時確定沒寫入、顯示倒數；其餘（逾時、網路中斷、伺服器錯誤）結果不知道，重新取清單依實際狀態決定。
-// onFinish 收到 'done' 成功、{ rejected } 被拒、'limited' 被限流、'unknown' 不知道
+// 送出的結果（AC 6a）：成功或被拒（驗證錯誤）時回應已帶回網袋與圖鑑；
+// 其餘（被限流、逾時、網路中斷、伺服器錯誤）回應沒帶清單，重新取網袋與圖鑑，依實際狀態決定
+// （被限流確定沒寫入，但別的分頁可能改過網袋）。
+// onFinish 收到 'done' 成功、{ rejected } 被拒、{ reloaded } 重新取完（reloaded 是取得到沒有）
 function writeNet(method, id, onFinish) {
-  let outcome = 'unknown'
+  let outcome = null
   const options = {
     preserveState: true,
     preserveScroll: true,
@@ -454,8 +455,11 @@ function writeNet(method, id, onFinish) {
     onSuccess: () => (outcome = 'done'),
     onError: (errors) => (outcome = { rejected: errors.fish ?? null }),
     onFinish: () => {
-      if (outcome === 'unknown' && waitSeconds.value > 0) outcome = 'limited'
-      if (outcome !== 'unknown') netUnknown.value = false
+      if (outcome === null) {
+        reloadNet((ok) => onFinish({ reloaded: ok }))
+        return
+      }
+      netUnknown.value = false
       onFinish(outcome)
     },
   }
@@ -472,19 +476,14 @@ function putInNet(id) {
     showCaught({ id, result: netFull.value ? [UNCLE_NETTED, UNCLE_NET_FULL] : [UNCLE_NETTED] })
   }
   const settle = (outcome) => {
-    if (outcome === 'done') {
-      netted()
-    } else if (outcome.rejected !== undefined) {
-      showCaught({ id, result: [outcome.rejected ?? NOT_NETTED] })
-    } else if (outcome === 'unknown') {
-      reloadNet((ok) => {
-        netting.value = false
-        if (ok && inNet(id)) netted()
-        else beachNoticeText.value = ok ? NOT_NETTED : NET_UNREADABLE
-      })
-      return
-    }
     netting.value = false
+    if (outcome === 'done' || (outcome.reloaded && inNet(id))) {
+      netted()
+    } else if ('rejected' in outcome) {
+      showCaught({ id, result: [outcome.rejected ?? NOT_NETTED] })
+    } else {
+      beachNoticeText.value = outcome.reloaded ? NOT_NETTED : NET_UNREADABLE
+    }
   }
   writeNet('post', id, settle)
 }
@@ -501,15 +500,8 @@ function releaseFromNet(id) {
   netBusy.value = true
   netNotice.value = null
   writeNet('delete', id, (outcome) => {
-    if (outcome === 'unknown') {
-      reloadNet((ok) => {
-        netBusy.value = false
-        if (ok && inNet(id)) netNotice.value = NOT_RELEASED
-      })
-      return
-    }
     netBusy.value = false
-    if (outcome === 'limited') netNotice.value = NOT_RELEASED
+    if (outcome.reloaded && inNet(id)) netNotice.value = NOT_RELEASED
   })
 }
 
@@ -526,6 +518,8 @@ const beachNotice = computed(() => {
 // #243 收進圖鑑的魚同時離開網袋，所以也重新拿網袋
 const RECORD_RELOAD_ONLY = ['record_questions', 'island_fish', 'fish_speech', 'collection', 'net']
 const COLLECT_FAILED = '記錄已存好，還沒收進圖鑑'
+// 收進圖鑑結果不知道、重新取也失敗：不斷定沒收進（#243 AC 6a）
+const COLLECT_UNREADABLE = '讀不到圖鑑，請稍後再試'
 const actionButton =
   'flex min-h-touch-primary items-center justify-center rounded-island border-2 border-island-line bg-white px-4 text-elder-body font-bold disabled:opacity-50'
 const recordTarget = ref(null)
@@ -599,15 +593,17 @@ function onRecordSent() {
   }
 }
 
-// 收進圖鑑；被拒（自己部落沒有回答）顯示伺服器的訊息，被限流顯示「記錄已存好，還沒收進圖鑑」可再按一次；
-// 結果不知道（逾時等）時重新取網袋與圖鑑，依實際狀態決定（#243 AC 6a）
+// 收進圖鑑；被拒（自己部落沒有回答）顯示伺服器的訊息；其餘（被限流、逾時等）重新取網袋與圖鑑，
+// 依實際狀態決定：沒收進顯示「記錄已存好，還沒收進圖鑑」可再按一次，取不到就說讀不到（#243 AC 6a）
 function collect(id) {
   let rejected = null
   let succeeded = false
   collecting.value = true
-  const settle = () => {
+  const settle = (reloaded = true) => {
     collecting.value = false
-    collectNotice.value = isCollected(id) ? null : (rejected ?? COLLECT_FAILED)
+    if (isCollected(id)) collectNotice.value = null
+    else if (!reloaded) collectNotice.value = COLLECT_UNREADABLE
+    else collectNotice.value = rejected ?? COLLECT_FAILED
   }
   router.post(
     `/island/collection/${id}`,
@@ -619,7 +615,7 @@ function collect(id) {
       onSuccess: () => (succeeded = true),
       onError: (errors) => (rejected = errors.fish ?? null),
       onFinish: () => {
-        if (succeeded || rejected !== null || waitSeconds.value > 0) settle()
+        if (succeeded || rejected !== null) settle()
         else reloadNet(settle)
       },
     }
