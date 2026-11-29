@@ -40,6 +40,8 @@ class IslandController extends Controller
             'spots' => $this->householdSpotsByTribe(),
             ...$this->householdFishProps(),
             'collection' => $character->collection(),
+            // #243 網袋：魚編號，依放進的時間
+            'net' => $character->net(),
             // #232 記錄視窗的三題：只在帶 record_fish 的 partial reload 才給
             'record_questions' => Inertia::optional(fn () => $this->recordQuestions($request, $character)),
             'name_max_length' => FishTribeResponse::NAME_MAX_LENGTH,

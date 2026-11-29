@@ -15,6 +15,7 @@ use App\Http\Controllers\FishReportController;
 use App\Http\Controllers\FishResponseController;
 use App\Http\Controllers\Island\IslandCollectionController;
 use App\Http\Controllers\Island\IslandController;
+use App\Http\Controllers\Island\IslandNetController;
 use App\Http\Controllers\Island\IslandResponseController;
 use App\Http\Controllers\LineLoginController;
 use App\Http\Controllers\LineUserController;
@@ -67,6 +68,8 @@ Route::middleware(EnsureIslandCharacter::class)->group(function () {
     Route::get('/island/tribes/{tribe}/fish/{id}', [IslandResponseController::class, 'show'])->whereNumber('id')->name('island.fish');
     Route::post('/island/tribes/{tribe}/fish/{id}/answers', [IslandResponseController::class, 'store'])->middleware('throttle:island-response')->whereNumber('id')->name('island.fish.answers.store');
     Route::post('/island/collection/{fish}', [IslandCollectionController::class, 'store'])->middleware('throttle:island-response')->whereNumber('fish')->name('island.collection.store');
+    Route::post('/island/net/{fish}', [IslandNetController::class, 'store'])->middleware('throttle:island-response')->whereNumber('fish')->name('island.net.store');
+    Route::delete('/island/net/{fish}', [IslandNetController::class, 'destroy'])->middleware('throttle:island-response')->whereNumber('fish')->name('island.net.destroy');
 });
 Route::get('/island/character', [IslandController::class, 'character'])->name('island.character');
 Route::post('/island/character', [IslandController::class, 'storeCharacter'])->middleware('throttle:island-character')->name('island.character.store');

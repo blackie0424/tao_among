@@ -1,0 +1,32 @@
+<?php
+
+use App\Models\Fish;
+use App\Models\IslandCharacter;
+use App\Models\IslandNetFish;
+use App\Models\User;
+use Illuminate\Foundation\Testing\DatabaseTruncation;
+
+uses(DatabaseTruncation::class);
+
+// #243 AC 1：網袋剩一格時兩個分頁同時放進不同的魚，只有一條成功（工具見 tests/Pest.php）。
+// 兩個程序同時開始；先鎖到角色那一列的程序數完容量、放進去並提交後，另一個才數，看到已經滿了。
+
+afterEach(fn () => deleteConcurrentTestRows());
+
+it('#243 網袋剩一格時同時放進兩條：只有一條成功，網袋最多 3 條', function () {
+    skipUnlessMysqlProcesses();
+    $user = User::factory()->create();
+    $character = IslandCharacter::create(['user_id' => $user->id, 'name' => '阿海', 'tribe' => 'yayo']);
+    foreach (Fish::factory()->count(2)->create() as $fish) {
+        IslandNetFish::create(['island_character_id' => $character->id, 'fish_id' => $fish->id, 'netted_at' => now()]);
+    }
+    [$third, $fourth] = Fish::factory()->count(2)->create()->all();
+
+    $put = fn (Fish $fish) => sprintf(
+        'App\Models\IslandCharacter::findOrFail(%d)->putInNet(App\Models\Fish::findOrFail(%d));',
+        $character->id, $fish->id
+    );
+    runConcurrentWorkers([$put($third), $put($fourth)]);
+
+    expect(IslandNetFish::where('island_character_id', $character->id)->count())->toBe(3);
+});

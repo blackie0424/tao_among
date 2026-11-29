@@ -6,12 +6,15 @@ import { LANDMARKS, footprintCorners, footprintsOverlap, isInPolygon } from '@/i
 import { createRouter } from '@/island3d/route'
 import { createWalkable } from '@/island3d/walkable'
 import {
+  UNCLE_TALK_DISTANCE,
   WATER_EDGE_DISTANCE,
   fishingLandings,
   fishingSpotAt,
   landOutline,
   seaDirection,
   tapDestination,
+  uncleFishingSpots,
+  uncleNearby,
   waterEdgeAt,
   waterEdgeTarget,
 } from '@/island3d/fishingSpots'
@@ -361,5 +364,79 @@ describe('tapDestination 點擊用畫面上看到的海面判斷（#233 驗收�
 
   it('海面沒對到（null）：回傳地面那一點', () => {
     expect(tapDestination({ ground: landing, sea: null }, ISLAND_MAP)).toBe(landing)
+  })
+})
+
+describe('uncleFishingSpots 釣魚的叔叔在哪裡釣（#243 驗收條件 10，規格修訂 2）', () => {
+  const uncles = uncleFishingSpots(ISLAND_MAP)
+  const landings = fishingLandings(ISLAND_MAP)
+  /** 從 from 走到 to 的直線上每 0.25 取一點 */
+  const along = (from, to) => {
+    const steps = Math.max(1, Math.ceil(distance(from, to) / 0.25))
+    return Array.from({ length: steps + 1 }, (_, k) => ({
+      x: from.x + ((to.x - from.x) * k) / steps,
+      z: from.z + ((to.z - from.z) * k) / steps,
+    }))
+  }
+
+  it('每個釣點格 2～3 個釣魚位置', () => {
+    expect(uncles).toHaveLength(fishingSpots.length)
+    uncles.forEach((spots) => {
+      expect(spots.length).toBeGreaterThanOrEqual(2)
+      expect(spots.length).toBeLessThanOrEqual(3)
+    })
+  })
+
+  it('每個釣魚位置在那一格的水邊：格內、可走的陸地上、離海岸線 2 單位以內', () => {
+    uncles.forEach((spots, i) =>
+      spots.forEach((spot) => {
+        expect(fishingSpotAt(spot, ISLAND_MAP)).toBe(i)
+        expect(onLand(spot)).toBe(true)
+        expect(walkable.isWalkable(spot)).toBe(true)
+        expect(coastGap(spot)).toBeLessThanOrEqual(WATER_EDGE_DISTANCE)
+        expect(waterEdgeAt(spot, ISLAND_MAP)).toBe(i)
+      })
+    )
+  })
+
+  it('不擋住水邊落點：每個釣魚位置離那一格的水邊落點至少 1.5 單位', () => {
+    uncles.forEach((spots, i) =>
+      spots.forEach((spot) => expect(distance(spot, landings[i])).toBeGreaterThanOrEqual(1.5))
+    )
+  })
+
+  it('依序走到下一個位置（最後一個走回第一個）的直線不出那一格、不下海', () => {
+    uncles.forEach((spots, i) =>
+      spots.forEach((from, k) =>
+        along(from, spots[(k + 1) % spots.length]).forEach((point) => {
+          expect(fishingSpotAt(point, ISLAND_MAP)).toBe(i)
+          expect(onLand(point)).toBe(true)
+        })
+      )
+    )
+  })
+})
+
+describe('uncleNearby 在叔叔旁邊（#243 驗收條件 11，規格修訂 2）', () => {
+  // 叔叔現在的位置（手建）：第 0 格在 (0, 0)、第 1 格在 (50, 0)
+  const positions = [
+    { x: 0, z: 0 },
+    { x: 50, z: 0 },
+  ]
+
+  it('叔叔 3 單位內：回傳那一位是第幾格的叔叔', () => {
+    expect(UNCLE_TALK_DISTANCE).toBe(3)
+    expect(uncleNearby({ x: 0, z: 2.9 }, positions)).toBe(0)
+    expect(uncleNearby({ x: 52, z: 0 }, positions)).toBe(1)
+  })
+
+  it('離每一位叔叔都超過 3 單位：null', () => {
+    expect(uncleNearby({ x: 0, z: 3.1 }, positions)).toBeNull()
+  })
+
+  it('在水邊也算在叔叔旁邊（點叔叔可以聊；空白鍵由畫面決定照 #233 甩竿）', () => {
+    const [spot] = uncleFishingSpots(ISLAND_MAP)[0]
+    expect(waterEdgeAt(spot, ISLAND_MAP)).toBe(0)
+    expect(uncleNearby(spot, [spot])).toBe(0)
   })
 })

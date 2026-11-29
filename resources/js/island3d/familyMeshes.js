@@ -1,9 +1,19 @@
 // 魚島 3D：把 72 位家人畫出來（#201 驗收條件 5–8）——載入人物模型、換衣服配色、依 family.js 擺位置與播動作。
 import * as THREE from 'three'
 import { clone as cloneSkinned } from 'three/addons/utils/SkeletonUtils.js'
-import { PALETTE_SWAPS, animationSeconds, familyMembers, memberPlacement } from './family'
+import {
+  PALETTE_SWAPS,
+  animationSeconds,
+  familyMembers,
+  fishingUncles,
+  memberPlacement,
+  uncleActivity,
+} from './family'
 import { ACTION_FADE_SECONDS, ACTOR_HEIGHT, placeholderFigure } from './figures'
-import { fitModel } from './terrain'
+import { createFishingGear } from './fishingGear'
+import { UNCLE_TALK_DISTANCE } from './fishingSpots'
+import { signMaterial } from './landmarkMeshes'
+import { LABEL_ASPECT, fitModel } from './terrain'
 
 const MODEL_URL = (model) => `/island3d/characters/character-${model}.glb`
 // 貼圖的色塊：8 欄 × 4 列
@@ -233,4 +243,124 @@ function showMember(figure, { position, heading, pose }, deltaSeconds, { active,
       fadeSeconds: ACTION_FADE_SECONDS,
     })
   )
+}
+
+// ── #243 釣魚的叔叔 ──
+
+/** 叔叔頭上的短話（之後再走進釣點格時顯示） */
+export const UNCLE_HEAD_LINE = '今天海很平靜'
+// 短話在頭頂上方多高、在畫面上的高度（同動物的名稱）
+const HEAD_LINE_GAP = 0.3
+const HEAD_LINE_SCREEN_HEIGHT = 0.024
+/** 點不到：射線判斷一律略過 */
+const ignoreRaycast = () => {}
+
+/** 叔叔頭上的短話：一開始不顯示、點不到 */
+function headLine(material) {
+  const label = new THREE.Sprite(material)
+  label.scale.set(HEAD_LINE_SCREEN_HEIGHT * LABEL_ASPECT, HEAD_LINE_SCREEN_HEIGHT, 1)
+  label.position.y = ACTOR_HEIGHT + HEAD_LINE_GAP
+  label.visible = false
+  label.raycast = ignoreRaycast
+  return label
+}
+
+/** 一位叔叔：人形＋釣竿、浮標、水花（#233 的那一套）＋頭上的短話 */
+function createUncleFigure(material) {
+  const figure = createMemberFigure()
+  const gear = createFishingGear()
+  figure.rod = gear.rod
+  figure.bobber = gear.bobber
+  figure.gear = gear
+  figure.label = headLine(material)
+  figure.group.add(gear.rod, figure.label)
+  return figure
+}
+
+/** 玩家在不在這位叔叔 UNCLE_TALK_DISTANCE 以內 */
+const playerNear = (figure, player) =>
+  Boolean(player) &&
+  Math.hypot(player.x - figure.group.position.x, player.z - figure.group.position.z) <=
+    UNCLE_TALK_DISTANCE
+
+/** 停下來面向玩家：位置不動、站著、不甩竿 */
+function facePlayerFrom(activity, player) {
+  const { position } = activity
+  return {
+    ...activity,
+    heading: Math.atan2(player.x - position.x, player.z - position.z),
+    pose: 'idle',
+    cast: null,
+  }
+}
+
+/** 把一位叔叔擺到 activity 的樣子：位置、朝向、動作、釣竿與浮標 */
+function showUncle(figure, activity, deltaSeconds, { active, reducedMotion }) {
+  const { position, heading, pose, cast, facing } = activity
+  figure.group.position.set(position.x, 0, position.z)
+  figure.group.rotation.y = heading
+  figure.gear.update({
+    holding: true,
+    cast: cast ?? { phase: 'idle' },
+    position,
+    facing,
+    reducedMotion,
+  })
+  const changed = figure.play(pose)
+  figure.advance(
+    animationSeconds(deltaSeconds, {
+      active,
+      reducedMotion,
+      changed,
+      fadeSeconds: ACTION_FADE_SECONDS,
+    })
+  )
+}
+
+/**
+ * 每個釣點格一位釣魚的叔叔（#243 驗收條件 10、11，規格修訂 2）：照 uncleActivity 在水邊走動、甩竿；
+ * 玩家走到 UNCLE_TALK_DISTANCE 以內時停下、轉向玩家、不甩竿，走開後從停下的地方接著釣（同 #219 家人的停下計時）。
+ * labelMaterial(text) 做短話的材質（預設同建築招牌）。回傳 { group 要加進場景的東西,
+ *   figures 每位叔叔的人形（多了 rod、bobber）, labels 每位叔叔頭上的短話（拉近時放大，同名字標示）,
+ *   update(seconds, deltaSeconds, { reducedMotion, lineAt 頭上顯示短話的是第幾格的叔叔（沒有為 null）,
+ *     spotAt 玩家在第幾個釣點格, player 玩家位置 }),
+ *   positions() 每位叔叔現在的位置, isTapped(raycaster, index) 點到的是不是第 index 格的叔叔 }。
+ * 只有玩家所在那一格的叔叔播動畫。
+ */
+export function createUncles(
+  loader,
+  uncles = fishingUncles(),
+  { labelMaterial = signMaterial } = {}
+) {
+  const group = new THREE.Group()
+  const material = labelMaterial(UNCLE_HEAD_LINE)
+  const figures = uncles.map(() => createUncleFigure(material))
+  group.add(...figures.map((figure) => figure.group))
+  figures.forEach((figure) => group.add(figure.gear.bobber, figure.gear.splash))
+  loadModels(loader, uncles, figures)
+  const stopClocks = uncles.map(() => createStopClock())
+  // 第一張畫面之前還沒擺過位置，先放在第一個釣魚位置（判斷玩家靠近用）
+  uncles.forEach((uncle, i) => figures[i].group.position.set(uncle.spots[0].x, 0, uncle.spots[0].z))
+
+  return {
+    group,
+    figures,
+    labels: figures.map((figure) => figure.label),
+    positions: () => figures.map(({ group: { position } }) => ({ x: position.x, z: position.z })),
+    isTapped: (raycaster, index) =>
+      figures[index] !== undefined && raycaster.intersectObject(figures[index].hit).length > 0,
+    update(seconds, deltaSeconds, { reducedMotion, lineAt = null, spotAt = null, player = null }) {
+      uncles.forEach((uncle, i) => {
+        const figure = figures[i]
+        const stopped = playerNear(figure, player)
+        const stoppedSeconds = stopClocks[i](stopped, deltaSeconds)
+        const activity = uncleActivity(uncle, seconds - stoppedSeconds, { reducedMotion })
+        figure.label.visible = i === lineAt
+        showUncle(figure, stopped ? facePlayerFrom(activity, player) : activity, deltaSeconds, {
+          active: i === spotAt,
+          reducedMotion,
+        })
+      })
+    },
+  }
 }
