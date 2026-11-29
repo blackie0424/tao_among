@@ -1,13 +1,9 @@
 <template>
   <Head title="魚島" />
 
-  <IslandLayout wide>
-    <template #header>
-      <h1 class="text-elder-name font-extrabold">魚島</h1>
-      <p class="rounded-island bg-white px-3 py-1.5 text-elder-aux">{{ character.name }}</p>
-    </template>
-
-    <div class="relative">
+  <!-- #238 全視窗：3D 畫面佔滿可見範圍，部落、網袋、圖鑑、說明都是疊在畫面上的圖示與視窗 -->
+  <IslandLayout full>
+    <div class="relative h-full">
       <IslandWorld
         ref="world"
         :tribe="currentTribe"
@@ -53,83 +49,39 @@
         @beach-action="onBeachAction"
         @change="changeToMajority"
         @record="showRecord(askedId)"
+      >
+        <template #above>
+          <p
+            data-testid="osm-credit"
+            class="self-end rounded bg-white/70 px-1 text-xs text-island-ink"
+          >
+            {{ OSM_CREDIT }}
+          </p>
+        </template>
+      </IslandSpotPrompt>
+      <IslandHud
+        :net-count="netUnknown ? null : netFish.length"
+        :net-capacity="NET_CAPACITY"
+        :collection-count="collection.length"
+        :prompting="prompting"
+        :help-open="overlay === 'help'"
+        @open-net="overlay = 'net'"
+        @open-collection="overlay = 'collection'"
+        @open-help="overlay = 'help'"
+        @close-help="overlay = null"
       />
     </div>
-    <p class="mt-2 px-1 text-elder-aux text-island-muted">
-      用方向鍵走路，或點地面走過去；拖曳畫面轉鏡頭，滾輪或雙指拉遠拉近
-    </p>
-    <!-- 海岸線、公路、溪流取自 OpenStreetMap（#207）、山的地形取自 Terrain Tiles（#223），授權要求標示來源 -->
-    <p data-testid="map-credit" class="px-1 text-elder-aux text-island-muted">
-      地圖資料 © OpenStreetMap contributors；地形資料：U.S. Geological
-      Survey（SRTM、GMTED2010）、NOAA（ETOPO1）
-    </p>
-
-    <section class="mt-3 rounded-island bg-white p-4">
-      <dl class="space-y-3">
-        <div>
-          <dt class="text-elder-aux text-island-muted">你現在在</dt>
-          <dd class="text-elder-name font-extrabold text-island-accent">
-            {{ islandTribeLabel(currentTribe) }}
-          </dd>
-        </div>
-        <div>
-          <dt class="text-elder-aux text-island-muted">你的部落</dt>
-          <dd class="text-elder-body font-bold">{{ islandTribeLabel(character.tribe) }}</dd>
-        </div>
-        <!-- #243 網袋：存在伺服器；#247 一格一張照片＋「放回海裡」，同一條魚可以有好幾格 -->
-        <div data-testid="net">
-          <dt class="text-elder-aux text-island-muted">
-            {{ netUnknown ? '網袋' : `網袋 ${netFish.length} / ${NET_CAPACITY}` }}
-          </dt>
-          <dd class="text-elder-body font-bold">
-            <template v-if="netUnknown">{{ NET_UNREADABLE }}</template>
-            <template v-else-if="netFish.length === 0">網袋是空的，去海邊釣魚</template>
-            <template v-else>
-              <ul class="flex flex-wrap gap-3">
-                <li
-                  v-for="(fish, index) in netFish"
-                  :key="index"
-                  data-testid="net-fish"
-                  class="flex flex-col items-start gap-1"
-                >
-                  <img
-                    :src="fish.image_url"
-                    :alt="`網袋第 ${index + 1} 格的魚`"
-                    width="96"
-                    height="72"
-                    class="aspect-[4/3] w-24 rounded-island bg-island-line object-cover"
-                  />
-                  <button
-                    type="button"
-                    data-testid="net-release"
-                    :disabled="netBusy"
-                    :class="actionButton"
-                    @click="releaseFromNet(fish.id)"
-                  >
-                    放回海裡
-                  </button>
-                </li>
-              </ul>
-            </template>
-            <p
-              v-if="netNoticeText"
-              role="alert"
-              class="mt-2 text-elder-body font-bold text-red-700"
-            >
-              {{ netNoticeText }}
-            </p>
-          </dd>
-        </div>
-      </dl>
-      <button
-        type="button"
-        data-testid="open-collection"
-        :class="[actionButton, 'mt-3 w-full']"
-        @click="collectionOpen = true"
-      >
-        我的圖鑑（已收集 {{ collection.length }} 條）
-      </button>
-    </section>
+    <IslandNetPanel
+      v-if="overlay === 'net'"
+      :fish="netFish"
+      :unknown="netUnknown"
+      :unreadable="NET_UNREADABLE"
+      :capacity="NET_CAPACITY"
+      :busy="netBusy"
+      :notice="netNoticeText"
+      @release="releaseFromNet"
+      @close="overlay = null"
+    />
 
     <IslandRecordPanel
       v-if="recordFish"
@@ -143,10 +95,12 @@
       @close="closeRecord"
     />
     <IslandCollection
-      v-if="collectionOpen"
+      v-if="overlay === 'collection'"
       :collection="collection"
       :fish-by-id="fishById"
-      @close="collectionOpen = false"
+      :character-name="character.name"
+      :tribe="character.tribe"
+      @close="overlay = null"
       @edit="editFromCollection"
     />
   </IslandLayout>
@@ -160,7 +114,9 @@ import IslandWorld from '@/Components/Island/IslandWorld.vue'
 import IslandSpotPrompt from '@/Components/Island/IslandSpotPrompt.vue'
 import IslandRecordPanel from '@/Components/Island/IslandRecordPanel.vue'
 import IslandCollection from '@/Components/Island/IslandCollection.vue'
-import { islandTribeLabel } from '@/constants/island'
+import IslandHud from '@/Components/Island/IslandHud.vue'
+import IslandNetPanel from '@/Components/Island/IslandNetPanel.vue'
+import { OSM_CREDIT } from '@/constants/island'
 import { pickFish } from '@/island3d/heldFish'
 import { comparisonRows, familyAnswer } from '@/island3d/fishTalk'
 import { useRateLimitCountdown } from '@/composables/useRateLimitCountdown'
@@ -646,11 +602,10 @@ watch(dialogOpen, (open) => {
 // ── 記錄視窗與圖鑑（#232）──
 // 寫入記錄後重新拿的資料：對話框、細節視窗、圖鑑都用新的（#247 記錄不再動網袋）
 const RECORD_RELOAD_ONLY = ['record_questions', 'island_fish', 'fish_speech', 'collection']
-const actionButton =
-  'flex min-h-touch-primary items-center justify-center rounded-island border-2 border-island-line bg-white px-4 text-elder-body font-bold disabled:opacity-50'
 const recordTarget = ref(null)
+// #238 疊在畫面上的視窗：'net' 網袋、'collection' 圖鑑、'help' 說明，一次只開一個；都沒開時為 null
+const overlay = ref(null)
 const recordFish = computed(() => fishById.value.get(recordTarget.value) ?? null)
-const collectionOpen = ref(false)
 const isCollected = (id) => collectedNumberOf(id) !== null
 const recordLoaded = (id) => recordFishId.value === id
 
@@ -670,7 +625,7 @@ function closeRecord() {
 }
 
 function editFromCollection(id) {
-  collectionOpen.value = false
+  overlay.value = null
   openRecord(id)
 }
 
@@ -818,15 +773,20 @@ function focusInDialog() {
   return Boolean(document.activeElement?.closest?.('[data-island-dialog], [role="dialog"]'))
 }
 
-// #243 記錄視窗開著時（蓋在家人對話框上），空白鍵不操作底下的對話，照瀏覽器原本的行為
-function onKeydown(event) {
-  if (recordTarget.value !== null) return
-  const prompting =
-    currentSpot.value ||
+// 有提示橫條或對話框（同 IslandSpotPrompt 的 active）：#238 起「？」隱藏、來源小字移到對話上方
+const prompting = computed(
+  () =>
+    Boolean(currentSpot.value) ||
     reachedBeach.value !== null ||
     uncleNear.value !== null ||
     uncleTalk.value !== null
-  if (event.key === ' ' && prompting && !focusInDialog()) {
+)
+
+// #243 記錄視窗開著時（蓋在家人對話框上）、#238 網袋視窗、圖鑑、說明視窗開著時，
+// 空白鍵不操作底下的對話，照瀏覽器原本的行為
+function onKeydown(event) {
+  if (recordTarget.value !== null || overlay.value !== null) return
+  if (event.key === ' ' && prompting.value && !focusInDialog()) {
     event.preventDefault()
     if (dialogOpen.value) {
       spotPrompt.value.next()

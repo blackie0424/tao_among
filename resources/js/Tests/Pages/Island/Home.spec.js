@@ -56,6 +56,7 @@ const scene = vi.hoisted(() => ({
 vi.mock('@/island3d/scene', () => ({ createIslandScene: scene.createIslandScene }))
 
 import Home from '@/Pages/Island/Home.vue'
+import IslandLayout from '@/Layouts/IslandLayout.vue'
 
 const SPOT_NAMES = [
   ['main-house', 'vahay', 'kaminan'],
@@ -170,11 +171,17 @@ const limitedBy = (seconds) =>
       })
     )
 
-const valueOf = (wrapper, label) =>
-  wrapper
-    .findAll('dt')
-    .find((dt) => dt.text() === label)
-    .element.nextElementSibling.textContent.trim()
+// #238 左上的所在部落：第一行族語、第二行中文（沒有中文對照時只有族語一行）
+const tribeShown = (wrapper) => {
+  const chinese = wrapper.find('[data-testid="world-tribe-chinese"]')
+  const name = wrapper.get('[data-testid="world-tribe"]').text()
+  return chinese.exists() ? `${name}（${chinese.text()}）` : name
+}
+/** #238 打開圖鑑，回傳標題第二行（自己的部落・已收集・寫好） */
+const collectionSummary = async (wrapper) => {
+  await wrapper.get('[data-testid="open-collection"]').trigger('click')
+  return wrapper.get('[data-testid="collection-summary"]').text()
+}
 
 const sceneOptions = () => scene.createIslandScene.mock.calls[0][1]
 
@@ -224,11 +231,11 @@ describe('Island/Home 地圖頁', () => {
     vi.unstubAllGlobals()
   })
 
-  it('「你現在在」是目前所在部落、「你的部落」是角色自己的部落，兩者分開', async () => {
+  it('#238 左上是目前所在部落、圖鑑標題第二行是角色自己的部落，兩者分開', async () => {
     const wrapper = await mountPage()
 
-    expect(valueOf(wrapper, '你現在在')).toBe('iratay（漁人）')
-    expect(valueOf(wrapper, '你的部落')).toBe('yayo（椰油）')
+    expect(tribeShown(wrapper)).toBe('iratay（漁人）')
+    expect(await collectionSummary(wrapper)).toContain('yayo（椰油）')
   })
 
   it('3D 格子上標示的是目前所在部落，不是角色自己的部落', async () => {
@@ -301,8 +308,11 @@ describe('Island/Home 地圖頁', () => {
     expect(wrapper.text()).not.toContain('點部落，角色就會走過去')
   })
 
-  it('#207 #223 3D 畫面下方標示地圖與地形資料的來源（授權要求）', async () => {
+  it('#207 #223 地圖與地形資料的完整來源（授權要求）：#238 起收進「？」的說明視窗', async () => {
     const wrapper = await mountPage()
+    expect(wrapper.find('[data-testid="map-credit"]').exists()).toBe(false)
+
+    await wrapper.get('[data-testid="open-help"]').trigger('click')
 
     expect(wrapper.find('[data-testid="map-credit"]').text()).toBe(
       '地圖資料 © OpenStreetMap contributors；地形資料：U.S. Geological Survey（SRTM、GMTED2010）、NOAA（ETOPO1）'
@@ -315,15 +325,15 @@ describe('Island/Home 地圖頁', () => {
     expect(sceneOptions().startTribe).toBe('iratay')
   })
 
-  it('#200 走進另一個部落：左上角標示與「你現在在」立刻換成那個部落，「你的部落」不變', async () => {
+  it('#200 走進另一個部落：左上角標示立刻換成那個部落，圖鑑標題的自己部落不變', async () => {
     stubLocationRequests()
     const wrapper = await mountPage()
 
     await walkInto('ivalino')
 
     expect(wrapper.get('[data-testid="world-tribe"]').text()).toBe('ivalino')
-    expect(valueOf(wrapper, '你現在在')).toBe('ivalino（野銀）')
-    expect(valueOf(wrapper, '你的部落')).toBe('yayo（椰油）')
+    expect(tribeShown(wrapper)).toBe('ivalino（野銀）')
+    expect(await collectionSummary(wrapper)).toContain('yayo（椰油）')
   })
 
   it('#200 走進另一個部落：把那個部落記到伺服器，不換頁', async () => {
@@ -346,7 +356,7 @@ describe('Island/Home 地圖頁', () => {
     requests[0].reject(new Error('Network Error'))
     await flushPromises()
 
-    expect(valueOf(wrapper, '你現在在')).toBe('ivalino（野銀）')
+    expect(tribeShown(wrapper)).toBe('ivalino（野銀）')
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   })
 
@@ -359,7 +369,7 @@ describe('Island/Home 地圖頁', () => {
     await walkInto('iraraley')
 
     expect(post).toHaveBeenCalledTimes(1)
-    expect(valueOf(wrapper, '你現在在')).toBe('iraraley（朗島）')
+    expect(tribeShown(wrapper)).toBe('iraraley（朗島）')
 
     requests[0].resolve()
     await flushPromises()
@@ -420,8 +430,11 @@ describe('Island/Home 地圖頁', () => {
     expect(post).not.toHaveBeenCalled()
   })
 
-  it('#200 操作說明提到走路、轉鏡頭與拉遠拉近', async () => {
+  it('#200 操作說明提到走路、轉鏡頭與拉遠拉近：#238 起收進「？」的說明視窗', async () => {
     const wrapper = await mountPage()
+    expect(wrapper.text()).not.toContain('用方向鍵走路')
+
+    await wrapper.get('[data-testid="open-help"]').trigger('click')
 
     expect(wrapper.text()).toContain('用方向鍵走路，或點地面走過去')
     expect(wrapper.text()).toContain('拖曳畫面轉鏡頭')
@@ -486,10 +499,11 @@ describe('Island/Home 地圖頁', () => {
       expect(sceneOptions().spots).toEqual(wrapper.props('spots'))
     })
 
-    it('左上角的所在部落只顯示族語', async () => {
+    it('左上角的所在部落：第一行族語、第二行中文（#238 AC 2）', async () => {
       const wrapper = await mountPage()
 
       expect(wrapper.get('[data-testid="world-tribe"]').text()).toBe('iratay')
+      expect(wrapper.get('[data-testid="world-tribe-chinese"]').text()).toBe('漁人')
     })
 
     it('走進第 2 戶 pananadengan 的範圍：下緣只顯示稱呼「akay」與「按空白鍵」，不顯示地點名稱與筆數（規格修訂 2）', async () => {
@@ -1125,13 +1139,27 @@ describe('Island/Home 地圖頁', () => {
       wrapper.findAll('[data-testid="beach-actions"] button').map((button) => button.text())
     const beachButton = (wrapper, label) =>
       wrapper.findAll('[data-testid="beach-actions"] button').find((b) => b.text() === label)
-    const netArea = (wrapper) => wrapper.get('[data-testid="net"]')
+    /** #238 網袋在網袋視窗裡：還沒打開就先點右上的網袋圖示 */
+    const netArea = async (wrapper) => {
+      if (!wrapper.find('[data-testid="net"]').exists()) {
+        await wrapper.get('[data-testid="open-net"]').trigger('click')
+      }
+      return wrapper.get('[data-testid="net"]')
+    }
+    /** #238 網袋視窗開著時空白鍵不推進對話：看完網袋要回到對話前先關掉 */
+    const closeNet = async (wrapper) => {
+      await wrapper
+        .get('[data-testid="net-dialog"]')
+        .findAll('button')
+        .find((button) => button.text() === '關閉')
+        .trigger('click')
+    }
     const beachNoticeOf = (wrapper) => {
       const notice = wrapper.find('[data-testid="beach-notice"]')
       return notice.exists() ? notice.text() : null
     }
-    const netPhotos = (wrapper) =>
-      netArea(wrapper)
+    const netPhotos = async (wrapper) =>
+      (await netArea(wrapper))
         .findAll('[data-testid="net-fish"] img')
         .map((img) => img.attributes('src'))
     const catchNoticeOf = (wrapper) => wrapper.get('[data-testid="catch-notice"]').text()
@@ -1498,7 +1526,8 @@ describe('Island/Home 地圖頁', () => {
       expect(dialog(wrapper).get('[data-testid="spot-dialog-speaker"]').text()).toBe('阿海')
       expect(dialog(wrapper).text()).not.toContain('釣魚的叔叔')
       expect(buttonTexts(wrapper)).toEqual([])
-      expect(netArea(wrapper).text()).toContain('網袋 1 / 3')
+      expect((await netArea(wrapper)).text()).toContain('網袋 1 / 3')
+      await closeNet(wrapper)
 
       await pressSpace()
       expect(dialog(wrapper).exists()).toBe(false)
@@ -1545,7 +1574,7 @@ describe('Island/Home 地圖頁', () => {
       options.onSuccess()
       options.onFinish()
       await flushPromises()
-      expect(netArea(wrapper).text()).toContain('網袋 2 / 3')
+      expect((await netArea(wrapper)).text()).toContain('網袋 2 / 3')
     })
 
     it('#249「帶回去」送出中（還沒有結果）：「放回海裡」停用，結果回來後照常', async () => {
@@ -1658,37 +1687,37 @@ describe('Island/Home 地圖頁', () => {
 
     it('#243 資訊區「網袋 N / 3」：空的寫「網袋是空的，去海邊釣魚」；有魚依放進的順序列照片（AC 6）', async () => {
       const empty = await mountPage()
-      expect(netArea(empty).text()).toContain('網袋 0 / 3')
-      expect(netArea(empty).text()).toContain('網袋是空的，去海邊釣魚')
+      expect((await netArea(empty)).text()).toContain('網袋 0 / 3')
+      expect((await netArea(empty)).text()).toContain('網袋是空的，去海邊釣魚')
       expect(empty.find('[data-testid="held-fish"]').exists()).toBe(false)
 
       const two = await mountPage({ net: [14, 2] })
-      expect(netArea(two).text()).toContain('網袋 2 / 3')
-      expect(netPhotos(two)).toEqual(['/b.jpg', '/a.jpg'])
+      expect((await netArea(two)).text()).toContain('網袋 2 / 3')
+      expect(await netPhotos(two)).toEqual(['/b.jpg', '/a.jpg'])
     })
 
     it('#247 網袋一格一張照片：同一條魚放了兩格就有兩張、算兩格（AC 6 顯示值）', async () => {
       const wrapper = await mountPage({ net: [2, 14, 2] })
 
-      expect(netArea(wrapper).text()).toContain('網袋 3 / 3')
-      expect(netPhotos(wrapper)).toEqual(['/a.jpg', '/b.jpg', '/a.jpg'])
-      expect(netArea(wrapper).findAll('[data-testid="net-release"]')).toHaveLength(3)
+      expect((await netArea(wrapper)).text()).toContain('網袋 3 / 3')
+      expect(await netPhotos(wrapper)).toEqual(['/a.jpg', '/b.jpg', '/a.jpg'])
+      expect((await netArea(wrapper)).findAll('[data-testid="net-release"]')).toHaveLength(3)
     })
 
     it('#247 網袋區只有「放回海裡」：不再有「記下來／收進圖鑑」與選取框，也不載入記錄（AC 6）', async () => {
       const wrapper = await mountPage({ net: [14, 2] })
 
       expect(wrapper.find('[data-testid="net-record"]').exists()).toBe(false)
-      expect(netArea(wrapper).find('[aria-pressed]').exists()).toBe(false)
-      expect(netArea(wrapper).text()).not.toContain('記下來')
-      expect(netArea(wrapper).text()).not.toContain('收進圖鑑')
+      expect((await netArea(wrapper)).find('[aria-pressed]').exists()).toBe(false)
+      expect((await netArea(wrapper)).text()).not.toContain('記下來')
+      expect((await netArea(wrapper)).text()).not.toContain('收進圖鑑')
       expect(inertia.reload).not.toHaveBeenCalled()
     })
 
     it('#247 網袋區同一條魚有兩格，按第二格的「放回海裡」：送 DELETE /island/net/{fish}（伺服器拿最早一格）', async () => {
       const wrapper = await mountPage({ net: [2, 2] })
 
-      await netArea(wrapper).findAll('[data-testid="net-release"]')[1].trigger('click')
+      await (await netArea(wrapper)).findAll('[data-testid="net-release"]')[1].trigger('click')
 
       expect(inertia.delete.mock.calls.at(-1)[0]).toBe('/island/net/2')
     })
@@ -1696,14 +1725,14 @@ describe('Island/Home 地圖頁', () => {
     it('#243 網袋裡已經不在魚清單的魚（軟刪除）不列、不算（AC 6 顯示值）', async () => {
       const wrapper = await mountPage({ net: [99, 2] })
 
-      expect(netArea(wrapper).text()).toContain('網袋 1 / 3')
-      expect(netPhotos(wrapper)).toEqual(['/a.jpg'])
+      expect((await netArea(wrapper)).text()).toContain('網袋 1 / 3')
+      expect(await netPhotos(wrapper)).toEqual(['/a.jpg'])
     })
 
     it('#243 資訊區每條魚的「放回海裡」：送 DELETE /island/net/{fish}，只重新取網袋與圖鑑（AC 6、已決 1）', async () => {
       const wrapper = await mountPage({ net: [14, 2] })
 
-      await netArea(wrapper).findAll('[data-testid="net-release"]')[1].trigger('click')
+      await (await netArea(wrapper)).findAll('[data-testid="net-release"]')[1].trigger('click')
 
       const [url, options] = inertia.delete.mock.calls.at(-1)
       expect(url).toBe('/island/net/2')
@@ -1712,13 +1741,13 @@ describe('Island/Home 地圖頁', () => {
       options.onSuccess()
       options.onFinish()
       await flushPromises()
-      expect(netArea(wrapper).text()).toContain('網袋 1 / 3')
+      expect((await netArea(wrapper)).text()).toContain('網袋 1 / 3')
       expect(inertia.reload.mock.calls.some(([o]) => o.only?.includes('net'))).toBe(false)
     })
 
     it('#247 放回海裡結果不知道（原本 2 格）：重新取網袋，照取回的格數顯示，另寫「不確定有沒有拿出來，請看網袋的格數」，不自動重送（AC 6a、質疑 1）', async () => {
       const wrapper = await mountPage({ net: [14, 14] })
-      await netArea(wrapper).findAll('[data-testid="net-release"]')[0].trigger('click')
+      await (await netArea(wrapper)).findAll('[data-testid="net-release"]')[0].trigger('click')
       inertia.delete.mock.calls.at(-1)[1].onFinish()
       await flushPromises()
 
@@ -1729,15 +1758,15 @@ describe('Island/Home 地圖頁', () => {
       reload.onFinish()
       await flushPromises()
 
-      expect(netArea(wrapper).text()).toContain('網袋 1 / 3')
-      expect(netArea(wrapper).text()).toContain('不確定有沒有拿出來，請看網袋的格數')
-      expect(netArea(wrapper).text()).not.toContain('沒放回去')
+      expect((await netArea(wrapper)).text()).toContain('網袋 1 / 3')
+      expect((await netArea(wrapper)).text()).toContain('不確定有沒有拿出來，請看網袋的格數')
+      expect((await netArea(wrapper)).text()).not.toContain('沒放回去')
       expect(inertia.delete).toHaveBeenCalledTimes(1)
     })
 
     it('#247 放回海裡結果不知道、取回的格數沒變：也不斷定沒拿出來（AC 6a）', async () => {
       const wrapper = await mountPage({ net: [14, 14] })
-      await netArea(wrapper).findAll('[data-testid="net-release"]')[0].trigger('click')
+      await (await netArea(wrapper)).findAll('[data-testid="net-release"]')[0].trigger('click')
       inertia.delete.mock.calls.at(-1)[1].onFinish()
       await flushPromises()
       const reload = inertia.reload.mock.calls.at(-1)[0]
@@ -1745,8 +1774,8 @@ describe('Island/Home 地圖頁', () => {
       reload.onFinish()
       await flushPromises()
 
-      expect(netArea(wrapper).text()).toContain('網袋 2 / 3')
-      expect(netArea(wrapper).text()).toContain('不確定有沒有拿出來，請看網袋的格數')
+      expect((await netArea(wrapper)).text()).toContain('網袋 2 / 3')
+      expect((await netArea(wrapper)).text()).toContain('不確定有沒有拿出來，請看網袋的格數')
     })
 
     it('#243 放進被拒（驗證錯誤）：自己說伺服器的訊息，網袋與圖鑑跟著回應重新取；再按關掉（AC 6a）', async () => {
@@ -1786,9 +1815,9 @@ describe('Island/Home 地圖頁', () => {
       await pressSpace()
 
       // 99 是軟刪除（不在魚清單）：不算
-      expect(netArea(wrapper).text()).toContain('網袋 2 / 3')
+      expect((await netArea(wrapper)).text()).toContain('網袋 2 / 3')
       await wrapper.setProps({ net: [2, 14, 1] })
-      expect(netArea(wrapper).text()).toContain('網袋 3 / 3')
+      expect((await netArea(wrapper)).text()).toContain('網袋 3 / 3')
       expect(
         prompt(wrapper).get('[data-testid="cast-button"]').attributes('disabled')
       ).toBeDefined()
@@ -1839,7 +1868,7 @@ describe('Island/Home 地圖頁', () => {
       await finishTyping()
 
       expect(playerLine(wrapper)).toBe('這條要帶回去嗎？')
-      expect(netArea(wrapper).text()).toContain('網袋 2 / 3')
+      expect((await netArea(wrapper)).text()).toContain('網袋 2 / 3')
       expect(beachNoticeOf(wrapper)).not.toBe('不確定有沒有放進網袋，請看網袋的格數')
     })
 
@@ -1861,7 +1890,8 @@ describe('Island/Home 地圖頁', () => {
       expect(beachNoticeOf(wrapper)).toBe('送出太多次了，請等 30 秒再試')
 
       await wrapper.setProps({ net: [2, 14, 1] })
-      expect(netArea(wrapper).text()).toContain('網袋 3 / 3')
+      expect((await netArea(wrapper)).text()).toContain('網袋 3 / 3')
+      await closeNet(wrapper)
       await pressSpace()
       expect(
         prompt(wrapper).get('[data-testid="cast-button"]').attributes('disabled')
@@ -1871,7 +1901,7 @@ describe('Island/Home 地圖頁', () => {
     it('#243 放回海裡被限流：重新取網袋，還在網袋就提示並倒數（審查第 2 步 1）', async () => {
       const wrapper = await mountPage({ net: [14, 2] })
 
-      await netArea(wrapper).findAll('[data-testid="net-release"]')[1].trigger('click')
+      await (await netArea(wrapper)).findAll('[data-testid="net-release"]')[1].trigger('click')
       limitedBy(20)
       inertia.delete.mock.calls.at(-1)[1].onFinish()
       await flushPromises()
@@ -1882,14 +1912,14 @@ describe('Island/Home 地圖頁', () => {
       reload.onFinish()
       await flushPromises()
 
-      expect(netArea(wrapper).text()).toContain('網袋 1 / 3')
-      expect(netArea(wrapper).text()).toContain('送出太多次了，請等 20 秒再試')
+      expect((await netArea(wrapper)).text()).toContain('網袋 1 / 3')
+      expect((await netArea(wrapper)).text()).toContain('送出太多次了，請等 20 秒再試')
     })
 
     it('#243 放回海裡被限流、重新取也失敗：資訊區「讀不到網袋，請稍後再試」，不顯示數字（審查第 2 步 1）', async () => {
       const wrapper = await mountPage({ net: [2] })
 
-      await netArea(wrapper).get('[data-testid="net-release"]').trigger('click')
+      await (await netArea(wrapper)).get('[data-testid="net-release"]').trigger('click')
       limitedBy(30)
       inertia.delete.mock.calls.at(-1)[1].onFinish()
       await flushPromises()
@@ -1898,16 +1928,16 @@ describe('Island/Home 地圖頁', () => {
       reload.onFinish()
       await flushPromises()
 
-      expect(netArea(wrapper).text()).toContain('讀不到網袋，請稍後再試')
-      expect(netArea(wrapper).text()).not.toMatch(/\d \/ 3/)
+      expect((await netArea(wrapper)).text()).toContain('讀不到網袋，請稍後再試')
+      expect((await netArea(wrapper)).text()).not.toMatch(/\d \/ 3/)
       // 限流的倒數照樣顯示（再審第 1 項）
-      expect(netArea(wrapper).text()).toContain('送出太多次了，請等 30 秒再試')
+      expect((await netArea(wrapper)).text()).toContain('送出太多次了，請等 30 秒再試')
     })
 
     it('#243 放回海裡被限流、別的分頁已經放回那條：數字照取回的清單，限流倒數照樣顯示（再審第 1 項）', async () => {
       const wrapper = await mountPage({ net: [14, 2] })
 
-      await netArea(wrapper).findAll('[data-testid="net-release"]')[1].trigger('click')
+      await (await netArea(wrapper)).findAll('[data-testid="net-release"]')[1].trigger('click')
       limitedBy(20)
       inertia.delete.mock.calls.at(-1)[1].onFinish()
       await flushPromises()
@@ -1917,8 +1947,8 @@ describe('Island/Home 地圖頁', () => {
       reload.onFinish()
       await flushPromises()
 
-      expect(netArea(wrapper).text()).toContain('網袋 1 / 3')
-      expect(netArea(wrapper).text()).toContain('送出太多次了，請等 20 秒再試')
+      expect((await netArea(wrapper)).text()).toContain('網袋 1 / 3')
+      expect((await netArea(wrapper)).text()).toContain('送出太多次了，請等 20 秒再試')
     })
 
     it('#247 放進結果不知道（逾時，原本已有 1 格）：重新取網袋與圖鑑，照取回的格數顯示，另寫「不確定有沒有放進網袋，請看網袋的格數」；不接話、不自動重送（AC 6a、質疑 1）', async () => {
@@ -1941,7 +1971,7 @@ describe('Island/Home 地圖頁', () => {
 
       expect(playerLine(wrapper)).toBe('這條要帶回去嗎？')
       expect(beachNoticeOf(wrapper)).toBe('不確定有沒有放進網袋，請看網袋的格數')
-      expect(netArea(wrapper).text()).toContain('網袋 2 / 3')
+      expect((await netArea(wrapper)).text()).toContain('網袋 2 / 3')
       expect(buttonTexts(wrapper)).toEqual(['帶回去', '放回海裡'])
       expect(inertia.post.mock.calls.filter(([url]) => url === '/island/net/1')).toHaveLength(1)
     })
@@ -1978,9 +2008,15 @@ describe('Island/Home 地圖頁', () => {
       inertia.reload.mock.calls.at(-1)[0].onFinish()
       await flushPromises()
 
-      expect(netArea(wrapper).text()).toContain('讀不到網袋，請稍後再試')
-      expect(netArea(wrapper).text()).not.toMatch(/\d \/ 3/)
-      expect(netArea(wrapper).text()).not.toContain('網袋是空的')
+      // #238 AC 3：右上網袋圖示不畫魚、角標不寫數字（不當成 0）
+      const icon = wrapper.get('[data-testid="open-net"]')
+      expect(icon.attributes('aria-label')).toBe('網袋，讀不到')
+      expect(icon.findAll('[data-testid="net-icon-fish"]')).toHaveLength(0)
+      expect(icon.find('[data-testid="net-badge"]').exists()).toBe(false)
+      expect((await netArea(wrapper)).text()).toContain('讀不到網袋，請稍後再試')
+      expect((await netArea(wrapper)).text()).not.toMatch(/\d \/ 3/)
+      expect((await netArea(wrapper)).text()).not.toContain('網袋是空的')
+      await closeNet(wrapper)
 
       await pressSpace()
       expect(dialog(wrapper).exists()).toBe(false)
@@ -2123,9 +2159,10 @@ describe('Island/Home 地圖頁', () => {
           fish.id === 2 ? { ...fish, image_url: '/a2.jpg' } : fish
         ),
       })
-      await wrapper.get('[data-testid="open-collection"]').trigger('click')
-
+      await wrapper.get('[data-testid="open-net"]').trigger('click')
       expect(wrapper.get('[data-testid="net-fish"] img').attributes('src')).toBe('/a2.jpg')
+
+      await wrapper.get('[data-testid="open-collection"]').trigger('click')
       expect(wrapper.get('[data-testid="collection-card"] img').attributes('src')).toBe('/a2.jpg')
     })
 
@@ -2183,13 +2220,17 @@ describe('Island/Home 地圖頁', () => {
         it('標題「已收集 N 條・寫好 M 條」：至少一題有答才算寫好，空字串當成沒答', async () => {
           const wrapper = await openBook(MIXED)
 
-          expect(book(wrapper).get('h2').text()).toBe('已收集 3 條・寫好 1 條')
+          expect(book(wrapper).get('[data-testid=\"collection-summary\"]').text()).toBe(
+            'yayo（椰油）・已收集 3 條・寫好 1 條'
+          )
         })
 
         it('圖鑑沒有魚：「已收集 0 條・寫好 0 條」', async () => {
           const wrapper = await openBook([])
 
-          expect(book(wrapper).get('h2').text()).toBe('已收集 0 條・寫好 0 條')
+          expect(book(wrapper).get('[data-testid=\"collection-summary\"]').text()).toBe(
+            'yayo（椰油）・已收集 0 條・寫好 0 條'
+          )
         })
 
         it('魚清單裡找不到的（軟刪除）不算進已收集與寫好', async () => {
@@ -2202,7 +2243,9 @@ describe('Island/Home 地圖頁', () => {
             },
           ])
 
-          expect(book(wrapper).get('h2').text()).toBe('已收集 3 條・寫好 1 條')
+          expect(book(wrapper).get('[data-testid=\"collection-summary\"]').text()).toBe(
+            'yayo（椰油）・已收集 3 條・寫好 1 條'
+          )
         })
 
         it('寫好的卡：第 N 條、三題（沒答寫「還沒記」）、按鈕「改我的說法」，照片不是灰的', async () => {
@@ -2250,7 +2293,9 @@ describe('Island/Home 地圖頁', () => {
             ],
           })
 
-          expect(book(wrapper).get('h2').text()).toBe('已收集 3 條・寫好 2 條')
+          expect(book(wrapper).get('[data-testid=\"collection-summary\"]').text()).toBe(
+            'yayo（椰油）・已收集 3 條・寫好 2 條'
+          )
           expect(cards(wrapper)[0].get('button').text()).toBe('改我的說法')
         })
       })
@@ -3199,6 +3244,198 @@ describe('Island/Home 地圖頁', () => {
 
       await pressSpace()
       expect(scene.cast).toHaveBeenCalledTimes(1)
+    })
+  })
+  describe('#238 全視窗：畫面上的圖示', () => {
+    const netIcon = (wrapper) => wrapper.get('[data-testid="open-net"]')
+    const bookIcon = (wrapper) => wrapper.get('[data-testid="open-collection"]')
+    const helpButton = (wrapper) => wrapper.find('[data-testid="open-help"]')
+    const netDialog = (wrapper) => wrapper.find('[data-testid="net-dialog"]')
+    const helpDialog = (wrapper) => wrapper.find('[data-testid="help-dialog"]')
+    const closeOf = (dialogWrapper) =>
+      dialogWrapper.findAll('button').find((button) => button.text() === '關閉')
+    const pressEsc = async (target) => {
+      target.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await flushPromises()
+    }
+
+    it('AC 1 主畫面不再有「魚島」標題列、角色名、下方資訊區與操作說明', async () => {
+      const wrapper = await mountPage()
+
+      expect(wrapper.find('header').exists()).toBe(false)
+      expect(wrapper.find('h1').exists()).toBe(false)
+      expect(wrapper.text()).not.toContain('阿海')
+      expect(wrapper.text()).not.toContain('你現在在')
+      expect(wrapper.text()).not.toContain('你的部落')
+      expect(wrapper.text()).not.toContain('我的圖鑑')
+      expect(wrapper.text()).not.toContain('用方向鍵走路')
+    })
+
+    it('AC 1 版面滿版：高度是可見範圍、不能捲動，3D 畫面填滿', async () => {
+      const wrapper = await mountPage()
+
+      const root = wrapper.get('[data-testid="island-layout"]')
+      expect(root.classes()).toEqual(expect.arrayContaining(['h-dvh', 'overflow-hidden']))
+      expect(root.classes()).not.toContain('min-h-screen')
+      expect(wrapper.get('[data-testid="world-stage"]').classes()).toContain('h-full')
+      expect(wrapper.get('[data-testid="world-stage"]').classes()).not.toContain('h-[70vh]')
+    })
+
+    it('AC 1 魚島其他頁面（不是滿版）照舊有標題列與邊距', () => {
+      const wrapper = mount(IslandLayout, {
+        slots: { header: '<h1>部落</h1>', default: '<p>內容</p>' },
+      })
+
+      expect(wrapper.get('header').text()).toBe('部落')
+      expect(wrapper.get('[data-testid="island-layout"]').classes()).toContain('min-h-screen')
+      wrapper.unmount()
+    })
+
+    it('AC 2 沒有中文對照的部落只顯示族語一行', async () => {
+      const wrapper = await mountPage({ current_tribe: 'xyz' })
+
+      expect(wrapper.get('[data-testid="world-tribe"]').text()).toBe('xyz')
+      expect(wrapper.find('[data-testid="world-tribe-chinese"]').exists()).toBe(false)
+    })
+
+    it('AC 3 網袋圖示：0 格沒有魚、角標「0/3」、名稱「網袋，0 格」', async () => {
+      const wrapper = await mountPage()
+
+      expect(netIcon(wrapper).attributes('aria-label')).toBe('網袋，0 格')
+      expect(netIcon(wrapper).get('[data-testid="net-badge"]').text()).toBe('0/3')
+      expect(netIcon(wrapper).findAll('[data-testid="net-icon-fish"]')).toHaveLength(0)
+      expect(netIcon(wrapper).find('[data-testid="net-icon-tail"]').exists()).toBe(false)
+    })
+
+    it('AC 3 網袋圖示：2 格畫 2 條魚；同一條魚放兩格也算 2 格', async () => {
+      const wrapper = await mountPage({ net: [1, 1] })
+
+      expect(netIcon(wrapper).attributes('aria-label')).toBe('網袋，2 格')
+      expect(netIcon(wrapper).get('[data-testid="net-badge"]').text()).toBe('2/3')
+      expect(netIcon(wrapper).findAll('[data-testid="net-icon-fish"]')).toHaveLength(2)
+      expect(netIcon(wrapper).find('[data-testid="net-icon-tail"]').exists()).toBe(false)
+    })
+
+    it('AC 3 網袋圖示：3 格畫 3 條魚、袋口露出魚尾；軟刪除的魚不算', async () => {
+      const full = await mountPage({ net: [1, 2, 14] })
+      expect(netIcon(full).findAll('[data-testid="net-icon-fish"]')).toHaveLength(3)
+      expect(netIcon(full).find('[data-testid="net-icon-tail"]').exists()).toBe(true)
+
+      const withDeleted = await mountPage({ net: [1, 999] })
+      expect(netIcon(withDeleted).attributes('aria-label')).toBe('網袋，1 格')
+      expect(netIcon(withDeleted).findAll('[data-testid="net-icon-fish"]')).toHaveLength(1)
+    })
+
+    it('AC 3 網袋視窗：標題、說明、三格（有魚是照片＋放回海裡、沒魚是虛線框），焦點在「關閉」', async () => {
+      const wrapper = await mountPage({ net: [2, 1] })
+      expect(netDialog(wrapper).exists()).toBe(false)
+
+      await netIcon(wrapper).trigger('click')
+
+      const panel = netDialog(wrapper)
+      expect(panel.attributes('role')).toBe('dialog')
+      expect(panel.attributes('aria-modal')).toBe('true')
+      expect(panel.text()).toContain('網袋 2 / 3')
+      expect(panel.text()).toContain('帶回部落問家人，問過就會拿出來')
+      expect(panel.findAll('[data-testid="net-fish"]')).toHaveLength(2)
+      expect(panel.findAll('[data-testid="net-release"]')).toHaveLength(2)
+      expect(panel.findAll('[data-testid="net-empty-slot"]')).toHaveLength(1)
+      expect(document.activeElement).toBe(closeOf(panel).element)
+    })
+
+    it('AC 3 網袋視窗：網袋是空的寫「網袋是空的，去海邊釣魚」，三格都是虛線框', async () => {
+      const wrapper = await mountPage()
+
+      await netIcon(wrapper).trigger('click')
+
+      expect(netDialog(wrapper).text()).toContain('網袋是空的，去海邊釣魚')
+      expect(netDialog(wrapper).findAll('[data-testid="net-empty-slot"]')).toHaveLength(3)
+    })
+
+    it('AC 3 網袋視窗：「關閉」與 Esc 都關掉', async () => {
+      const wrapper = await mountPage({ net: [1] })
+      await netIcon(wrapper).trigger('click')
+      await closeOf(netDialog(wrapper)).trigger('click')
+      expect(netDialog(wrapper).exists()).toBe(false)
+
+      await netIcon(wrapper).trigger('click')
+      await pressEsc(netDialog(wrapper))
+      expect(netDialog(wrapper).exists()).toBe(false)
+    })
+
+    it('AC 3 網袋視窗開著時按空白鍵不推進底下的對話', async () => {
+      const wrapper = await mountPage({ net: [1] })
+      await reachSpot({ tribe: 'iratay', hex: 0, slot: 1 })
+      await netIcon(wrapper).trigger('click')
+      document.body.focus()
+
+      const event = await pressSpaceOnce()
+
+      expect(dialog(wrapper).exists()).toBe(false)
+      expect(event.defaultPrevented).toBe(false)
+    })
+
+    it('AC 4 圖鑑圖示：角標是已收集條數、名稱「圖鑑，已收集 N 條」；0 條寫 0', async () => {
+      const empty = await mountPage()
+      expect(bookIcon(empty).attributes('aria-label')).toBe('圖鑑，已收集 0 條')
+      expect(bookIcon(empty).get('[data-testid="collection-badge"]').text()).toBe('0')
+
+      const two = await mountPage({ collection: COLLECTION_A_B })
+      expect(bookIcon(two).attributes('aria-label')).toBe('圖鑑，已收集 2 條')
+      expect(bookIcon(two).get('[data-testid="collection-badge"]').text()).toBe('2')
+    })
+
+    it('AC 4 圖鑑標題：第一行「<角色名> 的圖鑑」、第二行「自己的部落・已收集 N 條・寫好 M 條」', async () => {
+      const wrapper = await mountPage({ collection: COLLECTION_A_B })
+
+      await bookIcon(wrapper).trigger('click')
+
+      expect(wrapper.get('#island-collection-title').text()).toBe('阿海 的圖鑑')
+      expect(wrapper.get('[data-testid="collection-summary"]').text()).toBe(
+        'yayo（椰油）・已收集 2 條・寫好 0 條'
+      )
+    })
+
+    it('AC 6 「？」：名稱「說明」；對話出現（只有橫條也算）時隱藏，離開後再出現', async () => {
+      const wrapper = await mountPage()
+      expect(helpButton(wrapper).attributes('aria-label')).toBe('說明')
+
+      await reachSpot({ tribe: 'iratay', hex: 0, slot: 1 })
+      expect(prompt(wrapper).exists()).toBe(true)
+      expect(helpButton(wrapper).exists()).toBe(false)
+
+      await reachSpot(null)
+      expect(helpButton(wrapper).exists()).toBe(true)
+    })
+
+    it('AC 6 說明視窗：操作說明與完整來源，焦點在「關閉」；Esc 關掉', async () => {
+      const wrapper = await mountPage()
+
+      await helpButton(wrapper).trigger('click')
+
+      const help = helpDialog(wrapper)
+      expect(help.attributes('role')).toBe('dialog')
+      expect(help.attributes('aria-modal')).toBe('true')
+      expect(help.text()).toContain('用方向鍵走路，或點地面走過去')
+      expect(help.get('[data-testid="map-credit"]').text()).toContain('OpenStreetMap contributors')
+      expect(document.activeElement).toBe(closeOf(help).element)
+
+      await pressEsc(help)
+      expect(helpDialog(wrapper).exists()).toBe(false)
+    })
+
+    it('AC 6 右下角一直有「© OpenStreetMap contributors」；對話出現時移到對話上方，不隱藏', async () => {
+      const wrapper = await mountPage()
+      const credits = () => wrapper.findAll('[data-testid="osm-credit"]')
+      expect(credits()).toHaveLength(1)
+      expect(credits()[0].text()).toBe('© OpenStreetMap contributors')
+
+      await reachSpot({ tribe: 'iratay', hex: 0, slot: 1 })
+
+      expect(credits()).toHaveLength(1)
+      expect(wrapper.find('[data-testid="prompt-dock"] [data-testid="osm-credit"]').exists()).toBe(
+        true
+      )
     })
   })
 })
