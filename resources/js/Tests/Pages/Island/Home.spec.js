@@ -177,7 +177,7 @@ const tribeShown = (wrapper) => {
   const name = wrapper.get('[data-testid="world-tribe"]').text()
   return chinese.exists() ? `${name}（${chinese.text()}）` : name
 }
-/** #238 打開圖鑑，回傳標題第二行（自己的部落・已收集・寫好） */
+/** #238 打開圖鑑，回傳標題第二行（自己的部落・已收集・完成） */
 const collectionSummary = async (wrapper) => {
   await wrapper.get('[data-testid="open-collection"]').trigger('click')
   return wrapper.get('[data-testid="collection-summary"]').text()
@@ -2398,7 +2398,7 @@ describe('Island/Home 地圖頁', () => {
         expect(book(wrapper).text()).toContain('已收集 2 條')
         const items = book(wrapper).findAll('[data-testid="collection-item"]')
         expect(items.map((item) => item.get('img').attributes('src'))).toEqual(['/b.jpg', '/a.jpg'])
-        expect(items[0].text()).toContain('第 1 條')
+        expect(accessibleName(items[0])).toBe('第 1 條，還要補叫法')
         await items[0].trigger('click')
         expect(detail(wrapper).text()).toContain('叫法還沒記')
         expect(detail(wrapper).text()).toContain('分類rahet')
@@ -2434,40 +2434,48 @@ describe('Island/Home 地圖頁', () => {
         }
         const editButton = (wrapper) => detail(wrapper).get('[data-testid="collection-edit"]')
 
-        it('標題「已收集 N 條・寫好 M 條」：至少一題有答才算寫好，空字串當成沒答', async () => {
-          const wrapper = await openBook(MIXED)
+        // #254 規格修訂 1：三題都有寫才算完成；選「我不知道」也算有寫
+        const COMPLETE_K = {
+          fish_id: 1,
+          number: 1,
+          my: { name: 'arayo', food_category: 'oyod', processing_method: '我不知道' },
+        }
+
+        it('#254 標題「已收集 N 條・完成 M 條」：三題都有寫才算完成（「我不知道」算有寫），只答一題、空字串不算', async () => {
+          const wrapper = await openBook([COMPLETE_K, MIXED[1], MIXED[2]])
 
           expect(book(wrapper).get('[data-testid=\"collection-summary\"]').text()).toBe(
-            'yayo（椰油）・已收集 3 條・寫好 1 條'
+            'yayo（椰油）・已收集 3 條・完成 1 條'
           )
         })
 
-        it('圖鑑沒有魚：「已收集 0 條・寫好 0 條」', async () => {
+        it('圖鑑沒有魚：「已收集 0 條・完成 0 條」', async () => {
           const wrapper = await openBook([])
 
           expect(book(wrapper).get('[data-testid=\"collection-summary\"]').text()).toBe(
-            'yayo（椰油）・已收集 0 條・寫好 0 條'
+            'yayo（椰油）・已收集 0 條・完成 0 條'
           )
         })
 
-        it('魚清單裡找不到的（軟刪除）不算進已收集與寫好', async () => {
+        it('魚清單裡找不到的（軟刪除）不算進已收集與完成', async () => {
           const wrapper = await openBook([
-            ...MIXED,
+            COMPLETE_K,
+            MIXED[1],
+            MIXED[2],
             {
               fish_id: 99,
               number: 4,
-              my: { name: 'x', food_category: null, processing_method: null },
+              my: { name: 'x', food_category: 'oyod', processing_method: '去魚鱗' },
             },
           ])
 
           expect(book(wrapper).get('[data-testid=\"collection-summary\"]').text()).toBe(
-            'yayo（椰油）・已收集 3 條・寫好 1 條'
+            'yayo（椰油）・已收集 3 條・完成 1 條'
           )
         })
 
-        it('寫好的：格子照片不是灰的；細節第 N 條、三題（沒答寫「還沒記」）、按鈕「改我的說法」', async () => {
+        it('寫好的（至少一題）：細節第 N 條、三題（沒答寫「還沒記」）、按鈕「改我的說法」', async () => {
           const wrapper = await openBook(MIXED)
-          expect(items(wrapper)[1].get('img').classes()).not.toContain('grayscale')
           const card = await openDetail(wrapper, 1)
 
           expect(card.text()).toContain('第 2 條')
@@ -2480,7 +2488,6 @@ describe('Island/Home 地圖頁', () => {
           const wrapper = await openBook(MIXED)
 
           for (const index of [0, 2]) {
-            expect(items(wrapper)[index].get('img').classes()).toContain('grayscale')
             const card = await openDetail(wrapper, index)
             expect(card.text()).toContain('叫法還沒寫')
             expect(card.text()).toContain('分類還沒寫')
@@ -2503,18 +2510,21 @@ describe('Island/Home 地圖頁', () => {
           expect(wrapper.find('[data-testid="record-panel"]').exists()).toBe(true)
         })
 
-        it('寫完重新取回的圖鑑有答：再打開時那張卡變成寫好', async () => {
+        it('寫完重新取回的圖鑑有答：再打開時那張變成寫好；三題都寫時算進完成', async () => {
           const wrapper = await openBook(MIXED)
           await wrapper.setProps({
             collection: [
-              { ...MIXED[0], my: { name: 'arayo', food_category: null, processing_method: null } },
+              {
+                ...MIXED[0],
+                my: { name: 'arayo', food_category: 'oyod', processing_method: '去魚鱗' },
+              },
               MIXED[1],
               MIXED[2],
             ],
           })
 
           expect(book(wrapper).get('[data-testid=\"collection-summary\"]').text()).toBe(
-            'yayo（椰油）・已收集 3 條・寫好 2 條'
+            'yayo（椰油）・已收集 3 條・完成 1 條'
           )
           await openDetail(wrapper, 0)
           expect(accessibleName(editButton(wrapper))).toBe('改我的說法')
@@ -2543,14 +2553,15 @@ describe('Island/Home 地圖頁', () => {
         expect(panel(wrapper).exists()).toBe(true)
       })
 
-      it('「關閉」關掉圖鑑', async () => {
+      it('右上角「✕」（名稱「關閉」）關掉圖鑑', async () => {
         const wrapper = await mountPage({ collection: COLLECTION })
         await wrapper.get('[data-testid="open-collection"]').trigger('click')
-
-        await book(wrapper)
+        const close = book(wrapper)
           .findAll('button')
-          .find((b) => b.text() === '關閉')
-          .trigger('click')
+          .find((b) => accessibleName(b) === '關閉')
+
+        expect(close.text()).toBe('✕')
+        await close.trigger('click')
 
         expect(book(wrapper).exists()).toBe(false)
       })
@@ -2618,23 +2629,81 @@ describe('Island/Home 地圖頁', () => {
         const gridScroll = (wrapper) => book(wrapper).get('[data-testid="collection-scroll"]')
 
         describe('照片格子（AC 1、2）', () => {
-          it('依編號列照片，每張下面寫「第 N 條」；魚清單裡找不到的不列', async () => {
+          // 叫法、分類、處理各寫到哪：補分類、補處理、補叫法（處理選「我不知道」算有寫）、完成
+          const STAGES = [
+            {
+              fish_id: 1,
+              number: 1,
+              my: { name: 'arayo', food_category: null, processing_method: null },
+            },
+            {
+              fish_id: 2,
+              number: 3,
+              my: { name: 'arayo', food_category: '', processing_method: null },
+            },
+            {
+              fish_id: 14,
+              number: 4,
+              my: { name: null, food_category: 'oyod', processing_method: '我不知道' },
+            },
+          ]
+          const nameplate = (item) => item.get('[data-testid="collection-nameplate"]')
+          const fogged = (item) =>
+            item.findAll('[data-testid="photo-fog"]').map((fog) => fog.attributes('data-piece'))
+
+          it('依編號列照片（一律彩色，格子上不寫「第 N 條」）；魚清單裡找不到的不列', async () => {
             const wrapper = await openBook()
 
-            expect(
-              items(wrapper).map((item) =>
-                item.get('[data-testid="collection-item-number"]').text()
-              )
-            ).toEqual(['第 1 條', '第 3 條', '第 4 條'])
             expect(items(wrapper).map((item) => item.get('img').attributes('src'))).toEqual([
               '/k.jpg',
               '/a.jpg',
               '/b.jpg',
             ])
+            items(wrapper).forEach((item) => {
+              expect(item.get('img').classes()).not.toContain('grayscale')
+              expect(item.text()).not.toContain('第')
+            })
           })
 
-          it('每張照片是一顆按鈕，名稱「第 N 條」，還沒寫的是「第 N 條，還沒寫」', async () => {
-            const wrapper = await openBook()
+          it('名牌：三題都寫是叫法；沒寫完照叫法→分類→處理提醒第一個沒寫的，一次一項', async () => {
+            const wrapper = await openBook([...STAGES, { ...GAPPED[0], fish_id: 99 }])
+            const done = await openBook([GAPPED[0]])
+
+            expect(items(wrapper).map((item) => nameplate(item).text())).toEqual([
+              '＋ 補分類',
+              '＋ 補分類',
+              '＋ 補叫法',
+            ])
+            expect(nameplate(items(done)[0]).text()).toBe(LONG_NAME)
+          })
+
+          it('名牌提醒「補處理」：叫法、分類都寫了、處理沒寫', async () => {
+            const wrapper = await openBook([
+              {
+                fish_id: 2,
+                number: 1,
+                my: { name: 'arayo', food_category: 'oyod', processing_method: '' },
+              },
+            ])
+
+            expect(nameplate(items(wrapper)[0]).text()).toBe('＋ 補處理')
+          })
+
+          it('拼圖三塊：左叫法、中分類、右處理，有寫的那塊揭開、沒寫的蓋霧；完成的整張不蓋', async () => {
+            const wrapper = await openBook([...STAGES, { ...GAPPED[0], fish_id: 99 }])
+            const done = await openBook([GAPPED[0]])
+
+            expect(items(wrapper).map(fogged)).toEqual([
+              ['food_category', 'processing_method'],
+              ['food_category', 'processing_method'],
+              ['name'],
+            ])
+            expect(fogged(items(done)[0])).toEqual([])
+          })
+
+          it('每張照片是一顆按鈕，名稱「第 N 條，<叫法>」，沒完成的是「第 N 條，還要補<項目>」', async () => {
+            const wrapper = await openBook(STAGES)
+            const done = await openBook([GAPPED[0]])
 
             expect(items(wrapper).map((item) => item.element.tagName)).toEqual([
               'BUTTON',
@@ -2642,23 +2711,25 @@ describe('Island/Home 地圖頁', () => {
               'BUTTON',
             ])
             expect(items(wrapper).map(accessibleName)).toEqual([
-              '第 1 條',
-              '第 3 條，還沒寫',
-              '第 4 條',
+              '第 1 條，還要補分類',
+              '第 3 條，還要補分類',
+              '第 4 條，還要補叫法',
             ])
+            expect(accessibleName(items(done)[0])).toBe(`第 1 條，${LONG_NAME}`)
           })
 
-          it('還沒寫的：照片灰階、角落有鉛筆、第 N 條灰字；寫好的：正常顏色、沒有鉛筆', async () => {
+          it('照片打不開：只留外框底色，不顯示破圖（格子與細節）', async () => {
             const wrapper = await openBook()
-            const [written, unwritten] = items(wrapper)
-            const numberOf = (item) => item.get('[data-testid="collection-item-number"]')
+            const frame = items(wrapper)[0].get('[data-testid="photo-frame"]')
 
-            expect(unwritten.get('img').classes()).toContain('grayscale')
-            expect(unwritten.find('[data-testid="collection-pencil"]').exists()).toBe(true)
-            expect(numberOf(unwritten).classes()).toContain('text-island-muted')
-            expect(written.get('img').classes()).not.toContain('grayscale')
-            expect(written.find('[data-testid="collection-pencil"]').exists()).toBe(false)
-            expect(numberOf(written).classes()).not.toContain('text-island-muted')
+            await frame.get('img').trigger('error')
+            expect(frame.find('img').exists()).toBe(false)
+            expect(frame.classes()).toContain('aspect-[4/3]')
+
+            await openDetail(wrapper, 1)
+            await photo(wrapper).get('img').trigger('error')
+            expect(photo(wrapper).find('img').exists()).toBe(false)
+            expect(photo(wrapper).classes()).toContain('aspect-[4/3]')
           })
 
           it('格子與細節的照片：4:3 設在外框，照片整張放進框裡（不裁切）', async () => {
@@ -2960,7 +3031,10 @@ describe('Island/Home 地圖頁', () => {
             await wrapper.setProps({ collection: [GAPPED[0], GAPPED[3]] })
 
             expect(detail(wrapper).exists()).toBe(false)
-            expect(items(wrapper).map(accessibleName)).toEqual(['第 1 條', '第 4 條'])
+            expect(items(wrapper).map(accessibleName)).toEqual([
+              `第 1 條，${LONG_NAME}`,
+              '第 4 條，還要補叫法',
+            ])
             expect(items(wrapper)[0].isVisible()).toBe(true)
           })
         })
@@ -4047,14 +4121,14 @@ describe('Island/Home 地圖頁', () => {
       expect(bookIcon(two).get('[data-testid="collection-badge"]').text()).toBe('2')
     })
 
-    it('AC 4 圖鑑標題：第一行「<角色名> 的圖鑑」、第二行「自己的部落・已收集 N 條・寫好 M 條」', async () => {
+    it('AC 4 圖鑑標題：第一行「<角色名> 的圖鑑」、第二行「自己的部落・已收集 N 條・完成 M 條」（#254 規格修訂 1）', async () => {
       const wrapper = await mountPage({ collection: COLLECTION_A_B })
 
       await bookIcon(wrapper).trigger('click')
 
       expect(wrapper.get('#island-collection-title').text()).toBe('阿海 的圖鑑')
       expect(wrapper.get('[data-testid="collection-summary"]').text()).toBe(
-        'yayo（椰油）・已收集 2 條・寫好 0 條'
+        'yayo（椰油）・已收集 2 條・完成 0 條'
       )
     })
 

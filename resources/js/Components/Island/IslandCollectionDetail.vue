@@ -26,10 +26,12 @@
         @pointercancel="cancelSwipe"
       >
         <img
+          v-if="brokenImage !== entry.fish.image_url"
           :src="entry.fish.image_url"
           :alt="`第 ${entry.number} 條`"
           draggable="false"
           class="h-full w-full object-contain"
+          @error="brokenImage = entry.fish.image_url"
         />
       </div>
 
@@ -143,6 +145,8 @@ const scroller = ref(null)
 const backButton = ref(null)
 const prevButton = ref(null)
 const nextButton = ref(null)
+// 照片打不開的網址：只留外框底色，不顯示破圖（#254 規格修訂 1）
+const brokenImage = ref(null)
 const hasPrev = computed(() => props.position > 1)
 const hasNext = computed(() => props.position < props.total)
 

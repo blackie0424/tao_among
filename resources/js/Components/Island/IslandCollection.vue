@@ -1,7 +1,8 @@
 <template>
   <!-- #232 我的圖鑑：#247 起是看過的魚（釣起就收），依收集時間編第 N 條。
-       #254 打開先看照片格子（還沒寫的灰階、有鉛筆），點照片換成那條魚的細節（IslandCollectionDetail）。
-       細節的寫／改按鈕發出 edit（魚編號）；格子裡「關閉」或 Esc 發出 close，細節裡 Esc 回格子 -->
+       #254 打開先看照片格子：照片分三塊（叫法／分類／處理），沒寫的那塊蓋霧；名牌三題都寫是叫法，否則提醒第一個沒寫的。
+       點照片換成那條魚的細節（IslandCollectionDetail）。細節的寫／改按鈕發出 edit（魚編號）；
+       格子裡「✕」或 Esc 發出 close，細節裡 Esc 回格子 -->
   <div
     data-testid="collection"
     role="dialog"
@@ -27,12 +28,18 @@
               {{ characterName }} 的圖鑑
             </h2>
             <p data-testid="collection-summary" class="text-elder-aux text-island-muted">
-              {{ islandTribeLabel(tribe) }}・已收集 {{ entries.length }} 條・寫好
-              {{ writtenCount }} 條
+              {{ islandTribeLabel(tribe) }}・已收集 {{ entries.length }} 條・完成
+              {{ completeCount }} 條
             </p>
           </div>
-          <button ref="closeButton" type="button" :class="secondaryButton" @click="emit('close')">
-            關閉
+          <button
+            ref="closeButton"
+            type="button"
+            aria-label="關閉"
+            :class="[secondaryButton, 'min-w-touch-primary flex-none !px-0']"
+            @click="emit('close')"
+          >
+            ✕
           </button>
         </div>
 
@@ -43,9 +50,7 @@
               :ref="(el) => rememberItem(entry.fish_id, el)"
               type="button"
               data-testid="collection-item"
-              :aria-label="
-                entry.written ? `第 ${entry.number} 條` : `第 ${entry.number} 條，還沒寫`
-              "
+              :aria-label="`第 ${entry.number} 條，${entry.complete ? entry.my.name : `還要補${LABELS[entry.missing]}`}`"
               class="block w-full rounded-island"
               @click="openDetail(entry.fish_id)"
             >
@@ -55,26 +60,34 @@
                 class="relative block aspect-[4/3] overflow-hidden rounded-island bg-island-line"
               >
                 <img
+                  v-if="!brokenImages.has(entry.fish.image_url)"
                   :src="entry.fish.image_url"
                   alt=""
                   class="h-full w-full object-contain"
-                  :class="{ grayscale: !entry.written }"
+                  @error="brokenImages.add(entry.fish.image_url)"
                 />
-                <span
-                  v-if="!entry.written"
-                  data-testid="collection-pencil"
-                  aria-hidden="true"
-                  class="absolute right-1 top-1 rounded-full bg-white px-1 text-elder-aux"
-                >
-                  ✏️
-                </span>
+                <!-- 拼圖三塊：左叫法、中分類、右處理；沒寫的那塊蓋白霧（看得到輪廓） -->
+                <template v-for="(key, index) in QUESTION_KEYS" :key="key">
+                  <span
+                    v-if="!hasAnswer(entry.my, key)"
+                    data-testid="photo-fog"
+                    :data-piece="key"
+                    aria-hidden="true"
+                    class="absolute inset-y-0 w-1/3 bg-white/75"
+                    :class="PIECE_POSITIONS[index]"
+                  />
+                </template>
               </span>
               <span
-                data-testid="collection-item-number"
-                class="mt-1 block whitespace-nowrap text-center text-elder-body font-extrabold"
-                :class="entry.written ? 'text-island-accent' : 'text-island-muted'"
+                data-testid="collection-nameplate"
+                class="mt-1 block truncate rounded-island py-0.5 text-center text-elder-aux font-extrabold"
+                :class="
+                  entry.complete
+                    ? 'text-island-accent'
+                    : 'border-2 border-dashed border-island-line text-island-muted'
+                "
               >
-                第 {{ entry.number }} 條
+                {{ entry.complete ? entry.my.name : `＋ 補${LABELS[entry.missing]}` }}
               </span>
             </button>
           </li>
@@ -97,7 +110,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { islandTribeLabel } from '@/constants/island'
 import IslandCollectionDetail, {
   LABELS,
@@ -118,8 +131,15 @@ const emit = defineEmits(['close', 'edit'])
 const closeButton = ref(null)
 const gridScroller = ref(null)
 
-// 寫好＝自己部落這條魚的三題至少一題有答（空字串當成沒答，#247 AC 10）
-const isWritten = (my) => Object.keys(LABELS).some((key) => Boolean(my?.[key]))
+const QUESTION_KEYS = Object.keys(LABELS)
+// 拼圖三塊的位置，依 QUESTION_KEYS 的順序（叫法、分類、處理）
+const PIECE_POSITIONS = ['left-0', 'left-1/3', 'left-2/3']
+// 有寫＝這一題有選或有填（選「我不知道」也算；null、空字串當成沒寫）
+const hasAnswer = (my, key) => Boolean(my?.[key])
+// 寫好＝至少一題有答（#247 AC 10，細節的按鈕與三題用）；完成＝三題都有寫（#254 規格修訂 1，名牌、拼圖、標題用）
+const isWritten = (my) => QUESTION_KEYS.some((key) => hasAnswer(my, key))
+// 照片打不開的網址：只留外框底色，不顯示破圖
+const brokenImages = reactive(new Set())
 
 // 魚清單裡找不到的（軟刪除後還沒重新整理）不列、不算
 const entries = computed(() =>
@@ -128,10 +148,13 @@ const entries = computed(() =>
       ...entry,
       fish: props.fishById.get(entry.fish_id),
       written: isWritten(entry.my),
+      // 名牌要提醒的第一個沒寫的題目；沒有＝完成
+      missing: QUESTION_KEYS.find((key) => !hasAnswer(entry.my, key)) ?? null,
     }))
+    .map((entry) => ({ ...entry, complete: entry.missing === null }))
     .filter((entry) => entry.fish)
 )
-const writtenCount = computed(() => entries.value.filter((entry) => entry.written).length)
+const completeCount = computed(() => entries.value.filter((entry) => entry.complete).length)
 
 // #254 正在看細節的魚（fish_id；null＝看格子）。資料更新時照 fish_id 找回同一條
 const viewingId = ref(null)
