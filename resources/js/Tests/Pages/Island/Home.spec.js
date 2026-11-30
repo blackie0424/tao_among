@@ -2258,91 +2258,378 @@ describe('Island/Home 地圖頁', () => {
         .findAll('button')
         .find((b) => b.text().replace(/[›✎✓]/g, '').trim() === label)
 
-    it('從圖鑑打開記錄視窗：記到自己的部落、三個分頁、只列選項不顯示結果', async () => {
-      const wrapper = await mountPage(IN_COLLECTION)
-      await recordFromBook(wrapper)
-
-      expect(panel(wrapper).text()).toContain('記到 yayo（椰油）')
-      expect(
-        panel(wrapper)
-          .findAll('[role="tab"]')
-          .map((t) => t.text())
-      ).toEqual(['叫法', '分類', '處理'])
-      expect(
-        panel(wrapper)
-          .findAll('[data-testid="option"]')
-          .map((o) => o.text().replace(/[›✎]/g, '').trim())
-      ).toEqual(['魚K', 'kakan', '都不對，我來補充'])
-      expect(panel(wrapper).text()).not.toContain('多數')
-      expect(panel(wrapper).text()).not.toContain('人')
-    })
-
-    it('點選項就送出那一題，記到自己的部落，寫入後重新拿記錄、魚、家人的話與圖鑑；#247 不再收進圖鑑（AC 11）', async () => {
-      const wrapper = await mountPage(IN_COLLECTION)
-      await recordFromBook(wrapper)
-      await panel(wrapper).findAll('[role="tab"]')[1].trigger('click')
-
-      await panelButton(wrapper, 'oyod').trigger('click')
-
-      expect(inertia.formPosts.at(-1)).toMatchObject({
-        url: '/island/tribes/yayo/fish/1/answers',
-        question: 'food_category',
-        value: 'oyod',
-      })
-      expect(inertia.formPosts.at(-1).options.only).toEqual([
-        'record_questions',
-        'island_fish',
-        'fish_speech',
-        'collection',
-      ])
-      inertia.formPosts.at(-1).options.onSuccess()
-      await flushPromises()
-      expect(inertia.post).not.toHaveBeenCalled()
-    })
-
-    it('#247 記錄視窗沒有「收進圖鑑」按鈕與它的提示（在 among 答過的魚也沒有）（AC 11）', async () => {
-      const wrapper = await mountPage(IN_COLLECTION)
-      await recordFromBook(wrapper, { name: 'kakan' })
-
-      expect(panel(wrapper).find('[aria-pressed="true"]').text()).toContain('kakan')
-      expect(panelButton(wrapper, '收進圖鑑')).toBeUndefined()
-      expect(panel(wrapper).text()).not.toContain('收進圖鑑')
-      expect(panel(wrapper).text()).not.toContain('還沒收進圖鑑')
-    })
-
-    it('記錄還沒載入完成：視窗寫「載入中…」', async () => {
-      const wrapper = await mountPage(IN_COLLECTION)
-
-      await recordFromCollection(wrapper)
-
-      expect(panel(wrapper).text()).toContain('載入中…')
-    })
-
-    it('「好了」關掉記錄視窗', async () => {
-      const wrapper = await mountPage(IN_COLLECTION)
-      await recordFromBook(wrapper)
-
-      await panelButton(wrapper, '好了').trigger('click')
-
-      expect(panel(wrapper).exists()).toBe(false)
-    })
-
-    it('第一題送出中：「好了」停用、按 Esc 也不關；送出成功後才能關（review 第 1 項）', async () => {
-      const wrapper = await mountPage(IN_COLLECTION)
-      await recordFromBook(wrapper)
-      await panelButton(wrapper, '魚K').trigger('click')
+    const question = (wrapper) => panel(wrapper).get('[data-testid="record-question"]').text()
+    const progress = (wrapper) => panel(wrapper).get('[data-testid="record-progress"]').text()
+    const foggedPieces = (wrapper) =>
+      panel(wrapper)
+        .findAll('[data-testid="photo-fog"]')
+        .map((fog) => fog.attributes('data-piece'))
+    const optionLabels = (wrapper) =>
+      panel(wrapper)
+        .findAll('[data-testid="option"]')
+        .map((o) => o.text().replace(/[›✎]/g, '').trim())
+    /** 最近一次送出成功：換成新的記錄（同 Inertia：資料先更新、再呼叫 onSuccess） */
+    const sendSucceeds = async (wrapper, questions, props = {}) => {
       const pending = inertia.formPosts.at(-1)
-      await flushPromises()
-
-      expect(panelButton(wrapper, '好了').attributes('disabled')).toBeDefined()
-      await panel(wrapper).trigger('keydown', { key: 'Escape' })
-      expect(panel(wrapper).exists()).toBe(true)
-
+      await wrapper.setProps({ record_questions: questions, ...props })
       pending.options.onSuccess()
       await flushPromises()
-      expect(panelButton(wrapper, '好了').attributes('disabled')).toBeUndefined()
-      await panelButton(wrapper, '好了').trigger('click')
-      expect(panel(wrapper).exists()).toBe(false)
+    }
+    /** 三題都在圖鑑那條魚（編號 1）回到圖鑑時看到的細節 */
+    const detailShown = (wrapper) => wrapper.find('[data-testid="collection-detail"]')
+
+    describe('#239 一次一題（AC 1）', () => {
+      it('打開記錄：照片拼圖三塊都蓋霧、進度第 1 條・記到 yayo（椰油）・1／3、第一題問叫法、只列選項與「先跳過」', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper)
+
+        expect(foggedPieces(wrapper)).toEqual(['name', 'food_category', 'processing_method'])
+        expect(progress(wrapper)).toBe('第 1 條・記到 yayo（椰油）・1／3')
+        expect(question(wrapper)).toBe('這條魚叫什麼名字？')
+        expect(optionLabels(wrapper)).toEqual(['魚K', 'kakan', '都不對，我來補充'])
+        expect(panelButton(wrapper, '先跳過')).toBeDefined()
+        expect(panel(wrapper).findAll('[role="tab"]')).toHaveLength(0)
+        expect(panel(wrapper).text()).not.toContain('多數')
+        expect(panel(wrapper).text()).not.toContain('人')
+      })
+
+      it('由上往下是照片拼圖 → 進度列 → 問句（review 第 1 項）', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper)
+        const [photo, bar, line] = [
+          '[data-testid="photo-frame"]',
+          '[data-testid="record-progress"]',
+          '[data-testid="record-question"]',
+        ].map((selector) => panel(wrapper).get(selector).element)
+
+        expect(photo.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        expect(bar.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      })
+
+      it('找不到圖鑑編號（送出後重新拿到的圖鑑沒有這條魚）：進度列不寫「第 N 條・」（review 第 2 項）', async () => {
+        const wrapper = await mountPage({
+          collection: [
+            { fish_id: 1, number: 1, my: {} },
+            { fish_id: 2, number: 2, my: {} },
+          ],
+        })
+        await recordFromBook(wrapper)
+        await panelButton(wrapper, '魚K').trigger('click')
+
+        await sendSucceeds(wrapper, QUESTIONS({ name: '魚K' }), {
+          collection: [{ fish_id: 2, number: 2, my: {} }],
+        })
+
+        expect(progress(wrapper)).toBe('記到 yayo（椰油）・2／3')
+      })
+
+      it('拼圖揭開與否看自己部落這一題有沒有寫：「我不知道」算有寫、空字串算沒寫', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper, { food_category: '', processing_method: '我不知道' })
+
+        expect(foggedPieces(wrapper)).toEqual(['name', 'food_category'])
+      })
+
+      it('記錄還沒載入完成：問句的位置寫「載入中…」', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+
+        await recordFromCollection(wrapper)
+
+        expect(question(wrapper)).toBe('載入中…')
+      })
+
+      it('#247 記錄視窗沒有「收進圖鑑」按鈕與它的提示（在 among 答過的魚也沒有）', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper, { name: 'kakan' })
+
+        expect(panelButton(wrapper, '收進圖鑑')).toBeUndefined()
+        expect(panel(wrapper).text()).not.toContain('收進圖鑑')
+      })
+    })
+
+    describe('#239 答了就下一題（AC 2）', () => {
+      it('點選項送出這一題（記到自己的部落、寫入後重新拿記錄等資料），成功後那塊揭開、換問「這條魚適合誰吃？」', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper)
+
+        await panelButton(wrapper, '魚K').trigger('click')
+
+        expect(inertia.formPosts.at(-1)).toMatchObject({
+          url: '/island/tribes/yayo/fish/1/answers',
+          question: 'name',
+          value: '魚K',
+        })
+        expect(inertia.formPosts.at(-1).options.only).toEqual([
+          'record_questions',
+          'island_fish',
+          'fish_speech',
+          'collection',
+        ])
+        expect(question(wrapper)).toBe('這條魚叫什麼名字？')
+
+        await sendSucceeds(wrapper, QUESTIONS({ name: '魚K' }))
+
+        expect(question(wrapper)).toBe('這條魚適合誰吃？')
+        expect(progress(wrapper)).toBe('第 1 條・記到 yayo（椰油）・2／3')
+        expect(foggedPieces(wrapper)).toEqual(['food_category', 'processing_method'])
+        expect(optionLabels(wrapper)).toEqual(['oyod', 'rahet'])
+        expect(inertia.post).not.toHaveBeenCalled()
+      })
+
+      it('第三題問「吃之前，魚鱗要怎麼處理？」', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper)
+
+        await panelButton(wrapper, '先跳過').trigger('click')
+        await panelButton(wrapper, '先跳過').trigger('click')
+
+        expect(question(wrapper)).toBe('吃之前，魚鱗要怎麼處理？')
+        expect(progress(wrapper)).toBe('第 1 條・記到 yayo（椰油）・3／3')
+      })
+
+      it('送出中選項與「先跳過」都停用', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper)
+
+        await panelButton(wrapper, '魚K').trigger('click')
+
+        expect(panelButton(wrapper, 'kakan').attributes('disabled')).toBeDefined()
+        expect(panelButton(wrapper, '先跳過').attributes('disabled')).toBeDefined()
+      })
+
+      it('送出被限流：留在同一題，顯示倒數', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper)
+
+        await panelButton(wrapper, '魚K').trigger('click')
+        limitedBy(30)
+        await flushPromises()
+
+        expect(question(wrapper)).toBe('這條魚叫什麼名字？')
+        expect(panel(wrapper).text()).toContain('送出太多次了，請等 30 秒再試')
+      })
+
+      it('「先跳過」不送出，那塊維持霧，換下一題', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper)
+
+        await panelButton(wrapper, '先跳過').trigger('click')
+
+        expect(inertia.formPosts).toHaveLength(0)
+        expect(question(wrapper)).toBe('這條魚適合誰吃？')
+        expect(foggedPieces(wrapper)).toEqual(['name', 'food_category', 'processing_method'])
+      })
+
+      it('打補充叫法時沒有「先跳過」，按「取消」回到選項才出現（質疑 1）', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper)
+
+        await panelButton(wrapper, '都不對，我來補充').trigger('click')
+        expect(panelButton(wrapper, '先跳過')).toBeUndefined()
+
+        await panelButton(wrapper, '取消').trigger('click')
+        expect(panelButton(wrapper, '先跳過')).toBeDefined()
+      })
+
+      it('送出補充的叫法：成功後換下一題', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper)
+        await panelButton(wrapper, '都不對，我來補充').trigger('click')
+        await panel(wrapper).get('input').setValue('ilek')
+
+        await panel(wrapper).get('form').trigger('submit')
+
+        expect(inertia.formPosts.at(-1)).toMatchObject({ question: 'name', value: 'ilek' })
+        await sendSucceeds(wrapper, QUESTIONS({ name: 'ilek' }))
+        expect(question(wrapper)).toBe('這條魚適合誰吃？')
+      })
+    })
+
+    describe('#239 寫過的題目（AC 3）', () => {
+      it('問句下面寫「上次你說：kakan」，那個選項有橘框，「先跳過」換成「不改」', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper, { name: 'kakan' })
+
+        expect(panel(wrapper).get('[data-testid="record-previous"]').text()).toBe('上次你說：kakan')
+        expect(panel(wrapper).find('[aria-pressed="true"]').text()).toContain('kakan')
+        expect(panelButton(wrapper, '不改')).toBeDefined()
+        expect(panelButton(wrapper, '先跳過')).toBeUndefined()
+      })
+
+      it('沒寫過的題目沒有「上次你說」', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper)
+
+        expect(panel(wrapper).find('[data-testid="record-previous"]').exists()).toBe(false)
+      })
+
+      it('按「不改」或點跟上次相同的選項：不送出，換下一題', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper, { name: 'kakan', food_category: 'oyod' })
+
+        await panelButton(wrapper, '不改').trigger('click')
+        expect(question(wrapper)).toBe('這條魚適合誰吃？')
+        await panelButton(wrapper, 'oyod').trigger('click')
+
+        expect(inertia.formPosts).toHaveLength(0)
+        expect(question(wrapper)).toBe('吃之前，魚鱗要怎麼處理？')
+      })
+
+      it('點別的選項：送出改成新的答案', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper, { name: 'kakan' })
+
+        await panelButton(wrapper, '魚K').trigger('click')
+
+        expect(inertia.formPosts.at(-1)).toMatchObject({ question: 'name', value: '魚K' })
+      })
+
+      it('自己補充的叫法（不在選項裡）：照樣寫「上次你說」，沒有選項有橘框', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper, { name: 'ilek' })
+
+        expect(panel(wrapper).get('[data-testid="record-previous"]').text()).toBe('上次你說：ilek')
+        expect(panel(wrapper).find('[aria-pressed="true"]').exists()).toBe(false)
+      })
+    })
+
+    describe('#239 記好了（AC 4）', () => {
+      it('三題都寫：「記好了！」、三行摘要、「這條魚拼完整了。」', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        const all = { name: '魚K', food_category: 'oyod', processing_method: '我不知道' }
+        await recordFromBook(wrapper, all)
+
+        for (let i = 0; i < 3; i += 1) await panelButton(wrapper, '不改').trigger('click')
+
+        expect(question(wrapper)).toBe('記好了！')
+        expect(panel(wrapper).get('[data-testid="record-summary"]').text()).toBe(
+          '叫法魚K分類oyod處理我不知道'
+        )
+        expect(panel(wrapper).get('[data-testid="record-result"]').text()).toBe('這條魚拼完整了。')
+        expect(foggedPieces(wrapper)).toEqual([])
+      })
+
+      it('有沒寫的：沒寫的寫「還沒寫」，「還有 2 題沒寫，之後可以在圖鑑再寫。」（我不知道算有寫）', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper, { processing_method: '我不知道' })
+
+        await panelButton(wrapper, '先跳過').trigger('click')
+        await panelButton(wrapper, '先跳過').trigger('click')
+        await panelButton(wrapper, '不改').trigger('click')
+
+        expect(panel(wrapper).get('[data-testid="record-summary"]').text()).toBe(
+          '叫法還沒寫分類還沒寫處理我不知道'
+        )
+        expect(panel(wrapper).get('[data-testid="record-result"]').text()).toBe(
+          '還有 2 題沒寫，之後可以在圖鑑再寫。'
+        )
+      })
+
+      it('結尾的「好了」關掉視窗', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper)
+        for (let i = 0; i < 3; i += 1) await panelButton(wrapper, '先跳過').trigger('click')
+
+        await panelButton(wrapper, '好了').trigger('click')
+
+        expect(panel(wrapper).exists()).toBe(false)
+      })
+    })
+
+    describe('#239 關掉後回到原本的地方（AC 5）', () => {
+      it('從圖鑑打開：結尾按「好了」回到圖鑑、顯示那條魚的細節', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper)
+        for (let i = 0; i < 3; i += 1) await panelButton(wrapper, '先跳過').trigger('click')
+
+        await panelButton(wrapper, '好了').trigger('click')
+
+        expect(detailShown(wrapper).exists()).toBe(true)
+        expect(detailShown(wrapper).text()).toContain('第 1 條')
+      })
+
+      it('中途按「✕」（關閉）：關掉記錄，一題都沒送出也回到那條魚的細節', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper)
+
+        await panel(wrapper).get('button[aria-label="關閉"]').trigger('click')
+
+        expect(panel(wrapper).exists()).toBe(false)
+        expect(detailShown(wrapper).exists()).toBe(true)
+      })
+
+      it('中途按 Esc：關掉記錄，回到那條魚的細節', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper)
+
+        await panel(wrapper).trigger('keydown', { key: 'Escape' })
+
+        expect(panel(wrapper).exists()).toBe(false)
+        expect(detailShown(wrapper).exists()).toBe(true)
+      })
+
+      it('送出後重新拿到的圖鑑寫了那一題：回到細節看到的是新的', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper)
+        await panelButton(wrapper, '魚K').trigger('click')
+        await sendSucceeds(wrapper, QUESTIONS({ name: '魚K' }), {
+          collection: [{ fish_id: 1, number: 1, my: { name: '魚K' } }],
+        })
+
+        await panel(wrapper).get('button[aria-label="關閉"]').trigger('click')
+
+        expect(detailShown(wrapper).text()).toContain('魚K')
+      })
+
+      it('送出後重新拿到的圖鑑沒有那條魚：關掉後回到圖鑑格子（質疑 2）', async () => {
+        const wrapper = await mountPage({
+          collection: [
+            { fish_id: 1, number: 1, my: {} },
+            { fish_id: 2, number: 2, my: {} },
+          ],
+        })
+        await recordFromBook(wrapper)
+        await panelButton(wrapper, '魚K').trigger('click')
+        await sendSucceeds(wrapper, QUESTIONS({ name: '魚K' }), {
+          collection: [{ fish_id: 2, number: 2, my: {} }],
+        })
+
+        await panel(wrapper).get('button[aria-label="關閉"]').trigger('click')
+
+        expect(wrapper.find('[data-testid="collection"]').exists()).toBe(true)
+        expect(detailShown(wrapper).exists()).toBe(false)
+      })
+
+      it('從地圖右上打開圖鑑：照樣先看格子（不沿用上次回到的那條魚）', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper)
+        await panel(wrapper).get('button[aria-label="關閉"]').trigger('click')
+        const book = () => wrapper.get('[data-testid="collection"]')
+        await book().trigger('keydown', { key: 'Escape' })
+        await flushPromises()
+        await book().trigger('keydown', { key: 'Escape' })
+        expect(wrapper.find('[data-testid="collection"]').exists()).toBe(false)
+
+        await wrapper.get('[data-testid="open-collection"]').trigger('click')
+
+        expect(detailShown(wrapper).exists()).toBe(false)
+      })
+
+      it('送出中：「✕」停用、按 Esc 也不關；送出成功後才能關', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper)
+        await panelButton(wrapper, '魚K').trigger('click')
+
+        const close = () => panel(wrapper).get('button[aria-label="關閉"]')
+        expect(close().attributes('disabled')).toBeDefined()
+        await panel(wrapper).trigger('keydown', { key: 'Escape' })
+        expect(panel(wrapper).exists()).toBe(true)
+
+        await sendSucceeds(wrapper, QUESTIONS({ name: '魚K' }))
+        expect(close().attributes('disabled')).toBeUndefined()
+        await close().trigger('click')
+        expect(panel(wrapper).exists()).toBe(false)
+      })
     })
 
     it('寫入後重新拿到的魚資料（照片）直接用在網袋與圖鑑，不用重新整理（review 第 2 項）', async () => {
@@ -2659,8 +2946,8 @@ describe('Island/Home 地圖頁', () => {
             const done = await openBook([GAPPED[0]])
 
             expect(items(wrapper).map((item) => nameplate(item).text())).toEqual([
-              '誰可以吃？',
-              '誰可以吃？',
+              '適合誰吃？',
+              '適合誰吃？',
               '牠叫什麼？',
             ])
             expect(nameplate(items(done)[0]).text()).toBe(LONG_NAME)
@@ -2700,8 +2987,8 @@ describe('Island/Home 地圖頁', () => {
               'BUTTON',
             ])
             expect(items(wrapper).map(accessibleName)).toEqual([
-              '第 1 條，誰可以吃？',
-              '第 3 條，誰可以吃？',
+              '第 1 條，適合誰吃？',
+              '第 3 條，適合誰吃？',
               '第 4 條，牠叫什麼？',
             ])
             expect(accessibleName(items(done)[0])).toBe(`第 1 條，${LONG_NAME}`)
@@ -2723,11 +3010,11 @@ describe('Island/Home 地圖頁', () => {
 
             expect(items(wrapper).map((item) => nameplate(item).text())).toEqual([
               '不知道叫什麼',
-              '誰可以吃？',
+              '適合誰吃？',
             ])
             expect(items(wrapper).map(accessibleName)).toEqual([
               '第 1 條，不知道叫什麼',
-              '第 2 條，誰可以吃？',
+              '第 2 條，適合誰吃？',
             ])
             expect(items(wrapper).map(fogged)).toEqual([[], ['food_category', 'processing_method']])
             expect(book(wrapper).text()).toContain('完成 1 條')

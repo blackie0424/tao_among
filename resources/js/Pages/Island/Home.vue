@@ -69,7 +69,7 @@
         :help-open="overlay === 'help'"
         :flight="flight"
         @open-net="overlay = 'net'"
-        @open-collection="overlay = 'collection'"
+        @open-collection="openCollection(null)"
         @open-help="overlay = 'help'"
         @close-help="overlay = null"
         @flight-end="endFlight"
@@ -92,6 +92,7 @@
       v-if="recordFish"
       :fish="recordFish"
       :tribe="character.tribe"
+      :number="collectedNumberOf(recordTarget)"
       :questions="recordFishId === recordTarget ? record_questions : null"
       :name-max-length="name_max_length"
       :reload-only="RECORD_RELOAD_ONLY"
@@ -106,6 +107,7 @@
       :character-name="character.name"
       :tribe="character.tribe"
       :unknown-answer="unknown_processing_method"
+      :initial-fish-id="collectionStartId"
       @close="overlay = null"
       @edit="editFromCollection"
     />
@@ -665,13 +667,27 @@ function showRecord(id) {
   if (!recordLoaded(id)) loadRecord(id)
 }
 
+// #239 從圖鑑打開的記錄：關掉後回到圖鑑那條魚的細節（null＝不是從圖鑑打開）
+const recordFromCollection = ref(null)
+// #239 圖鑑打開時直接看哪條魚的細節（null＝看格子）
+const collectionStartId = ref(null)
+
+function openCollection(fishId) {
+  collectionStartId.value = fishId
+  overlay.value = 'collection'
+}
+
 function closeRecord() {
   recordTarget.value = null
+  const back = recordFromCollection.value
+  recordFromCollection.value = null
+  if (back !== null) openCollection(back)
 }
 
 function editFromCollection(id) {
   overlay.value = null
   openRecord(id)
+  recordFromCollection.value = id
 }
 
 // ── 拿著魚問家人（#232 驗收條件 8–10）──
