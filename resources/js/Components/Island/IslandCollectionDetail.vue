@@ -42,10 +42,13 @@
         <button
           type="button"
           data-testid="collection-edit"
-          :class="entry.written ? secondaryButton : primaryButton"
+          :aria-label="entry.written ? '改我的說法' : undefined"
+          :class="entry.written ? [secondaryButton, 'min-w-touch-primary !px-0'] : primaryButton"
           @click="emit('edit', entry.fish_id)"
         >
-          <span aria-hidden="true">✏️ </span>{{ entry.written ? '改我的說法' : '寫我的說法' }}
+          <!-- 規格修訂 3：寫好的只放鉛筆（表示編輯），名稱「改我的說法」 -->
+          <span aria-hidden="true">✏️</span
+          ><template v-if="!entry.written">{{ ' 寫我的說法' }}</template>
         </button>
       </div>
 
@@ -73,8 +76,9 @@
             class="flex flex-col items-center gap-1"
           >
             <span
+              data-testid="tribe-stamp-circle"
               aria-hidden="true"
-              class="block h-14 w-14 rounded-full border-2 border-dashed border-island-line"
+              class="block h-14 w-14 rounded-full border-2 border-dashed border-island-muted"
             />
             <span class="text-elder-aux">{{ islandTribeChinese(tribe) }}</span>
           </li>

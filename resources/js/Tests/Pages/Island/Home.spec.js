@@ -2474,7 +2474,7 @@ describe('Island/Home 地圖頁', () => {
           )
         })
 
-        it('寫好的（至少一題）：細節第 N 條、三題（沒答寫「還沒記」）、按鈕「改我的說法」', async () => {
+        it('寫好的（至少一題）：細節第 N 條、三題（沒答寫「還沒記」）、按鈕只有鉛筆 ✏️、名稱「改我的說法」（規格修訂 3）', async () => {
           const wrapper = await openBook(MIXED)
           const card = await openDetail(wrapper, 1)
 
@@ -2482,6 +2482,7 @@ describe('Island/Home 地圖頁', () => {
           expect(card.text()).toContain('分類oyod')
           expect(card.text()).toContain('叫法還沒記')
           expect(accessibleName(editButton(wrapper))).toBe('改我的說法')
+          expect(editButton(wrapper).text()).toBe('✏️')
         })
 
         it('還沒寫的（三題都空、只有空字串）：格子照片灰階；細節三題寫「還沒寫」、按鈕「寫我的說法」', async () => {
@@ -2817,6 +2818,12 @@ describe('Island/Home 地圖頁', () => {
               '野銀',
               '東清',
             ])
+            // 虛線圓圈用深色框（淺色框 island-line 跟底色幾乎一樣，看不到）
+            const circles = stamps.findAll('[data-testid="tribe-stamp-circle"]')
+            expect(circles).toHaveLength(6)
+            circles.forEach((circle) => {
+              expect(circle.classes()).toContain('border-island-muted')
+            })
           })
 
           it('進細節時從頂端開始看，焦點在「← 回圖鑑」', async () => {
