@@ -222,7 +222,7 @@
                   {{ answer.recordLabel }}
                 </button>
                 <button
-                  v-if="!netEmptied"
+                  v-if="fish.length > 0"
                   type="button"
                   data-testid="ask-another"
                   :class="actionButton"
@@ -479,7 +479,8 @@ const line = computed(() => {
     case STEPS.reply:
       return REPLY[carrying.value]
     case STEPS.pick:
-      return SHOW_FISH
+      // #260 照片列沒有魚（按了「問別條」後網袋才被取回成空的）：叫你去海邊
+      return props.fish.length ? SHOW_FISH : GO_TO_BEACH
     case STEPS.noFish:
       return GO_TO_BEACH
     case STEPS.netEmptied:

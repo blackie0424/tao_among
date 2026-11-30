@@ -2882,6 +2882,36 @@ describe('Island/Home 地圖頁', () => {
         expect(deletes()).toHaveLength(1)
       })
 
+      it('#260 拿出結果不知道、取回的網袋是空的：回答下方不出現「問別條」，「好」仍在（AC 2）', async () => {
+        const wrapper = await mountAsking({ net: [2] })
+        await askInIvalino(wrapper, 0)
+        await finishTyping()
+        deletes()[0][1].onFinish()
+        await flushPromises()
+        const reload = inertia.reload.mock.calls.at(-1)[0]
+        await wrapper.setProps({ net: [] })
+        reload.onSuccess()
+        reload.onFinish()
+        await flushPromises()
+
+        expect(dialogButton(wrapper, '問別條')).toBeUndefined()
+        expect(dialogButton(wrapper, '好')).toBeTruthy()
+      })
+
+      it('#260 按了「問別條」之後網袋才被取回成空的：選魚那一步說「去海邊看看吧，找到了拿來給我看。」，不出現照片列（AC 4）', async () => {
+        const wrapper = await mountAsking({ net: [2] })
+        await askInIvalino(wrapper, 0)
+        await dialogButton(wrapper, '問別條').trigger('click')
+        await finishTyping()
+        expect(photos(wrapper)).toHaveLength(1)
+
+        await wrapper.setProps({ net: [] })
+        await finishTyping()
+
+        expect(npcLine(wrapper)).toBe('去海邊看看吧，找到了拿來給我看。')
+        expect(photos(wrapper)).toHaveLength(0)
+      })
+
       it('拿出結果不知道、重新取也失敗：回答下方「讀不到網袋，請稍後再試」', async () => {
         const wrapper = await mountAsking({ net: [2] })
         await askInIvalino(wrapper, 0)
