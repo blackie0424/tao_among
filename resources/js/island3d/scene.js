@@ -2,7 +2,7 @@
 // 島的資料、可走範圍、找路、走路、鏡頭、手勢、畫質的規則在同資料夾的純函式模組裡，
 // 不會動的地形在 terrain.js。
 import * as THREE from 'three'
-import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
+import { createModelLoader } from './modelLoader'
 import {
   CAMERA_FIELD_OF_VIEW,
   CHEST_HEIGHT,
@@ -399,7 +399,7 @@ function trackQuality({ renderer, governor, seaLife }, reportStats, now, frame) 
 
 /** 場景裡的東西：整座島（terrain.js）、釣點的白浪與魚影（seaLifeMeshes.js）、地標與家屋四件（landmarkMeshes.js）、家人與釣魚的叔叔（familyMeshes.js）、動物（animalMeshes.js）、玩家、點地面的提示 */
 function buildWorld(spots) {
-  const loader = new GLTFLoader()
+  const loader = createModelLoader()
   const scene = new THREE.Scene()
   scene.background = new THREE.Color(COLORS.sky)
   const player = createActor(loader, PLAYER_MODEL, COLORS.player)
