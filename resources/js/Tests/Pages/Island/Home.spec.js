@@ -177,10 +177,28 @@ const tribeShown = (wrapper) => {
   const name = wrapper.get('[data-testid="world-tribe"]').text()
   return chinese.exists() ? `${name}（${chinese.text()}）` : name
 }
-/** #238 打開圖鑑，回傳標題第二行（自己的部落・已收集・寫好） */
+/** #238 打開圖鑑，回傳標題第二行（自己的部落・已收集・完成） */
 const collectionSummary = async (wrapper) => {
   await wrapper.get('[data-testid="open-collection"]').trigger('click')
   return wrapper.get('[data-testid="collection-summary"]').text()
+}
+/** #254 打開圖鑑，點照片格子的第 index 張（從 0 算）看那條魚的細節 */
+const openCollectionFish = async (wrapper, index) => {
+  await wrapper.get('[data-testid="open-collection"]').trigger('click')
+  await wrapper.findAll('[data-testid="collection-item"]')[index].trigger('click')
+}
+/** #254 從圖鑑打開第 index 張那條魚的記錄視窗（細節裡的「寫我的說法」「改我的說法」） */
+const editFromCollection = async (wrapper, index) => {
+  await openCollectionFish(wrapper, index)
+  await wrapper.get('[data-testid="collection-edit"]').trigger('click')
+}
+/** #254 按鈕讀出來的名稱：有 aria-label 用它，否則是不含 aria-hidden 圖示的文字 */
+const accessibleName = (button) => {
+  const label = button.attributes('aria-label')
+  if (label) return label
+  const copy = button.element.cloneNode(true)
+  copy.querySelectorAll('[aria-hidden="true"]').forEach((node) => node.remove())
+  return copy.textContent.trim()
 }
 
 const sceneOptions = () => scene.createIslandScene.mock.calls[0][1]
@@ -2226,11 +2244,8 @@ describe('Island/Home 地圖頁', () => {
       options.onFinish?.()
       await flushPromises()
     }
-    /** 從圖鑑打開第一張卡的記錄 */
-    const recordFromCollection = async (wrapper) => {
-      await wrapper.get('[data-testid="open-collection"]').trigger('click')
-      await wrapper.findAll('[data-testid="collection-card"]')[0].get('button').trigger('click')
-    }
+    /** 從圖鑑打開第一張照片那條魚的記錄 */
+    const recordFromCollection = (wrapper) => editFromCollection(wrapper, 0)
     /** #247 圖鑑裡有魚K（編號 1），從圖鑑打開它的記錄視窗並載入記錄 */
     const IN_COLLECTION = { collection: [{ fish_id: 1, number: 1, my: {} }] }
     const recordFromBook = async (wrapper, answers = {}) => {
@@ -2342,7 +2357,7 @@ describe('Island/Home 地圖頁', () => {
       expect(wrapper.get('[data-testid="net-fish"] img').attributes('src')).toBe('/a2.jpg')
 
       await wrapper.get('[data-testid="open-collection"]').trigger('click')
-      expect(wrapper.get('[data-testid="collection-card"] img').attributes('src')).toBe('/a2.jpg')
+      expect(wrapper.get('[data-testid="collection-item"] img').attributes('src')).toBe('/a2.jpg')
     })
 
     describe('我的圖鑑', () => {
@@ -2360,18 +2375,22 @@ describe('Island/Home 地圖頁', () => {
       ]
       const book = (wrapper) => wrapper.find('[data-testid="collection"]')
 
-      it('按鈕寫已收集幾條；打開後「已收集 X 條」，依編號列第 N 條、照片、自己記的三題（沒記寫「還沒記」）', async () => {
+      const detail = (wrapper) => book(wrapper).find('[data-testid="collection-detail"]')
+
+      it('按鈕寫已收集幾條；打開後「已收集 X 條」，依編號列第 N 條與照片；細節裡是自己記的三題（沒記寫「還沒記」）', async () => {
         const wrapper = await mountPage({ collection: COLLECTION })
 
         await wrapper.get('[data-testid="open-collection"]').trigger('click')
 
         expect(book(wrapper).text()).toContain('已收集 2 條')
-        const cards = book(wrapper).findAll('[data-testid="collection-card"]')
-        expect(cards.map((card) => card.get('img').attributes('src'))).toEqual(['/b.jpg', '/a.jpg'])
-        expect(cards[0].text()).toContain('第 1 條')
-        expect(cards[0].text()).toContain('叫法還沒記')
-        expect(cards[0].text()).toContain('分類rahet')
-        expect(cards[1].text()).toContain('處理去魚鱗')
+        const items = book(wrapper).findAll('[data-testid="collection-item"]')
+        expect(items.map((item) => item.get('img').attributes('src'))).toEqual(['/b.jpg', '/a.jpg'])
+        expect(accessibleName(items[0])).toBe('第 1 條，牠叫什麼？')
+        await items[0].trigger('click')
+        expect(detail(wrapper).text()).toContain('叫法還沒記')
+        expect(detail(wrapper).text()).toContain('分類rahet')
+        await detail(wrapper).get('[data-testid="detail-next"]').trigger('click')
+        expect(detail(wrapper).text()).toContain('處理去魚鱗')
       })
 
       describe('#247 寫好與還沒寫（AC 10）', () => {
@@ -2394,67 +2413,84 @@ describe('Island/Home 地圖頁', () => {
           await wrapper.get('[data-testid="open-collection"]').trigger('click')
           return wrapper
         }
-        const cards = (wrapper) => book(wrapper).findAll('[data-testid="collection-card"]')
+        const items = (wrapper) => book(wrapper).findAll('[data-testid="collection-item"]')
+        /** 點第 index 張照片，回傳細節 */
+        const openDetail = async (wrapper, index) => {
+          await items(wrapper)[index].trigger('click')
+          return detail(wrapper)
+        }
+        const editButton = (wrapper) => detail(wrapper).get('[data-testid="collection-edit"]')
 
-        it('標題「已收集 N 條・寫好 M 條」：至少一題有答才算寫好，空字串當成沒答', async () => {
-          const wrapper = await openBook(MIXED)
+        // #254 規格修訂 1：三題都有寫才算完成；選「我不知道」也算有寫
+        const COMPLETE_K = {
+          fish_id: 1,
+          number: 1,
+          my: { name: 'arayo', food_category: 'oyod', processing_method: '我不知道' },
+        }
+
+        it('#254 標題「已收集 N 條・完成 M 條」：三題都有寫才算完成（「我不知道」算有寫），只答一題、空字串不算', async () => {
+          const wrapper = await openBook([COMPLETE_K, MIXED[1], MIXED[2]])
 
           expect(book(wrapper).get('[data-testid=\"collection-summary\"]').text()).toBe(
-            'yayo（椰油）・已收集 3 條・寫好 1 條'
+            'yayo（椰油）・已收集 3 條・完成 1 條'
           )
         })
 
-        it('圖鑑沒有魚：「已收集 0 條・寫好 0 條」', async () => {
+        it('圖鑑沒有魚：「已收集 0 條・完成 0 條」', async () => {
           const wrapper = await openBook([])
 
           expect(book(wrapper).get('[data-testid=\"collection-summary\"]').text()).toBe(
-            'yayo（椰油）・已收集 0 條・寫好 0 條'
+            'yayo（椰油）・已收集 0 條・完成 0 條'
           )
         })
 
-        it('魚清單裡找不到的（軟刪除）不算進已收集與寫好', async () => {
+        it('魚清單裡找不到的（軟刪除）不算進已收集與完成', async () => {
           const wrapper = await openBook([
-            ...MIXED,
+            COMPLETE_K,
+            MIXED[1],
+            MIXED[2],
             {
               fish_id: 99,
               number: 4,
-              my: { name: 'x', food_category: null, processing_method: null },
+              my: { name: 'x', food_category: 'oyod', processing_method: '去魚鱗' },
             },
           ])
 
           expect(book(wrapper).get('[data-testid=\"collection-summary\"]').text()).toBe(
-            'yayo（椰油）・已收集 3 條・寫好 1 條'
+            'yayo（椰油）・已收集 3 條・完成 1 條'
           )
         })
 
-        it('寫好的卡：第 N 條、三題（沒答寫「還沒記」）、按鈕「改我的說法」，照片不是灰的', async () => {
+        it('寫好的（至少一題）：細節第 N 條、三題（沒答寫「還沒記」）、按鈕只有鉛筆 ✏️、名稱「改我的說法」（規格修訂 3）', async () => {
           const wrapper = await openBook(MIXED)
-          const card = cards(wrapper)[1]
+          const card = await openDetail(wrapper, 1)
 
           expect(card.text()).toContain('第 2 條')
           expect(card.text()).toContain('分類oyod')
           expect(card.text()).toContain('叫法還沒記')
-          expect(card.get('button').text()).toBe('改我的說法')
-          expect(card.get('img').classes()).not.toContain('grayscale')
+          expect(accessibleName(editButton(wrapper))).toBe('改我的說法')
+          expect(editButton(wrapper).text()).toBe('✏️')
         })
 
-        it('還沒寫的卡（三題都空、只有空字串）：照片灰階、三題寫「還沒寫」、按鈕「寫我的說法」', async () => {
+        it('還沒寫的（三題都空、只有空字串）：格子照片灰階；細節三題寫「還沒寫」、按鈕「寫我的說法」', async () => {
           const wrapper = await openBook(MIXED)
 
-          for (const card of [cards(wrapper)[0], cards(wrapper)[2]]) {
-            expect(card.get('img').classes()).toContain('grayscale')
+          for (const index of [0, 2]) {
+            const card = await openDetail(wrapper, index)
             expect(card.text()).toContain('叫法還沒寫')
             expect(card.text()).toContain('分類還沒寫')
             expect(card.text()).toContain('處理還沒寫')
             expect(card.text()).not.toContain('還沒記')
-            expect(card.get('button').text()).toBe('寫我的說法')
+            expect(accessibleName(editButton(wrapper))).toBe('寫我的說法')
+            await card.get('[data-testid="detail-back"]').trigger('click')
           }
         })
 
         it('「寫我的說法」打開那條魚的記錄視窗', async () => {
           const wrapper = await openBook(MIXED)
 
-          await cards(wrapper)[0].get('button').trigger('click')
+          await openDetail(wrapper, 0)
+          await editButton(wrapper).trigger('click')
 
           expect(inertia.reload).toHaveBeenLastCalledWith(
             expect.objectContaining({ data: { record_fish: 1 } })
@@ -2462,20 +2498,24 @@ describe('Island/Home 地圖頁', () => {
           expect(wrapper.find('[data-testid="record-panel"]').exists()).toBe(true)
         })
 
-        it('寫完重新取回的圖鑑有答：再打開時那張卡變成寫好', async () => {
+        it('寫完重新取回的圖鑑有答：再打開時那張變成寫好；三題都寫時算進完成', async () => {
           const wrapper = await openBook(MIXED)
           await wrapper.setProps({
             collection: [
-              { ...MIXED[0], my: { name: 'arayo', food_category: null, processing_method: null } },
+              {
+                ...MIXED[0],
+                my: { name: 'arayo', food_category: 'oyod', processing_method: '去魚鱗' },
+              },
               MIXED[1],
               MIXED[2],
             ],
           })
 
           expect(book(wrapper).get('[data-testid=\"collection-summary\"]').text()).toBe(
-            'yayo（椰油）・已收集 3 條・寫好 2 條'
+            'yayo（椰油）・已收集 3 條・完成 1 條'
           )
-          expect(cards(wrapper)[0].get('button').text()).toBe('改我的說法')
+          await openDetail(wrapper, 0)
+          expect(accessibleName(editButton(wrapper))).toBe('改我的說法')
         })
       })
 
@@ -2492,10 +2532,8 @@ describe('Island/Home 地圖頁', () => {
         const wrapper = await mountPage({ collection: COLLECTION })
         await wrapper.get('[data-testid="open-collection"]').trigger('click')
 
-        await book(wrapper)
-          .findAll('[data-testid="collection-card"]')[1]
-          .get('button')
-          .trigger('click')
+        await book(wrapper).findAll('[data-testid="collection-item"]')[1].trigger('click')
+        await detail(wrapper).get('[data-testid="collection-edit"]').trigger('click')
 
         expect(inertia.reload).toHaveBeenLastCalledWith(
           expect.objectContaining({ data: { record_fish: 2 } })
@@ -2503,16 +2541,498 @@ describe('Island/Home 地圖頁', () => {
         expect(panel(wrapper).exists()).toBe(true)
       })
 
-      it('「關閉」關掉圖鑑', async () => {
+      it('右上角「✕」（名稱「關閉」）關掉圖鑑', async () => {
         const wrapper = await mountPage({ collection: COLLECTION })
         await wrapper.get('[data-testid="open-collection"]').trigger('click')
-
-        await book(wrapper)
+        const close = book(wrapper)
           .findAll('button')
-          .find((b) => b.text() === '關閉')
-          .trigger('click')
+          .find((b) => accessibleName(b) === '關閉')
+
+        expect(close.text()).toBe('✕')
+        await close.trigger('click')
 
         expect(book(wrapper).exists()).toBe(false)
+      })
+
+      describe('#254 照片格子與一條魚的細節', () => {
+        // 60 字、沒有空格的叫法（叫法上限 FishTribeResponse::NAME_MAX_LENGTH）
+        const LONG_NAME = 'kakan'.repeat(12)
+        // 編號 2 的魚（99）在魚清單裡找不到：列出 3 張，編號是 1、3、4
+        const GAPPED = [
+          {
+            fish_id: 1,
+            number: 1,
+            my: {
+              name: LONG_NAME,
+              food_category: 'kakanen no rarakeh',
+              processing_method: '不去魚鱗',
+            },
+          },
+          {
+            fish_id: 99,
+            number: 2,
+            my: { name: 'x', food_category: null, processing_method: null },
+          },
+          {
+            fish_id: 2,
+            number: 3,
+            my: { name: null, food_category: null, processing_method: null },
+          },
+          {
+            fish_id: 14,
+            number: 4,
+            my: { name: null, food_category: 'oyod', processing_method: null },
+          },
+        ]
+        const openBook = async (collection = GAPPED) => {
+          const wrapper = await mountPage({ collection })
+          await wrapper.get('[data-testid="open-collection"]').trigger('click')
+          return wrapper
+        }
+        const items = (wrapper) => book(wrapper).findAll('[data-testid="collection-item"]')
+        const openDetail = async (wrapper, index) => {
+          await items(wrapper)[index].trigger('click')
+          return detail(wrapper)
+        }
+        const navButton = (wrapper, side) => detail(wrapper).get(`[data-testid="detail-${side}"]`)
+        const position = (wrapper) => detail(wrapper).get('[data-testid="detail-position"]').text()
+        const shownNumber = (wrapper) => detail(wrapper).get('[data-testid="detail-number"]').text()
+        const photo = (wrapper) => detail(wrapper).get('[data-testid="detail-photo"]')
+        /** 在細節的照片上從 (200, 100) 滑 dx、dy */
+        const swipe = async (wrapper, { dx, dy = 0 }) => {
+          await photo(wrapper).trigger('pointerdown', { pointerId: 1, clientX: 200, clientY: 100 })
+          await photo(wrapper).trigger('pointerup', {
+            pointerId: 1,
+            clientX: 200 + dx,
+            clientY: 100 + dy,
+          })
+        }
+        /** jsdom 不捲動：讓元素的 scrollTop 可以讀寫，從 top 開始 */
+        const scrollable = (element, top) =>
+          Object.defineProperty(element, 'scrollTop', {
+            configurable: true,
+            writable: true,
+            value: top,
+          })
+        const gridScroll = (wrapper) => book(wrapper).get('[data-testid="collection-scroll"]')
+
+        describe('照片格子（AC 1、2）', () => {
+          // 叫法、分類、處理各寫到哪：缺分類、缺分類、缺叫法（處理選「我不知道」算有寫）、完成
+          const STAGES = [
+            {
+              fish_id: 1,
+              number: 1,
+              my: { name: 'arayo', food_category: null, processing_method: null },
+            },
+            {
+              fish_id: 2,
+              number: 3,
+              my: { name: 'arayo', food_category: '', processing_method: null },
+            },
+            {
+              fish_id: 14,
+              number: 4,
+              my: { name: null, food_category: 'oyod', processing_method: '我不知道' },
+            },
+          ]
+          const nameplate = (item) => item.get('[data-testid="collection-nameplate"]')
+          const fogged = (item) =>
+            item.findAll('[data-testid="photo-fog"]').map((fog) => fog.attributes('data-piece'))
+
+          it('依編號列照片（一律彩色，格子上不寫「第 N 條」）；魚清單裡找不到的不列', async () => {
+            const wrapper = await openBook()
+
+            expect(items(wrapper).map((item) => item.get('img').attributes('src'))).toEqual([
+              '/k.jpg',
+              '/a.jpg',
+              '/b.jpg',
+            ])
+            items(wrapper).forEach((item) => {
+              expect(item.get('img').classes()).not.toContain('grayscale')
+              expect(item.text()).not.toContain('第')
+              expect(item.text()).not.toContain('＋')
+            })
+          })
+
+          it('名牌：三題都寫是叫法；沒寫完照叫法→分類→處理提醒第一個沒寫的，一次一項', async () => {
+            const wrapper = await openBook([...STAGES, { ...GAPPED[0], fish_id: 99 }])
+            const done = await openBook([GAPPED[0]])
+
+            expect(items(wrapper).map((item) => nameplate(item).text())).toEqual([
+              '誰可以吃？',
+              '誰可以吃？',
+              '牠叫什麼？',
+            ])
+            expect(nameplate(items(done)[0]).text()).toBe(LONG_NAME)
+          })
+
+          it('名牌提醒「魚鱗怎麼處理？」：叫法、分類都寫了、處理沒寫', async () => {
+            const wrapper = await openBook([
+              {
+                fish_id: 2,
+                number: 1,
+                my: { name: 'arayo', food_category: 'oyod', processing_method: '' },
+              },
+            ])
+
+            expect(nameplate(items(wrapper)[0]).text()).toBe('魚鱗怎麼處理？')
+          })
+
+          it('拼圖三塊：左叫法、中分類、右處理，有寫的那塊揭開、沒寫的蓋霧；完成的整張不蓋', async () => {
+            const wrapper = await openBook([...STAGES, { ...GAPPED[0], fish_id: 99 }])
+            const done = await openBook([GAPPED[0]])
+
+            expect(items(wrapper).map(fogged)).toEqual([
+              ['food_category', 'processing_method'],
+              ['food_category', 'processing_method'],
+              ['name'],
+            ])
+            expect(fogged(items(done)[0])).toEqual([])
+          })
+
+          it('每張照片是一顆按鈕，名稱「第 N 條，<叫法>」，沒完成的是「第 N 條，<名牌上的問句>」', async () => {
+            const wrapper = await openBook(STAGES)
+            const done = await openBook([GAPPED[0]])
+
+            expect(items(wrapper).map((item) => item.element.tagName)).toEqual([
+              'BUTTON',
+              'BUTTON',
+              'BUTTON',
+            ])
+            expect(items(wrapper).map(accessibleName)).toEqual([
+              '第 1 條，誰可以吃？',
+              '第 3 條，誰可以吃？',
+              '第 4 條，牠叫什麼？',
+            ])
+            expect(accessibleName(items(done)[0])).toBe(`第 1 條，${LONG_NAME}`)
+          })
+
+          it('照片打不開：只留外框底色，不顯示破圖（格子與細節）', async () => {
+            const wrapper = await openBook()
+            const frame = items(wrapper)[0].get('[data-testid="photo-frame"]')
+
+            await frame.get('img').trigger('error')
+            expect(frame.find('img').exists()).toBe(false)
+            expect(frame.classes()).toContain('aspect-[4/3]')
+
+            await openDetail(wrapper, 1)
+            await photo(wrapper).get('img').trigger('error')
+            expect(photo(wrapper).find('img').exists()).toBe(false)
+            expect(photo(wrapper).classes()).toContain('aspect-[4/3]')
+          })
+
+          it('格子與細節的照片：4:3 設在外框，照片整張放進框裡（不裁切）', async () => {
+            const wrapper = await openBook()
+            const frame = items(wrapper)[0].get('[data-testid="photo-frame"]')
+
+            expect(frame.classes()).toContain('aspect-[4/3]')
+            expect(frame.get('img').classes()).toContain('object-contain')
+            expect(frame.get('img').classes()).not.toContain('object-cover')
+            await openDetail(wrapper, 0)
+            expect(photo(wrapper).classes()).toContain('aspect-[4/3]')
+            expect(photo(wrapper).get('img').classes()).toContain('object-contain')
+          })
+        })
+
+        describe('細節內容（AC 3）', () => {
+          it('點照片換成那條魚的細節：格子不見；由上往下「← 回圖鑑」、照片、第 N 條與按鈕、三題、部落章', async () => {
+            const wrapper = await openBook()
+
+            const card = await openDetail(wrapper, 0)
+
+            expect(items(wrapper)[0].isVisible()).toBe(false)
+            expect(book(wrapper).exists()).toBe(true)
+            const back = card.get('[data-testid="detail-back"]')
+            expect(accessibleName(back)).toBe('回圖鑑')
+            expect(back.text()).toBe('← 回圖鑑')
+            expect(photo(wrapper).get('img').attributes('src')).toBe('/k.jpg')
+            expect(photo(wrapper).findAll('button')).toHaveLength(0)
+            expect(photo(wrapper).text()).toBe('')
+            const following = (a, b) =>
+              Boolean(
+                a.element.compareDocumentPosition(b.element) & Node.DOCUMENT_POSITION_FOLLOWING
+              )
+            const sequence = [
+              back,
+              photo(wrapper),
+              card.get('[data-testid="detail-number"]'),
+              card.get('[data-testid="collection-edit"]'),
+              card.findAll('[data-testid="detail-row"]')[0],
+              card.get('[data-testid="tribe-stamps"]'),
+            ]
+            sequence.slice(1).forEach((next, i) => expect(following(sequence[i], next)).toBe(true))
+            expect(shownNumber(wrapper)).toBe('第 1 條')
+          })
+
+          it('三題一題一行（題目、答案），長文字完整顯示：60 字叫法、kakanen no rarakeh、不去魚鱗', async () => {
+            const wrapper = await openBook()
+
+            const card = await openDetail(wrapper, 0)
+
+            expect(card.findAll('[data-testid="detail-row"]').map((row) => row.text())).toEqual([
+              `叫法${LONG_NAME}`,
+              '分類kakanen no rarakeh',
+              '處理不去魚鱗',
+            ])
+          })
+
+          it('按鈕前面的 ✏️ 不讀出來；按了打開那條魚的記錄視窗、圖鑑關閉', async () => {
+            const wrapper = await openBook()
+            await openDetail(wrapper, 1)
+            const edit = detail(wrapper).get('[data-testid="collection-edit"]')
+
+            expect(edit.text()).toBe('✏️ 寫我的說法')
+            expect(accessibleName(edit)).toBe('寫我的說法')
+            await edit.trigger('click')
+            expect(inertia.reload).toHaveBeenLastCalledWith(
+              expect.objectContaining({ data: { record_fish: 2 } })
+            )
+            expect(book(wrapper).exists()).toBe(false)
+          })
+
+          it('部落章：寫「部落章」，6 個空的位置，照島上順序寫中文名', async () => {
+            const wrapper = await openBook()
+
+            const card = await openDetail(wrapper, 0)
+
+            const stamps = card.get('[data-testid="tribe-stamps"]')
+            expect(stamps.text()).toContain('部落章')
+            expect(stamps.findAll('[data-testid="tribe-stamp"]').map((s) => s.text())).toEqual([
+              '朗島',
+              '椰油',
+              '漁人',
+              '紅頭',
+              '野銀',
+              '東清',
+            ])
+            // 虛線圓圈用深色框（淺色框 island-line 跟底色幾乎一樣，看不到）
+            const circles = stamps.findAll('[data-testid="tribe-stamp-circle"]')
+            expect(circles).toHaveLength(6)
+            circles.forEach((circle) => {
+              expect(circle.classes()).toContain('border-island-muted')
+            })
+          })
+
+          it('進細節時從頂端開始看，焦點在「← 回圖鑑」', async () => {
+            const wrapper = await openBook()
+            scrollable(gridScroll(wrapper).element, 300)
+
+            await openDetail(wrapper, 2)
+
+            expect(
+              detail(wrapper).get('[data-testid="collection-detail-scroll"]').element.scrollTop
+            ).toBe(0)
+            expect(document.activeElement).toBe(
+              detail(wrapper).get('[data-testid="detail-back"]').element
+            )
+          })
+        })
+
+        describe('換魚列（AC 4）', () => {
+          it('「‹ 上一條」「N / 總數」「下一條 ›」：N / 總數照列出來的位置，編號有缺號時和第 N 條不同', async () => {
+            const wrapper = await openBook()
+
+            await openDetail(wrapper, 1)
+
+            expect(position(wrapper)).toBe('2 / 3')
+            expect(shownNumber(wrapper)).toBe('第 3 條')
+            expect(navButton(wrapper, 'prev').text()).toBe('‹ 上一條')
+            expect(navButton(wrapper, 'next').text()).toBe('下一條 ›')
+            expect(accessibleName(navButton(wrapper, 'prev'))).toBe('上一條')
+            expect(accessibleName(navButton(wrapper, 'next'))).toBe('下一條')
+          })
+
+          it('下一條、上一條換成格子裡的下一張、上一張；第一張「上一條」、最後一張「下一條」不能按', async () => {
+            const wrapper = await openBook()
+            await openDetail(wrapper, 0)
+            const disabled = (side) => navButton(wrapper, side).attributes('disabled') !== undefined
+
+            expect([position(wrapper), disabled('prev'), disabled('next')]).toEqual([
+              '1 / 3',
+              true,
+              false,
+            ])
+            await navButton(wrapper, 'next').trigger('click')
+            expect([position(wrapper), shownNumber(wrapper)]).toEqual(['2 / 3', '第 3 條'])
+            expect(photo(wrapper).get('img').attributes('src')).toBe('/a.jpg')
+            await navButton(wrapper, 'next').trigger('click')
+            expect([position(wrapper), disabled('prev'), disabled('next')]).toEqual([
+              '3 / 3',
+              false,
+              true,
+            ])
+            await navButton(wrapper, 'prev').trigger('click')
+            expect([position(wrapper), shownNumber(wrapper)]).toEqual(['2 / 3', '第 3 條'])
+          })
+
+          it('只有一條魚：「1 / 1」，上一條、下一條都不能按', async () => {
+            const wrapper = await openBook([GAPPED[0]])
+
+            await openDetail(wrapper, 0)
+
+            expect(position(wrapper)).toBe('1 / 1')
+            expect(navButton(wrapper, 'prev').attributes('disabled')).toBeDefined()
+            expect(navButton(wrapper, 'next').attributes('disabled')).toBeDefined()
+          })
+
+          it('換魚後從頂端開始看', async () => {
+            const wrapper = await openBook()
+            await openDetail(wrapper, 0)
+            const scroller = detail(wrapper).get('[data-testid="collection-detail-scroll"]').element
+            scrollable(scroller, 400)
+
+            await navButton(wrapper, 'next').trigger('click')
+
+            expect(scroller.scrollTop).toBe(0)
+          })
+
+          it('按了之後那顆變成不能按：焦點移到另一顆換魚按鈕，之後按 Esc 照樣回格子', async () => {
+            const wrapper = await openBook()
+            await openDetail(wrapper, 1)
+            navButton(wrapper, 'next').element.focus()
+
+            await navButton(wrapper, 'next').trigger('click')
+            await flushPromises()
+
+            expect(document.activeElement).toBe(navButton(wrapper, 'prev').element)
+            await navButton(wrapper, 'prev').trigger('keydown', { key: 'Escape' })
+            expect(detail(wrapper).exists()).toBe(false)
+            expect(items(wrapper)[2].isVisible()).toBe(true)
+          })
+        })
+
+        describe('左右滑換魚（AC 5）', () => {
+          it('往左滑換下一條、往右滑換上一條（水平至少 50px）', async () => {
+            const wrapper = await openBook()
+            await openDetail(wrapper, 1)
+
+            await swipe(wrapper, { dx: -50 })
+            expect(position(wrapper)).toBe('3 / 3')
+            await swipe(wrapper, { dx: 80, dy: 20 })
+            expect(position(wrapper)).toBe('2 / 3')
+          })
+
+          it('水平不到 50px、或垂直比水平多（上下捲）：不換', async () => {
+            const wrapper = await openBook()
+            await openDetail(wrapper, 1)
+
+            await swipe(wrapper, { dx: -49 })
+            await swipe(wrapper, { dx: -60, dy: 80 })
+            await swipe(wrapper, { dx: 60, dy: -60 })
+
+            expect(position(wrapper)).toBe('2 / 3')
+          })
+
+          it('第一張往右滑、最後一張往左滑：不換', async () => {
+            const wrapper = await openBook()
+            await openDetail(wrapper, 0)
+            await swipe(wrapper, { dx: 80 })
+            expect(position(wrapper)).toBe('1 / 3')
+
+            await navButton(wrapper, 'next').trigger('click')
+            await navButton(wrapper, 'next').trigger('click')
+            await swipe(wrapper, { dx: -80 })
+            expect(position(wrapper)).toBe('3 / 3')
+          })
+
+          it('滑到一半被瀏覽器取消（pointercancel）：當成沒滑，不換', async () => {
+            const wrapper = await openBook()
+            await openDetail(wrapper, 1)
+
+            await photo(wrapper).trigger('pointerdown', {
+              pointerId: 1,
+              clientX: 200,
+              clientY: 100,
+            })
+            await photo(wrapper).trigger('pointercancel', { pointerId: 1 })
+            await photo(wrapper).trigger('pointerup', { pointerId: 1, clientX: 100, clientY: 100 })
+
+            expect(position(wrapper)).toBe('2 / 3')
+          })
+
+          it('照片不能被拖出去（draggable=false），照片區只放行上下捲動', async () => {
+            const wrapper = await openBook()
+
+            await openDetail(wrapper, 0)
+
+            expect(photo(wrapper).get('img').attributes('draggable')).toBe('false')
+            expect(photo(wrapper).classes()).toContain('touch-pan-y')
+          })
+        })
+
+        describe('回到格子與關閉（AC 6）', () => {
+          it('「← 回圖鑑」回到照片格子，不關圖鑑', async () => {
+            const wrapper = await openBook()
+            await openDetail(wrapper, 0)
+
+            await detail(wrapper).get('[data-testid="detail-back"]').trigger('click')
+
+            expect(detail(wrapper).exists()).toBe(false)
+            expect(items(wrapper)[0].isVisible()).toBe(true)
+          })
+
+          it('細節裡按 Esc 回格子；格子裡再按 Esc 關圖鑑', async () => {
+            const wrapper = await openBook()
+            await openDetail(wrapper, 0)
+
+            await book(wrapper).trigger('keydown', { key: 'Escape' })
+            expect(detail(wrapper).exists()).toBe(false)
+            expect(book(wrapper).exists()).toBe(true)
+
+            await book(wrapper).trigger('keydown', { key: 'Escape' })
+            expect(book(wrapper).exists()).toBe(false)
+          })
+
+          it('回格子：回到原本捲到的位置，焦點在細節最後看的那條魚的照片', async () => {
+            const wrapper = await openBook()
+            const scroller = gridScroll(wrapper).element
+            scrollable(scroller, 300)
+            await openDetail(wrapper, 0)
+            scroller.scrollTop = 0 // 格子藏起來時瀏覽器可能把捲動歸零
+            await navButton(wrapper, 'next').trigger('click')
+
+            await detail(wrapper).get('[data-testid="detail-back"]').trigger('click')
+            await flushPromises()
+
+            expect(scroller.scrollTop).toBe(300)
+            expect(document.activeElement).toBe(items(wrapper)[1].element)
+          })
+
+          it('細節開著時圖鑑多一條：總數跟著變，N 與正在看的魚不跳', async () => {
+            const wrapper = await openBook([GAPPED[0], GAPPED[2]])
+            await openDetail(wrapper, 1)
+            expect(position(wrapper)).toBe('2 / 2')
+
+            await wrapper.setProps({ collection: [GAPPED[0], GAPPED[2], GAPPED[3]] })
+
+            expect([position(wrapper), shownNumber(wrapper)]).toEqual(['2 / 3', '第 3 條'])
+            expect(navButton(wrapper, 'next').attributes('disabled')).toBeUndefined()
+          })
+
+          it('照 fish_id（不是第 N 條的編號）找回同一條：清單位置變了仍是同一條魚', async () => {
+            const wrapper = await openBook([GAPPED[2], GAPPED[3]])
+            await openDetail(wrapper, 0)
+
+            await wrapper.setProps({ collection: [GAPPED[0], GAPPED[2], GAPPED[3]] })
+
+            expect(shownNumber(wrapper)).toBe('第 3 條')
+            expect(photo(wrapper).get('img').attributes('src')).toBe('/a.jpg')
+          })
+
+          it('正在看的那條從圖鑑消失：回到格子', async () => {
+            const wrapper = await openBook()
+            await openDetail(wrapper, 1)
+
+            await wrapper.setProps({ collection: [GAPPED[0], GAPPED[3]] })
+
+            expect(detail(wrapper).exists()).toBe(false)
+            expect(items(wrapper).map(accessibleName)).toEqual([
+              `第 1 條，${LONG_NAME}`,
+              '第 4 條，牠叫什麼？',
+            ])
+            expect(items(wrapper)[0].isVisible()).toBe(true)
+          })
+        })
       })
     })
   })
@@ -3168,8 +3688,7 @@ describe('Island/Home 地圖頁', () => {
 
     it('從圖鑑打開記錄視窗、三題讀不到：寫「讀不到你的記錄」並可「再試一次」', async () => {
       const wrapper = await mountAsking()
-      await wrapper.get('[data-testid="open-collection"]').trigger('click')
-      await wrapper.findAll('[data-testid="collection-card"]')[0].get('button').trigger('click')
+      await editFromCollection(wrapper, 0)
       inertia.reload.mock.calls.at(-1)[0].onFinish()
       await flushPromises()
       const recordPanel = () => wrapper.get('[data-testid="record-panel"]')
@@ -3698,14 +4217,14 @@ describe('Island/Home 地圖頁', () => {
       expect(bookIcon(two).get('[data-testid="collection-badge"]').text()).toBe('2')
     })
 
-    it('AC 4 圖鑑標題：第一行「<角色名> 的圖鑑」、第二行「自己的部落・已收集 N 條・寫好 M 條」', async () => {
+    it('AC 4 圖鑑標題：第一行「<角色名> 的圖鑑」、第二行「自己的部落・已收集 N 條・完成 M 條」（#254 規格修訂 1）', async () => {
       const wrapper = await mountPage({ collection: COLLECTION_A_B })
 
       await bookIcon(wrapper).trigger('click')
 
       expect(wrapper.get('#island-collection-title').text()).toBe('阿海 的圖鑑')
       expect(wrapper.get('[data-testid="collection-summary"]').text()).toBe(
-        'yayo（椰油）・已收集 2 條・寫好 0 條'
+        'yayo（椰油）・已收集 2 條・完成 0 條'
       )
     })
 
