@@ -3,6 +3,7 @@
 use App\Models\Fish;
 use App\Models\FishAudio;
 use App\Models\FishTribeResponse;
+use App\Models\IslandCharacter;
 use App\Models\TribalClassification;
 use App\Models\User;
 use Illuminate\Database\QueryException;
@@ -692,4 +693,42 @@ it('#263 counts responders with a known name, category or a recording, once per 
     FishTribeResponse::create(['user_id' => $twoTribes->id, 'fish_id' => $fish->id, 'tribe' => 'iratay', 'food_category' => 'rahet']);
 
     expect(responsesProps($unknown, $fish)['responders'])->toBe(3);
+});
+
+// ─── #264 魚頁不算魚島訪客 ───────────────────────────────
+
+it('leaves island guests out of the fish page names, recordings and category counts (#264 AC1)', function () {
+    $fish = Fish::factory()->create();
+    $member = User::factory()->create(['role' => 'viewer']);
+    $guest = IslandCharacter::createGuest('訪客甲', 'yayo');
+    FishTribeResponse::create(['user_id' => $member->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => 'arayo', 'food_category' => 'oyod', 'recording_filename' => 'member.m4a']);
+    FishTribeResponse::create(['user_id' => $guest->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => 'arayo', 'food_category' => 'oyod', 'recording_filename' => 'guest.m4a']);
+    FishTribeResponse::create(['user_id' => $guest->id, 'fish_id' => $fish->id, 'tribe' => 'iratay', 'name' => 'only-guest', 'recording_filename' => 'guest-only.m4a']);
+
+    $responses = responsesProps(User::factory()->create(['role' => 'viewer']), $fish);
+    $yayo = summaryFor($responses, 'yayo');
+    $iratay = summaryFor($responses, 'iratay');
+
+    expect($yayo['names'])->toHaveCount(1)
+        ->and($yayo['names'][0]['count'])->toBe(1)
+        ->and($yayo['names'][0]['recordings'])->toHaveCount(1)
+        ->and(collect($yayo['categories'])->firstWhere('value', 'oyod')['count'])->toBe(1)
+        ->and($iratay['has_responses'])->toBeFalse()
+        ->and($iratay['names'])->toBe([])
+        ->and($iratay['recordings_only'])->toBe([]);
+});
+
+it('does not count island guests as responders on the fish page (#264 AC2)', function () {
+    $fish = Fish::factory()->create();
+    $guestOnly = Fish::factory()->create();
+    $member = User::factory()->create(['role' => 'viewer']);
+    $guest = IslandCharacter::createGuest('訪客甲', 'yayo');
+    addResponse($member, $fish, 'yayo', 'arayo');
+    addResponse($guest, $fish, 'yayo', 'arayo');
+    addResponse($guest, $fish, 'iratay', 'arayo');
+    addResponse($guest, $guestOnly, 'yayo', 'arayo');
+    $viewer = User::factory()->create(['role' => 'viewer']);
+
+    expect(responsesProps($viewer, $fish)['responders'])->toBe(1)
+        ->and(responsesProps($viewer, $guestOnly)['responders'])->toBe(0);
 });
