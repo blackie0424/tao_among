@@ -11,10 +11,17 @@
     @keydown.esc="emit('close')"
   >
     <div class="max-h-full w-full max-w-xl overflow-y-auto rounded-island bg-island-sea p-4">
-      <div class="flex items-center justify-between gap-3">
-        <h2 id="island-collection-title" class="text-elder-title font-extrabold">
-          已收集 {{ entries.length }} 條・寫好 {{ writtenCount }} 條
-        </h2>
+      <!-- #238 AC 4：標題第一行角色名、第二行自己的部落與條數 -->
+      <div class="flex items-start justify-between gap-3">
+        <div class="min-w-0">
+          <h2 id="island-collection-title" class="text-elder-title font-extrabold">
+            {{ characterName }} 的圖鑑
+          </h2>
+          <p data-testid="collection-summary" class="text-elder-aux text-island-muted">
+            {{ islandTribeLabel(tribe) }}・已收集 {{ entries.length }} 條・寫好
+            {{ writtenCount }} 條
+          </p>
+        </div>
         <button ref="closeButton" type="button" :class="secondaryButton" @click="emit('close')">
           關閉
         </button>
@@ -71,12 +78,16 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue'
 import { NOT_RECORDED } from '@/island3d/fishTalk'
+import { islandTribeLabel } from '@/constants/island'
 
 const props = defineProps({
   // 圖鑑（collection）：[{ fish_id, number, my }]，依編號
   collection: { type: Array, required: true },
   // 魚編號 → 魚（照片）
   fishById: { type: Map, required: true },
+  // #238 標題用：角色名與角色自己的部落
+  characterName: { type: String, required: true },
+  tribe: { type: String, required: true },
 })
 const emit = defineEmits(['close', 'edit'])
 

@@ -19,7 +19,13 @@
     <p data-testid="line-for-reader" class="sr-only" aria-live="polite">
       {{ active && open ? line : '' }}
     </p>
-    <div v-if="active" class="pointer-events-none absolute inset-x-3 bottom-3 flex justify-center">
+    <!-- #238：above 是放在橫條／對話框上方的東西（地圖來源小字），對話出現時不被蓋住 -->
+    <div
+      v-if="active"
+      data-testid="prompt-dock"
+      class="pointer-events-none absolute inset-x-3 bottom-3 flex flex-col items-center gap-1"
+    >
+      <slot name="above" />
       <div
         v-if="open"
         data-testid="spot-dialog"

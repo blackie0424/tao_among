@@ -2,12 +2,12 @@
   <!-- 魚島 3D（#199、#200）：畫面由 island3d/scene.js 畫在 stage 裡；這個元件只管載入、標示與說明文字。
        tribe 是目前所在部落：一開始決定角色站在哪，之後由上層依 tribe-change 更新；
        角色走進或離開家屋某一件的範圍時發出 spot-change、點到那一件的家人時發出 member-tap（#201） -->
-  <div class="relative overflow-hidden rounded-island bg-island-sea">
+  <div class="relative h-full overflow-hidden bg-island-sea">
     <p
       v-if="unsupported"
       data-testid="world-unsupported"
       role="alert"
-      class="flex h-[70vh] min-h-[320px] items-center justify-center px-4 text-center text-elder-body font-bold"
+      class="flex h-full items-center justify-center px-4 text-center text-elder-body font-bold"
     >
       這台裝置無法顯示魚島
     </p>
@@ -15,16 +15,23 @@
       <div
         ref="stage"
         data-testid="world-stage"
-        class="h-[70vh] min-h-[320px] w-full touch-none"
+        class="h-full w-full touch-none"
         role="img"
         :aria-label="`${islandTribeLabel(tribe)} 的 3D 畫面`"
       />
-      <p
-        data-testid="world-tribe"
-        class="pointer-events-none absolute left-3 top-3 rounded-island bg-white px-3 py-1.5 text-elder-body font-extrabold"
+      <!-- #238 AC 2：第一行族語、第二行中文；沒有中文對照時只有族語一行 -->
+      <div
+        class="pointer-events-none absolute left-3 top-3 rounded-island bg-white px-3 py-1.5 shadow"
       >
-        {{ tribe }}
-      </p>
+        <p data-testid="world-tribe" class="text-elder-body font-extrabold">{{ tribe }}</p>
+        <p
+          v-if="tribeChinese"
+          data-testid="world-tribe-chinese"
+          class="text-elder-aux text-island-muted"
+        >
+          {{ tribeChinese }}
+        </p>
+      </div>
       <p
         v-if="debug && stats"
         data-testid="world-debug"
@@ -37,15 +44,16 @@
 </template>
 
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue'
-import { islandTribeLabel } from '@/constants/island'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { islandTribeChinese, islandTribeLabel } from '@/constants/island'
 
 const props = defineProps({
   tribe: { type: String, required: true },
   // 後端給的地點清單（部落 → 12 個地點）：四件上方招牌的名稱用它（#201）
   spots: { type: Object, required: true },
 })
-// tribe-change：角色走進另一個部落的格子，帶那個部落的代碼（左上角只顯示族語，#201）；
+const tribeChinese = computed(() => islandTribeChinese(props.tribe))
+// tribe-change：角色走進另一個部落的格子，帶那個部落的代碼（左上角第一行族語、第二行中文，#238）；
 // spot-change：角色走進某一件的範圍帶 { tribe, hex, slot }，離開帶 null；
 // member-tap：點到目前範圍那一件的家人（規格修訂 2）；
 // beach-change：角色走到釣點的水邊帶那個釣點的 { tribe, name }，離開帶 null（#233，取代 #232 的海邊）；

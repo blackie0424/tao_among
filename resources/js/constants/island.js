@@ -8,9 +8,17 @@ const TRIBE_CHINESE_NAMES = {
   iranmeilek: '東清',
 }
 
+// #238 地圖右下一直顯示的來源小字（OpenStreetMap 授權要求地圖上看得到來源；完整來源在「？」）
+export const OSM_CREDIT = '© OpenStreetMap contributors'
+
+/** 例如 yayo → 「椰油」；不在對照表裡的代碼回傳 null（#238 左上的部落分兩行寫） */
+export function islandTribeChinese(tribe) {
+  return TRIBE_CHINESE_NAMES[tribe] ?? null
+}
+
 /** 例如 yayo → 「yayo（椰油）」；不在對照表裡的代碼原樣顯示 */
 export function islandTribeLabel(tribe) {
-  const chinese = TRIBE_CHINESE_NAMES[tribe]
+  const chinese = islandTribeChinese(tribe)
   return chinese ? `${tribe}（${chinese}）` : tribe
 }
 
