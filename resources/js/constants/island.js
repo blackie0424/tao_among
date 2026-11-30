@@ -8,9 +8,6 @@ const TRIBE_CHINESE_NAMES = {
   iranmeilek: '東清',
 }
 
-// #254 圖鑑細節的部落章：照島上位置繞一圈（朗島→椰油→漁人→紅頭→野銀→東清）
-export const TRIBE_STAMP_ORDER = ['iraraley', 'yayo', 'iratay', 'imowrod', 'ivalino', 'iranmeilek']
-
 // #238 地圖右下一直顯示的來源小字（OpenStreetMap 授權要求地圖上看得到來源；完整來源在「？」）
 export const OSM_CREDIT = '© OpenStreetMap contributors'
 

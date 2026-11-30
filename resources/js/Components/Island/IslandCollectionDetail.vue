@@ -1,5 +1,5 @@
 <template>
-  <!-- #254 圖鑑裡一條魚的細節：「← 回圖鑑」、照片（上面不疊東西）、第 N 條與寫／改按鈕、三題、部落章；
+  <!-- #254 圖鑑裡一條魚的細節：「← 回圖鑑」、照片（上面不疊東西）、第 N 條與寫／改按鈕、三題；
        面板最下面固定換魚列，照片上左右滑也能換魚。發出 back、edit（魚編號）、prev、next -->
   <div data-testid="collection-detail" class="flex min-h-0 flex-1 flex-col">
     <div
@@ -64,29 +64,9 @@
           </dd>
         </div>
       </dl>
-
-      <!-- 部落章只預留位置，全部是空的（蓋章在 #255） -->
-      <section data-testid="tribe-stamps" class="mt-4">
-        <h3 class="text-elder-body font-extrabold">部落章</h3>
-        <ul class="mt-2 grid grid-cols-3 gap-3 min-[801px]:grid-cols-6">
-          <li
-            v-for="tribe in TRIBE_STAMP_ORDER"
-            :key="tribe"
-            data-testid="tribe-stamp"
-            class="flex flex-col items-center gap-1"
-          >
-            <span
-              data-testid="tribe-stamp-circle"
-              aria-hidden="true"
-              class="block h-14 w-14 rounded-full border-2 border-dashed border-island-muted"
-            />
-            <span class="text-elder-aux">{{ islandTribeChinese(tribe) }}</span>
-          </li>
-        </ul>
-      </section>
     </div>
 
-    <!-- 換魚列在捲動區外、面板最下面：一直看得到，也不蓋住部落章 -->
+    <!-- 換魚列在捲動區外、面板最下面：一直看得到，也不蓋住內容 -->
     <nav
       aria-label="換魚"
       class="flex flex-none items-center justify-between gap-2 border-t-2 border-island-line px-4 py-3"
@@ -129,7 +109,6 @@ export const LABELS = { name: '叫法', food_category: '分類', processing_meth
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { NOT_RECORDED } from '@/island3d/fishTalk'
-import { TRIBE_STAMP_ORDER, islandTribeChinese } from '@/constants/island'
 
 const props = defineProps({
   // 圖鑑的一條：{ fish_id, number, my, fish, written }
