@@ -247,7 +247,7 @@ class FishTribeResponse extends Model
         ];
     }
 
-    /** 目前使用者對這條魚已送出的回答（錄音以網址提供）。 */
+    /** 目前使用者對這條魚已送出的回答（錄音以網址提供）；叫法、分類是「我不知道」時當作沒寫（#263）。 */
     public static function answersOf(int $userId, int $fishId): array
     {
         return self::where('user_id', $userId)
@@ -256,8 +256,8 @@ class FishTribeResponse extends Model
             ->get()
             ->map(fn (self $row) => [
                 'tribe' => $row->tribe,
-                'name' => $row->name,
-                'food_category' => $row->food_category,
+                'name' => $row->name !== null && self::sameSpelling($row->name, self::UNNAMED_FISH_NAME) ? null : $row->name,
+                'food_category' => $row->food_category === self::unknownProcessingMethod() ? null : $row->food_category,
                 'recording_url' => $row->recording_filename === null ? null : self::recordingUrl($row->recording_filename),
                 'recording_seconds' => $row->recording_seconds,
             ])
@@ -268,6 +268,7 @@ class FishTribeResponse extends Model
      * 各部落說法彙總（依設定檔的部落順序）。
      * 人數＝說出相同寫法的不同使用者數；寫法以去前後空白、不分大小寫判斷相同。
      * 錄音只取「其他人」的：排除 $viewerId 自己的（自己的錄音在 answersOf，畫面上放在「我的回答」）。
+     * 「我不知道」不列、不算（#263）：叫法是「我不知道」當作沒有叫法，只有「我不知道」與處理方式的部落當作沒人回答。
      */
     public static function summaryForFish(int $fishId, ?int $viewerId = null): array
     {
@@ -280,7 +281,9 @@ class FishTribeResponse extends Model
 
             return [
                 'tribe' => $tribe,
-                'has_responses' => $rows->isNotEmpty(),
+                'has_responses' => $rows->contains(fn (self $row) => self::knownName($row->name) !== null
+                    || self::knownCategory($row->food_category) !== null
+                    || $row->recording_filename !== null),
                 'names' => $names,
                 'recordings_only' => self::recordingsOnly($rows, $viewerId),
                 'has_variants' => count($names) > 1,
@@ -575,8 +578,8 @@ class FishTribeResponse extends Model
     {
         $groups = [];
         foreach ($rows as $row) {
-            $name = trim((string) $row->name);
-            if ($name === '') {
+            $name = self::knownName($row->name);
+            if ($name === null) {
                 continue;
             }
             $key = self::spellingKey($name);
@@ -598,6 +601,20 @@ class FishTribeResponse extends Model
         ], $groups);
     }
 
+    /** 魚頁看得到的叫法：去前後空白；空的或「我不知道」為 null（#263）。 */
+    private static function knownName(?string $name): ?string
+    {
+        $name = trim((string) $name);
+
+        return $name === '' || self::sameSpelling($name, self::UNNAMED_FISH_NAME) ? null : $name;
+    }
+
+    /** 魚頁看得到的分類：空的或「我不知道」為 null（#263）。 */
+    private static function knownCategory(?string $category): ?string
+    {
+        return trim((string) $category) === '' || $category === self::unknownProcessingMethod() ? null : $category;
+    }
+
     /** @return list<array{recording_url: string, recording_seconds: int|null}> 依錄音送出時間（相同時依編號）由早到晚 */
     private static function recordingClips($rows): array
     {
@@ -612,7 +629,7 @@ class FishTribeResponse extends Model
     private static function recordingsOnly($rows, ?int $viewerId): array
     {
         return self::recordingClips(
-            $rows->filter(fn (self $row) => trim((string) $row->name) === '' && $row->recording_filename !== null && $row->user_id !== $viewerId)
+            $rows->filter(fn (self $row) => self::knownName($row->name) === null && $row->recording_filename !== null && $row->user_id !== $viewerId)
         );
     }
 
