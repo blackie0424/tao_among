@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Contracts\StorageServiceInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Support\Facades\DB;
@@ -269,10 +270,11 @@ class FishTribeResponse extends Model
      * 人數＝說出相同寫法的不同使用者數；寫法以去前後空白、不分大小寫判斷相同。
      * 錄音只取「其他人」的：排除 $viewerId 自己的（自己的錄音在 answersOf，畫面上放在「我的回答」）。
      * 「我不知道」不列、不算（#263）：叫法是「我不知道」當作沒有叫法，只有「我不知道」與處理方式的部落當作沒人回答。
+     * 魚島訪客的回答不算（#264）。
      */
     public static function summaryForFish(int $fishId, ?int $viewerId = null): array
     {
-        $byTribe = self::where('fish_id', $fishId)->orderBy('name_submitted_at')->orderBy('id')->get()->groupBy('tribe');
+        $byTribe = self::fishPageQuery($fishId)->orderBy('name_submitted_at')->orderBy('id')->get()->groupBy('tribe');
         $categories = self::selectableFoodCategories();
 
         return array_map(function (string $tribe) use ($byTribe, $categories, $viewerId) {
@@ -547,10 +549,10 @@ class FishTribeResponse extends Model
         return $byTribe;
     }
 
-    /** 回答過這條魚的不同使用者人數（不分部落，同一人答多個部落只算 1 人）；只有「我不知道」、空值或處理方式的不算（#263）。 */
+    /** 回答過這條魚的不同使用者人數（不分部落，同一人答多個部落只算 1 人）；只有「我不知道」、空值或處理方式的不算（#263）；魚島訪客不算（#264）。 */
     public static function responderCount(int $fishId): int
     {
-        return self::where('fish_id', $fishId)->get()
+        return self::fishPageQuery($fishId)->get()
             ->filter(fn (self $row) => $row->isShownOnFishPage())
             ->unique('user_id')
             ->count();
@@ -600,6 +602,13 @@ class FishTribeResponse extends Model
             'count' => $group['count'],
             'recordings' => self::recordingClips(collect($group['rows'])),
         ], $groups);
+    }
+
+    /** 魚頁「大家怎麼說」取用的回答：這條魚的回答，排除魚島訪客寫的（#264）；魚島作答頁與魚卡照舊算訪客。 */
+    private static function fishPageQuery(int $fishId): Builder
+    {
+        return self::where('fish_id', $fishId)
+            ->whereNotIn('user_id', User::where('source', IslandCharacter::GUEST_SOURCE)->select('id'));
     }
 
     /** 這一筆在魚頁「大家怎麼說」看得到：有叫法、分類（都不是「我不知道」）或錄音（#263）。 */
