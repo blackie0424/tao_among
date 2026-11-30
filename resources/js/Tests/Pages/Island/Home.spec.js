@@ -3052,7 +3052,7 @@ describe('Island/Home 地圖頁', () => {
         })
 
         describe('細節內容（AC 3）', () => {
-          it('點照片換成那條魚的細節：格子不見；由上往下「← 回圖鑑」、照片、第 N 條與按鈕、三題、部落章', async () => {
+          it('點照片換成那條魚的細節：格子不見；由上往下「← 回圖鑑」、照片、第 N 條與按鈕、三題', async () => {
             const wrapper = await openBook()
 
             const card = await openDetail(wrapper, 0)
@@ -3075,7 +3075,7 @@ describe('Island/Home 地圖頁', () => {
               card.get('[data-testid="detail-number"]'),
               card.get('[data-testid="collection-edit"]'),
               card.findAll('[data-testid="detail-row"]')[0],
-              card.get('[data-testid="tribe-stamps"]'),
+              card.findAll('[data-testid="detail-row"]')[2],
             ]
             sequence.slice(1).forEach((next, i) => expect(following(sequence[i], next)).toBe(true))
             expect(shownNumber(wrapper)).toBe('第 1 條')
@@ -3107,27 +3107,15 @@ describe('Island/Home 地圖頁', () => {
             expect(book(wrapper).exists()).toBe(false)
           })
 
-          it('部落章：寫「部落章」，6 個空的位置，照島上順序寫中文名', async () => {
+          // #255 蓋章暫停：細節不顯示部落章（多數部落還沒有說法，空圓圈永遠集不到）
+          it('沒有「部落章」：看不到標題，也沒有部落章圓圈', async () => {
             const wrapper = await openBook()
 
             const card = await openDetail(wrapper, 0)
 
-            const stamps = card.get('[data-testid="tribe-stamps"]')
-            expect(stamps.text()).toContain('部落章')
-            expect(stamps.findAll('[data-testid="tribe-stamp"]').map((s) => s.text())).toEqual([
-              '朗島',
-              '椰油',
-              '漁人',
-              '紅頭',
-              '野銀',
-              '東清',
-            ])
-            // 虛線圓圈用深色框（淺色框 island-line 跟底色幾乎一樣，看不到）
-            const circles = stamps.findAll('[data-testid="tribe-stamp-circle"]')
-            expect(circles).toHaveLength(6)
-            circles.forEach((circle) => {
-              expect(circle.classes()).toContain('border-island-muted')
-            })
+            expect(card.text()).not.toContain('部落章')
+            expect(card.findAll('[data-testid="tribe-stamps"]')).toHaveLength(0)
+            expect(card.findAll('[data-testid="tribe-stamp-circle"]')).toHaveLength(0)
           })
 
           it('進細節時從頂端開始看，焦點在「← 回圖鑑」', async () => {
