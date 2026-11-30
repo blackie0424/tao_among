@@ -54,30 +54,7 @@
               class="block w-full rounded-island"
               @click="openDetail(entry.fish_id)"
             >
-              <!-- 4:3 設在外框（照片壞掉也維持底色），照片整張放進框裡、不裁切 -->
-              <span
-                data-testid="photo-frame"
-                class="relative block aspect-[4/3] overflow-hidden rounded-island bg-island-line"
-              >
-                <img
-                  v-if="!brokenImages.has(entry.fish.image_url)"
-                  :src="entry.fish.image_url"
-                  alt=""
-                  class="h-full w-full object-contain"
-                  @error="brokenImages.add(entry.fish.image_url)"
-                />
-                <!-- 拼圖三塊：左叫法、中分類、右處理；沒寫的那塊蓋白霧（看得到輪廓） -->
-                <template v-for="(key, index) in QUESTION_KEYS" :key="key">
-                  <span
-                    v-if="!hasAnswer(entry.my, key)"
-                    data-testid="photo-fog"
-                    :data-piece="key"
-                    aria-hidden="true"
-                    class="absolute inset-y-0 w-1/3 bg-white/75"
-                    :class="PIECE_POSITIONS[index]"
-                  />
-                </template>
-              </span>
+              <IslandPuzzlePhoto :image-url="entry.fish.image_url" :answers="entry.my" />
               <span
                 data-testid="collection-nameplate"
                 class="mt-1 block truncate rounded-island py-0.5 text-center text-elder-body font-extrabold"
@@ -110,12 +87,13 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, reactive, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { islandTribeLabel } from '@/constants/island'
 import IslandCollectionDetail, {
   LABELS,
   secondaryButton,
 } from '@/Components/Island/IslandCollectionDetail.vue'
+import IslandPuzzlePhoto, { hasAnswer } from '@/Components/Island/IslandPuzzlePhoto.vue'
 
 const props = defineProps({
   // 圖鑑（collection）：[{ fish_id, number, my }]，依編號
@@ -127,6 +105,8 @@ const props = defineProps({
   tribe: { type: String, required: true },
   // #263 回答的「我不知道」：完成且叫法是它時名牌改寫 UNKNOWN_NAMEPLATE
   unknownAnswer: { type: String, required: true },
+  // #239 打開時直接看這條魚的細節（從記錄視窗回來）；null 或圖鑑裡沒有這條＝看格子
+  initialFishId: { type: Number, default: null },
 })
 const emit = defineEmits(['close', 'edit'])
 
@@ -134,23 +114,17 @@ const closeButton = ref(null)
 const gridScroller = ref(null)
 
 const QUESTION_KEYS = Object.keys(LABELS)
-// 拼圖三塊的位置，依 QUESTION_KEYS 的順序（叫法、分類、處理）
-const PIECE_POSITIONS = ['left-0', 'left-1/3', 'left-2/3']
 // 名牌：還沒完成時用問句提醒第一個沒寫的題目（#254 規格修訂 2）
 const MISSING_PROMPTS = {
   name: '牠叫什麼？',
-  food_category: '誰可以吃？',
+  food_category: '適合誰吃？',
   processing_method: '魚鱗怎麼處理？',
 }
 // #263 叫法選「我不知道」的名牌
 const UNKNOWN_NAMEPLATE = '不知道叫什麼'
 const completeNameplate = (name) => (name === props.unknownAnswer ? UNKNOWN_NAMEPLATE : name)
-// 有寫＝這一題有選或有填（選「我不知道」也算；null、空字串當成沒寫）
-const hasAnswer = (my, key) => Boolean(my?.[key])
 // 寫好＝至少一題有答（#247 AC 10，細節的按鈕與三題用）；完成＝三題都有寫（#254 規格修訂 1，名牌、拼圖、標題用）
 const isWritten = (my) => QUESTION_KEYS.some((key) => hasAnswer(my, key))
-// 照片打不開的網址：只留外框底色，不顯示破圖
-const brokenImages = reactive(new Set())
 
 // 魚清單裡找不到的（軟刪除後還沒重新整理）不列、不算
 const entries = computed(() =>
@@ -173,7 +147,9 @@ const entries = computed(() =>
 const completeCount = computed(() => entries.value.filter((entry) => entry.complete).length)
 
 // #254 正在看細節的魚（fish_id；null＝看格子）。資料更新時照 fish_id 找回同一條
-const viewingId = ref(null)
+const viewingId = ref(
+  entries.value.some((entry) => entry.fish_id === props.initialFishId) ? props.initialFishId : null
+)
 const viewingIndex = computed(() =>
   entries.value.findIndex((entry) => entry.fish_id === viewingId.value)
 )
@@ -215,5 +191,8 @@ function onEscape() {
   else emit('close')
 }
 
-onMounted(() => closeButton.value?.focus())
+// 一打開就看細節時，焦點由細節放在「← 回圖鑑」
+onMounted(() => {
+  if (!viewing.value) closeButton.value?.focus()
+})
 </script>
