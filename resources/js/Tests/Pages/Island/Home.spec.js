@@ -2398,7 +2398,7 @@ describe('Island/Home 地圖頁', () => {
         expect(book(wrapper).text()).toContain('已收集 2 條')
         const items = book(wrapper).findAll('[data-testid="collection-item"]')
         expect(items.map((item) => item.get('img').attributes('src'))).toEqual(['/b.jpg', '/a.jpg'])
-        expect(accessibleName(items[0])).toBe('第 1 條，還要補叫法')
+        expect(accessibleName(items[0])).toBe('第 1 條，牠叫什麼？')
         await items[0].trigger('click')
         expect(detail(wrapper).text()).toContain('叫法還沒記')
         expect(detail(wrapper).text()).toContain('分類rahet')
@@ -2629,7 +2629,7 @@ describe('Island/Home 地圖頁', () => {
         const gridScroll = (wrapper) => book(wrapper).get('[data-testid="collection-scroll"]')
 
         describe('照片格子（AC 1、2）', () => {
-          // 叫法、分類、處理各寫到哪：補分類、補處理、補叫法（處理選「我不知道」算有寫）、完成
+          // 叫法、分類、處理各寫到哪：缺分類、缺分類、缺叫法（處理選「我不知道」算有寫）、完成
           const STAGES = [
             {
               fish_id: 1,
@@ -2662,6 +2662,7 @@ describe('Island/Home 地圖頁', () => {
             items(wrapper).forEach((item) => {
               expect(item.get('img').classes()).not.toContain('grayscale')
               expect(item.text()).not.toContain('第')
+              expect(item.text()).not.toContain('＋')
             })
           })
 
@@ -2670,14 +2671,14 @@ describe('Island/Home 地圖頁', () => {
             const done = await openBook([GAPPED[0]])
 
             expect(items(wrapper).map((item) => nameplate(item).text())).toEqual([
-              '＋ 補分類',
-              '＋ 補分類',
-              '＋ 補叫法',
+              '誰可以吃？',
+              '誰可以吃？',
+              '牠叫什麼？',
             ])
             expect(nameplate(items(done)[0]).text()).toBe(LONG_NAME)
           })
 
-          it('名牌提醒「補處理」：叫法、分類都寫了、處理沒寫', async () => {
+          it('名牌提醒「魚鱗怎麼處理？」：叫法、分類都寫了、處理沒寫', async () => {
             const wrapper = await openBook([
               {
                 fish_id: 2,
@@ -2686,7 +2687,7 @@ describe('Island/Home 地圖頁', () => {
               },
             ])
 
-            expect(nameplate(items(wrapper)[0]).text()).toBe('＋ 補處理')
+            expect(nameplate(items(wrapper)[0]).text()).toBe('魚鱗怎麼處理？')
           })
 
           it('拼圖三塊：左叫法、中分類、右處理，有寫的那塊揭開、沒寫的蓋霧；完成的整張不蓋', async () => {
@@ -2701,7 +2702,7 @@ describe('Island/Home 地圖頁', () => {
             expect(fogged(items(done)[0])).toEqual([])
           })
 
-          it('每張照片是一顆按鈕，名稱「第 N 條，<叫法>」，沒完成的是「第 N 條，還要補<項目>」', async () => {
+          it('每張照片是一顆按鈕，名稱「第 N 條，<叫法>」，沒完成的是「第 N 條，<名牌上的問句>」', async () => {
             const wrapper = await openBook(STAGES)
             const done = await openBook([GAPPED[0]])
 
@@ -2711,9 +2712,9 @@ describe('Island/Home 地圖頁', () => {
               'BUTTON',
             ])
             expect(items(wrapper).map(accessibleName)).toEqual([
-              '第 1 條，還要補分類',
-              '第 3 條，還要補分類',
-              '第 4 條，還要補叫法',
+              '第 1 條，誰可以吃？',
+              '第 3 條，誰可以吃？',
+              '第 4 條，牠叫什麼？',
             ])
             expect(accessibleName(items(done)[0])).toBe(`第 1 條，${LONG_NAME}`)
           })
@@ -3033,7 +3034,7 @@ describe('Island/Home 地圖頁', () => {
             expect(detail(wrapper).exists()).toBe(false)
             expect(items(wrapper).map(accessibleName)).toEqual([
               `第 1 條，${LONG_NAME}`,
-              '第 4 條，還要補叫法',
+              '第 4 條，牠叫什麼？',
             ])
             expect(items(wrapper)[0].isVisible()).toBe(true)
           })

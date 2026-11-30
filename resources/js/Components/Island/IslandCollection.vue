@@ -44,13 +44,13 @@
         </div>
 
         <p v-if="entries.length === 0" class="mt-4 text-elder-body">還沒有魚，去海邊找一條</p>
-        <ul v-else class="mt-3 grid grid-cols-3 gap-2 min-[801px]:grid-cols-4">
+        <ul v-else class="mt-3 grid grid-cols-2 gap-3 min-[801px]:grid-cols-3">
           <li v-for="entry in entries" :key="entry.fish_id">
             <button
               :ref="(el) => rememberItem(entry.fish_id, el)"
               type="button"
               data-testid="collection-item"
-              :aria-label="`第 ${entry.number} 條，${entry.complete ? entry.my.name : `還要補${LABELS[entry.missing]}`}`"
+              :aria-label="`第 ${entry.number} 條，${entry.nameplate}`"
               class="block w-full rounded-island"
               @click="openDetail(entry.fish_id)"
             >
@@ -80,14 +80,14 @@
               </span>
               <span
                 data-testid="collection-nameplate"
-                class="mt-1 block truncate rounded-island py-0.5 text-center text-elder-aux font-extrabold"
+                class="mt-1 block truncate rounded-island py-0.5 text-center text-elder-body font-extrabold"
                 :class="
                   entry.complete
                     ? 'text-island-accent'
                     : 'border-2 border-dashed border-island-line text-island-muted'
                 "
               >
-                {{ entry.complete ? entry.my.name : `＋ 補${LABELS[entry.missing]}` }}
+                {{ entry.nameplate }}
               </span>
             </button>
           </li>
@@ -134,6 +134,12 @@ const gridScroller = ref(null)
 const QUESTION_KEYS = Object.keys(LABELS)
 // 拼圖三塊的位置，依 QUESTION_KEYS 的順序（叫法、分類、處理）
 const PIECE_POSITIONS = ['left-0', 'left-1/3', 'left-2/3']
+// 名牌：還沒完成時用問句提醒第一個沒寫的題目（#254 規格修訂 2）
+const MISSING_PROMPTS = {
+  name: '牠叫什麼？',
+  food_category: '誰可以吃？',
+  processing_method: '魚鱗怎麼處理？',
+}
 // 有寫＝這一題有選或有填（選「我不知道」也算；null、空字串當成沒寫）
 const hasAnswer = (my, key) => Boolean(my?.[key])
 // 寫好＝至少一題有答（#247 AC 10，細節的按鈕與三題用）；完成＝三題都有寫（#254 規格修訂 1，名牌、拼圖、標題用）
@@ -151,7 +157,11 @@ const entries = computed(() =>
       // 名牌要提醒的第一個沒寫的題目；沒有＝完成
       missing: QUESTION_KEYS.find((key) => !hasAnswer(entry.my, key)) ?? null,
     }))
-    .map((entry) => ({ ...entry, complete: entry.missing === null }))
+    .map((entry) => ({
+      ...entry,
+      complete: entry.missing === null,
+      nameplate: entry.missing === null ? entry.my.name : MISSING_PROMPTS[entry.missing],
+    }))
     .filter((entry) => entry.fish)
 )
 const completeCount = computed(() => entries.value.filter((entry) => entry.complete).length)
