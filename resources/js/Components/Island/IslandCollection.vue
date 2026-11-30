@@ -125,6 +125,8 @@ const props = defineProps({
   // #238 標題用：角色名與角色自己的部落
   characterName: { type: String, required: true },
   tribe: { type: String, required: true },
+  // #263 回答的「我不知道」：完成且叫法是它時名牌改寫 UNKNOWN_NAMEPLATE
+  unknownAnswer: { type: String, required: true },
 })
 const emit = defineEmits(['close', 'edit'])
 
@@ -140,6 +142,9 @@ const MISSING_PROMPTS = {
   food_category: '誰可以吃？',
   processing_method: '魚鱗怎麼處理？',
 }
+// #263 叫法選「我不知道」的名牌
+const UNKNOWN_NAMEPLATE = '不知道叫什麼'
+const completeNameplate = (name) => (name === props.unknownAnswer ? UNKNOWN_NAMEPLATE : name)
 // 有寫＝這一題有選或有填（選「我不知道」也算；null、空字串當成沒寫）
 const hasAnswer = (my, key) => Boolean(my?.[key])
 // 寫好＝至少一題有答（#247 AC 10，細節的按鈕與三題用）；完成＝三題都有寫（#254 規格修訂 1，名牌、拼圖、標題用）
@@ -160,7 +165,8 @@ const entries = computed(() =>
     .map((entry) => ({
       ...entry,
       complete: entry.missing === null,
-      nameplate: entry.missing === null ? entry.my.name : MISSING_PROMPTS[entry.missing],
+      nameplate:
+        entry.missing === null ? completeNameplate(entry.my.name) : MISSING_PROMPTS[entry.missing],
     }))
     .filter((entry) => entry.fish)
 )

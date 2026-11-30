@@ -272,6 +272,30 @@ describe('#183 有結果的魚卡（只算所在部落）', () => {
     expect(labels).toEqual(['oyod 3', '去魚鱗 2'])
   })
 
+  it('#263 分類的「我不知道」也不畫進長條、不算進標籤', () => {
+    const card = cards(
+      mountPage({
+        result_options: {
+          ...RESULT_OPTIONS,
+          food_category: [...RESULT_OPTIONS.food_category, '我不知道'],
+        },
+        fish: [
+          iratayOnly(
+            [
+              { value: 'rahet', count: 1 },
+              { value: '我不知道', count: 5 },
+            ],
+            [{ value: '剝皮', count: 1 }]
+          ),
+        ],
+      })
+    )[0]
+    const [category] = card.findAll('[data-testid="result-bar"]')
+
+    expect(segmentsOf(category).map((segment) => segment.value)).toEqual(['rahet'])
+    expect(card.find('[data-testid="result-label"]').text()).toBe('rahet 1')
+  })
+
   it('平手並列', () => {
     const card = cards(
       mountPage({
