@@ -2293,6 +2293,36 @@ describe('Island/Home 地圖頁', () => {
         expect(panel(wrapper).text()).not.toContain('人')
       })
 
+      it('由上往下是照片拼圖 → 進度列 → 問句（review 第 1 項）', async () => {
+        const wrapper = await mountPage(IN_COLLECTION)
+        await recordFromBook(wrapper)
+        const [photo, bar, line] = [
+          '[data-testid="photo-frame"]',
+          '[data-testid="record-progress"]',
+          '[data-testid="record-question"]',
+        ].map((selector) => panel(wrapper).get(selector).element)
+
+        expect(photo.compareDocumentPosition(bar) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+        expect(bar.compareDocumentPosition(line) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      })
+
+      it('找不到圖鑑編號（送出後重新拿到的圖鑑沒有這條魚）：進度列不寫「第 N 條・」（review 第 2 項）', async () => {
+        const wrapper = await mountPage({
+          collection: [
+            { fish_id: 1, number: 1, my: {} },
+            { fish_id: 2, number: 2, my: {} },
+          ],
+        })
+        await recordFromBook(wrapper)
+        await panelButton(wrapper, '魚K').trigger('click')
+
+        await sendSucceeds(wrapper, QUESTIONS({ name: '魚K' }), {
+          collection: [{ fish_id: 2, number: 2, my: {} }],
+        })
+
+        expect(progress(wrapper)).toBe('記到 yayo（椰油）・2／3')
+      })
+
       it('拼圖揭開與否看自己部落這一題有沒有寫：「我不知道」算有寫、空字串算沒寫', async () => {
         const wrapper = await mountPage(IN_COLLECTION)
         await recordFromBook(wrapper, { food_category: '', processing_method: '我不知道' })

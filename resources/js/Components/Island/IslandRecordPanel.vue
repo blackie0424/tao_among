@@ -12,11 +12,9 @@
     @keydown.esc="close"
   >
     <div class="max-h-full w-full max-w-xl overflow-y-auto rounded-island bg-island-sea p-4">
-      <div class="flex items-start justify-between gap-3">
+      <!-- 由上往下：照片拼圖 → 進度列 → 問句（AC 1）；「✕」在右上 -->
+      <div class="flex items-start justify-end">
         <h2 id="island-record-title" class="sr-only">記到 {{ islandTribeLabel(tribe) }}</h2>
-        <p data-testid="record-progress" class="text-elder-aux font-bold text-island-muted">
-          {{ progressText }}
-        </p>
         <button
           type="button"
           aria-label="關閉"
@@ -29,6 +27,9 @@
       </div>
 
       <IslandPuzzlePhoto class="mt-2" :image-url="fish.image_url" :answers="answers" />
+      <p data-testid="record-progress" class="mt-2 text-elder-aux font-bold text-island-muted">
+        {{ progressText }}
+      </p>
 
       <p
         ref="questionLine"
