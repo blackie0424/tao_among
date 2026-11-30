@@ -18,8 +18,6 @@ class IslandResponseController extends Controller
 {
     private const BLANK_NAME_MESSAGE = '請填叫法，或按取消';
 
-    private const UNKNOWN_NAME_MESSAGE = '不知道的話可以不用回答';
-
     /** 作答頁：三題的選項、我的回答與結果，以及三題答完後的下一條魚。 */
     public function show(Request $request, string $tribe, int $id): Response
     {
@@ -61,16 +59,19 @@ class IslandResponseController extends Controller
         return back();
     }
 
-    /** 叫法去前後空白（含全形空白，規則同 among 魚頁）後驗證；飲食分類與處理方式要在回答用的選項裡。 */
+    /** 叫法去前後空白（含全形空白，規則同 among 魚頁）後驗證，「我不知道」的各種寫法統一成固定寫法（#263）；飲食分類與處理方式要在魚島回答用的選項裡。 */
     private function validatedAnswer(Request $request): array
     {
         $question = $request->input('question');
         $value = $request->input('value');
         if ($question === 'name' && is_string($value)) {
             $value = preg_replace('/^[\s\x{3000}]+|[\s\x{3000}]+$/u', '', $value);
+            if (FishTribeResponse::sameSpelling($value, FishTribeResponse::UNNAMED_FISH_NAME)) {
+                $value = FishTribeResponse::UNNAMED_FISH_NAME;
+            }
         }
 
-        $validator = validator(['question' => $question, 'value' => $value], [
+        return validator(['question' => $question, 'value' => $value], [
             'question' => ['required', Rule::in(FishTribeResponse::ISLAND_QUESTIONS)],
             'value' => ['required', 'string', ...$this->valueRules($question)],
         ], [
@@ -79,21 +80,14 @@ class IslandResponseController extends Controller
             'value.required' => $question === 'name' ? self::BLANK_NAME_MESSAGE : '請選一個選項',
             'value.in' => '請選一個選項',
             'value.max' => '叫法最多 '.FishTribeResponse::NAME_MAX_LENGTH.' 字',
-        ]);
-        $validator->after(function ($validator) use ($question, $value) {
-            if ($question === 'name' && is_string($value) && FishTribeResponse::sameSpelling($value, FishTribeResponse::UNNAMED_FISH_NAME)) {
-                $validator->errors()->add('value', self::UNKNOWN_NAME_MESSAGE);
-            }
-        });
-
-        return $validator->validate();
+        ])->validate();
     }
 
     private function valueRules(mixed $question): array
     {
         return match ($question) {
             'name' => ['max:'.FishTribeResponse::NAME_MAX_LENGTH],
-            'food_category' => [Rule::in(FishTribeResponse::selectableFoodCategories())],
+            'food_category' => [Rule::in(FishTribeResponse::islandFoodCategories())],
             'processing_method' => [Rule::in(config('fish_options.response_processing_methods'))],
             default => [],
         };

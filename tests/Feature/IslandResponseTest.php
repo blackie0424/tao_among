@@ -155,7 +155,6 @@ it('飲食分類或處理方式不在選項裡時拒絕，資料不變', functio
     $row = islandRow($player, $fish, 'yayo');
     expect($row->food_category)->toBe('oyod')->and($row->processing_method)->toBeNull();
 })->with([
-    ['food_category', '我不知道'],
     ['food_category', '?'],
     ['food_category', ''],
     ['processing_method', '尚未紀錄'],
@@ -167,7 +166,7 @@ it('飲食分類與處理方式的每個選項都收得下', function () {
     $player = answeringPlayer();
     $fish = Fish::factory()->create();
 
-    foreach (config('fish_options.response_food_categories') as $category) {
+    foreach (['oyod', 'rahet', '不分類', '不食用', 'kakanen no rarakeh', '我不知道'] as $category) {
         islandSubmit($player, $fish, 'yayo', ['question' => 'food_category', 'value' => $category])->assertSessionHasNoErrors();
         expect(islandRow($player, $fish, 'yayo')->food_category)->toBe($category);
     }
@@ -305,15 +304,23 @@ it('補充的叫法去空白後是空的時拒絕，原本的回答不變', func
     expect(islandRow($player, $fish, 'yayo')->name)->toBe('dalakan');
 })->with(['', '   ', '　　']);
 
-it('補充的叫法是「我不知道」時拒絕，提示可以不用回答', function (string $value) {
+// #263 AC 2：叫法可以選或補充「我不知道」，一律記成「我不知道」
+it('叫法選或補充「我不知道」（含前後空白）時記成「我不知道」', function (string $value) {
     $player = answeringPlayer();
     $fish = Fish::factory()->create();
 
-    islandSubmit($player, $fish, 'yayo', ['question' => 'name', 'value' => $value])
-        ->assertSessionHasErrors(['value' => '不知道的話可以不用回答']);
+    islandSubmit($player, $fish, 'yayo', ['question' => 'name', 'value' => $value])->assertSessionHasNoErrors();
 
-    expect(FishTribeResponse::count())->toBe(0);
+    expect(islandRow($player, $fish, 'yayo')->name)->toBe('我不知道');
 })->with(['我不知道', ' 我不知道　']);
+
+it('叫法記成「我不知道」後，作答頁叫法題我的回答是「我不知道」', function () {
+    $player = answeringPlayer();
+    $fish = Fish::factory()->create(['name' => 'dalakan']);
+    islandSubmit($player, $fish, 'yayo', ['question' => 'name', 'value' => '我不知道']);
+
+    expect(islandQuestion($player, $fish, 'yayo', 'name')['my_answer'])->toBe('我不知道');
+});
 
 it('選的寫法在送出前已經沒有人用，照樣接受', function () {
     $player = answeringPlayer();
@@ -409,7 +416,7 @@ it('有角色的人開作答頁：三題依序是叫法、飲食分類、處理�
             ->where('questions.0.key', 'name')
             ->where('questions.0.my_answer', null)
             ->where('questions.1.key', 'food_category')
-            ->where('questions.1.options', ['oyod', 'rahet', '不分類', '不食用', 'kakanen no rarakeh'])
+            ->where('questions.1.options', ['oyod', 'rahet', '不分類', '不食用', 'kakanen no rarakeh', '我不知道'])
             ->where('questions.1.my_answer', 'oyod')
             ->where('questions.2.key', 'processing_method')
             ->where('questions.2.options', ['去魚鱗', '不去魚鱗', '剝皮', '不食用', '我不知道'])
@@ -424,7 +431,7 @@ it('叫法選項＝正式魚名＋這個部落已有的寫法（同一種寫法�
     islandAnswerRow(answeringPlayer('yayo', '丙'), $fish, 'yayo', ['name' => 'ARAYO']);
     islandAnswerRow(answeringPlayer('yayo', '丁'), $fish, 'iratay', ['name' => 'ilek']);
 
-    expect(islandQuestion($player, $fish, 'yayo', 'name')['options'])->toBe(['dalakan', 'arayo']);
+    expect(islandQuestion($player, $fish, 'yayo', 'name')['options'])->toBe(['dalakan', 'arayo', '我不知道']);
 });
 
 it('正式魚名是「我不知道」時不列進叫法選項，魚名回傳 null', function () {
@@ -434,7 +441,7 @@ it('正式魚名是「我不知道」時不列進叫法選項，魚名回傳 nul
 
     islandPage($player, $fish, 'yayo')->assertInertia(fn ($page) => $page
         ->where('fish.name', null)
-        ->where('questions.0.options', ['arayo']));
+        ->where('questions.0.options', ['arayo', '我不知道']));
 });
 
 it('作答頁：魚不存在、已軟刪除或部落不合法回 404；沒有角色導到角色設定頁', function () {
@@ -496,6 +503,33 @@ it('「我不知道」可以是處理方式的多數', function () {
     }
 
     expect(islandQuestion(answeringPlayer(), $fish, 'yayo', 'processing_method')['result']['majority'])->toBe('我不知道');
+});
+
+// #263 AC 3：分類的「我不知道」同處理，算人數、可以是多數
+it('分類的「我不知道」算進分類人數，可以是多數', function () {
+    $fish = Fish::factory()->create();
+    foreach (['oyod', 'rahet', '我不知道', '我不知道', '我不知道'] as $i => $category) {
+        islandAnswerRow(answeringPlayer('yayo', "人{$i}"), $fish, 'yayo', ['food_category' => $category]);
+    }
+
+    $category = islandQuestion(answeringPlayer(), $fish, 'yayo', 'food_category');
+    expect($category['result']['total'])->toBe(5)
+        ->and(choiceOf($category, '我不知道')['count'])->toBe(3)
+        ->and(choiceOf($category, 'oyod')['count'])->toBe(1)
+        ->and($category['result']['majority'])->toBe('我不知道');
+});
+
+it('魚島送出的叫法「我不知道」不算叫法人數與多數，也不重複列成選項', function () {
+    $fish = Fish::factory()->create(['name' => 'dalakan']);
+    foreach (['甲', '乙', '丙'] as $name) {
+        islandSubmit(answeringPlayer('yayo', $name), $fish, 'yayo', ['question' => 'name', 'value' => '我不知道'])->assertSessionHasNoErrors();
+    }
+
+    $question = islandQuestion(answeringPlayer(), $fish, 'yayo', 'name');
+    expect($question['options'])->toBe(['dalakan', '我不知道'])
+        ->and($question['result']['total'])->toBe(0)
+        ->and($question['result']['majority'])->toBeNull()
+        ->and(array_column($question['result']['choices'], 'value'))->toBe(['dalakan']);
 });
 
 it('三題分開算：沒填那一題的人不算進該題人數', function () {
@@ -629,7 +663,7 @@ it('among 送出的叫法「我不知道」不列進魚島叫法選項、不算�
     }
 
     $question = islandQuestion(answeringPlayer(), $fish, 'yayo', 'name');
-    expect($question['options'])->toBe(['dalakan'])
+    expect($question['options'])->toBe(['dalakan', '我不知道'])
         ->and($question['result']['total'])->toBe(0)
         ->and($question['result']['majority'])->toBeNull()
         ->and(array_column($question['result']['choices'], 'value'))->not->toContain('我不知道');

@@ -229,6 +229,12 @@ class FishTribeResponse extends Model
         return config('fish_options.response_food_categories');
     }
 
+    /** @return list<string> 魚島回答用的飲食分類：魚頁那一組再加「我不知道」（#263，魚頁不給這個選項） */
+    public static function islandFoodCategories(): array
+    {
+        return [...self::selectableFoodCategories(), self::unknownProcessingMethod()];
+    }
+
     /** @return array{tribes: list<string>, food_categories: list<string>, name_options: list<string>, name_max_length: int, recording_max_seconds: int} */
     public static function formOptions(string $fishName): array
     {
@@ -298,7 +304,7 @@ class FishTribeResponse extends Model
         $responders = self::islandResponders($rows);
         $mine = $rows->firstWhere('user_id', $viewerId);
         $fixedOptions = [
-            'food_category' => self::selectableFoodCategories(),
+            'food_category' => self::islandFoodCategories(),
             'processing_method' => config('fish_options.response_processing_methods'),
         ];
 
@@ -312,7 +318,7 @@ class FishTribeResponse extends Model
         }, self::ISLAND_QUESTIONS);
     }
 
-    /** @return list<string> 正式魚名在前，接著這個部落已有的寫法；同一種寫法只列一次 */
+    /** @return list<string> 正式魚名在前，接著這個部落已有的寫法（同一種寫法只列一次），最後是「我不知道」（#263） */
     private static function islandNameOptions(string $fishName, array $spellings): array
     {
         $options = $fishName === self::UNNAMED_FISH_NAME ? [] : [$fishName];
@@ -322,7 +328,7 @@ class FishTribeResponse extends Model
             }
         }
 
-        return $options;
+        return [...$options, self::UNNAMED_FISH_NAME];
     }
 
     /**
@@ -392,14 +398,14 @@ class FishTribeResponse extends Model
     public static function islandResultOptions(): array
     {
         return [
-            'food_category' => self::selectableFoodCategories(),
+            'food_category' => self::islandFoodCategories(),
             'processing_method' => config('fish_options.response_processing_methods'),
         ];
     }
 
     /**
      * 「這條魚在這個部落有結果」的條件（套在魚的查詢上）：
-     * 該部落分類至少 1 筆，而且食用方式至少 1 筆不是「我不知道」；只算選項清單內的值。
+     * 該部落分類與食用方式各至少 1 筆不是「我不知道」；只算選項清單內的值。
      *
      * @return array{0: string, 1: list<mixed>} SQL 布林運算式與綁定值
      */
@@ -418,7 +424,7 @@ class FishTribeResponse extends Model
      * 地點清單與 NPC 的排序依據（#189，套在魚的查詢上），兩個 SQL 運算式各帶自己的綁定值：
      * has_food_category／has_processing_method＝這一題在這個部落有沒有結果（0 或 1）；
      * answered＝這個部落有結果的題數（兩題相加）；
-     * response_count＝這個部落兩題各自清單內回答筆數的和（食用不算「我不知道」）。
+     * response_count＝這個部落兩題各自清單內回答筆數的和（兩題都不算「我不知道」）。
      *
      * @return array<'has_food_category'|'has_processing_method'|'answered'|'response_count', array{0: string, 1: list<mixed>}>
      */
@@ -459,13 +465,10 @@ class FishTribeResponse extends Model
         };
     }
 
-    /** 這個部落、這條魚某一題「算結果」的回答列：只算選項清單內的值，食用不算「我不知道」。 */
+    /** 這個部落、這條魚某一題「算結果」的回答列：只算選項清單內的值，分類與食用都不算「我不知道」（#263）。 */
     private static function islandQuestionRows(string $tribe, string $fishIdColumn, string $question, string $select)
     {
-        $values = self::islandResultOptions()[$question];
-        if ($question === 'processing_method') {
-            $values = array_values(array_diff($values, [self::unknownProcessingMethod()]));
-        }
+        $values = array_values(array_diff(self::islandResultOptions()[$question], [self::unknownProcessingMethod()]));
         $rows = self::query()->toBase()->selectRaw($select)->whereColumn('fish_tribe_responses.fish_id', $fishIdColumn);
 
         return self::whereExactlyIn(self::whereExactlyIn($rows, 'tribe', [$tribe]), $question, $values);
@@ -499,7 +502,7 @@ class FishTribeResponse extends Model
         ], $results);
     }
 
-    /** 食用方式的「我不知道」：不算有結果、不畫進魚卡。 */
+    /** 回答的「我不知道」：處理方式、魚島分類共用（#263），不算有結果、不畫進魚卡；與叫法的 UNNAMED_FISH_NAME 同字。 */
     public static function unknownProcessingMethod(): string
     {
         return config('fish_options.response_unknown_processing_method');

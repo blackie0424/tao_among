@@ -241,8 +241,8 @@ it('#232 partial reload 帶 record_fish：給自己部落這條魚三題的選�
         ->get("/island?record_fish={$fish->id}")
         ->assertInertia(fn ($page) => $page->reloadOnly('record_questions', fn ($reload) => $reload
             ->where('record_questions', [
-                ['key' => 'name', 'options' => ['arayo', 'alayo'], 'my_answer' => null],
-                ['key' => 'food_category', 'options' => FishTribeResponse::selectableFoodCategories(), 'my_answer' => 'oyod'],
+                ['key' => 'name', 'options' => ['arayo', 'alayo', '我不知道'], 'my_answer' => null],
+                ['key' => 'food_category', 'options' => ['oyod', 'rahet', '不分類', '不食用', 'kakanen no rarakeh', '我不知道'], 'my_answer' => 'oyod'],
                 ['key' => 'processing_method', 'options' => config('fish_options.response_processing_methods'), 'my_answer' => null],
             ])));
 });
