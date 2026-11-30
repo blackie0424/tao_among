@@ -27,6 +27,8 @@
         :touch="isTouch"
         :tribe="reachedSpot?.tribe ?? currentTribe"
         :fish="currentSpotFish"
+        :asked="askedSpotFish"
+        :collection-total="liveCollectionCount"
         :heard="currentHeard"
         :tribes="tribes"
         :result-options="result_options"
@@ -189,22 +191,27 @@ const isTouch = window.matchMedia?.('(pointer: coarse)').matches ?? false
 // ── 對話裡的魚（#216）──
 // 跟著 island_fish 更新（寫入後 partial reload 拿到新的結果、照片）
 const fishById = computed(() => new Map(props.island_fish.map((fish) => [fish.id, fish])))
-// #232 可以問的魚：#243 起網袋的魚排前面、接著圖鑑依編號（同一條只列一次）；
+// #253 可以問的魚：只列網袋的魚（同一條只列一次，依第一次放進的順序，不列圖鑑）；
 // has_detail 是這一戶所在部落有沒有說法（給「誰說的？」）；#247 net_count 是這條在網袋的格數（照片列「網袋 ×K」）
-const currentSpotFish = computed(() => {
-  const tribe = reachedSpot.value?.tribe
-  const ids = [...props.net, ...props.collection.map((entry) => entry.fish_id)].filter(
-    (id, index, all) => all.indexOf(id) === index
-  )
-  return ids
-    .filter((id) => fishById.value.has(id))
-    .map((id) => ({
-      ...fishById.value.get(id),
-      has_detail: props.fish_speech[tribe]?.[id]?.has_detail === true,
-      netted: inNet(id),
-      net_count: netCountOf(id),
-    }))
+const spotFishOf = (id) => ({
+  ...fishById.value.get(id),
+  has_detail: props.fish_speech[reachedSpot.value?.tribe]?.[id]?.has_detail === true,
+  netted: inNet(id),
+  net_count: netCountOf(id),
 })
+const currentSpotFish = computed(() =>
+  props.net
+    .filter((id, index, all) => all.indexOf(id) === index && fishById.value.has(id))
+    .map(spotFishOf)
+)
+// 被問的那條魚：拿出最後一格後它不在網袋了，這一次回答的照片與按鈕還是要有（#253 AC 1）
+const askedSpotFish = computed(() =>
+  askedId.value !== null && fishById.value.has(askedId.value) ? spotFishOf(askedId.value) : null
+)
+// 圖鑑裡未軟刪除的魚有幾條（家人問「去過海邊了嗎」時，網袋空了依它回答，#253 AC 2）
+const liveCollectionCount = computed(
+  () => props.collection.filter((entry) => fishById.value.has(entry.fish_id)).length
+)
 
 // 「聽過了」只記在這次打開的頁面，依部落分開
 const heardByTribe = ref({})
