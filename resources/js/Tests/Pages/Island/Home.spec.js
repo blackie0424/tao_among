@@ -2783,6 +2783,7 @@ describe('Island/Home 地圖頁', () => {
 
         expect(dialog(wrapper).get('[data-testid="asked-photo"]').attributes('src')).toBe('/a.jpg')
         expect(dialog(wrapper).find('[data-testid="who-said"]').exists()).toBe(true)
+        expect(dialogButton(wrapper, '打開圖鑑寫')).toBeTruthy()
         expect(dialogButton(wrapper, '問別條')).toBeTruthy()
         expect(dialogButton(wrapper, '好')).toBeTruthy()
 
@@ -2802,6 +2803,7 @@ describe('Island/Home 地圖頁', () => {
 
         expect(dialog(wrapper).get('[data-testid="asked-photo"]').attributes('src')).toBe('/a.jpg')
         expect(npcLine(wrapper)).toBe(A_IVALINO_LINE)
+        expect(dialogButton(wrapper, '打開圖鑑寫')).toBeTruthy()
       })
 
       it('拿出後網袋還有魚：不說「網袋空了」，回答之後照常關掉', async () => {
