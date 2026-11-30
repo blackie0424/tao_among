@@ -697,6 +697,12 @@ it('#263 counts responders with a known name, category or a recording, once per 
 
 // ─── #264 魚頁不算魚島訪客 ───────────────────────────────
 
+/** 錄音清單裡每段錄音的檔名（網址最後一段），用來確認是誰的錄音。 */
+function recordingFiles(array $clips): array
+{
+    return array_map(fn (array $clip) => basename($clip['recording_url']), $clips);
+}
+
 it('leaves island guests out of the fish page names, recordings and category counts (#264 AC1)', function () {
     $fish = Fish::factory()->create();
     $member = User::factory()->create(['role' => 'viewer']);
@@ -704,6 +710,10 @@ it('leaves island guests out of the fish page names, recordings and category cou
     FishTribeResponse::create(['user_id' => $member->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => 'arayo', 'food_category' => 'oyod', 'recording_filename' => 'member.m4a']);
     FishTribeResponse::create(['user_id' => $guest->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => 'arayo', 'food_category' => 'oyod', 'recording_filename' => 'guest.m4a']);
     FishTribeResponse::create(['user_id' => $guest->id, 'fish_id' => $fish->id, 'tribe' => 'iratay', 'name' => 'only-guest', 'recording_filename' => 'guest-only.m4a']);
+    $memberRecordingOnly = User::factory()->create(['role' => 'viewer']);
+    $guestRecordingOnly = IslandCharacter::createGuest('訪客乙', 'yayo');
+    FishTribeResponse::create(['user_id' => $memberRecordingOnly->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'recording_filename' => 'member-recording-only.m4a']);
+    FishTribeResponse::create(['user_id' => $guestRecordingOnly->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'recording_filename' => 'guest-recording-only.m4a']);
 
     $responses = responsesProps(User::factory()->create(['role' => 'viewer']), $fish);
     $yayo = summaryFor($responses, 'yayo');
@@ -711,7 +721,8 @@ it('leaves island guests out of the fish page names, recordings and category cou
 
     expect($yayo['names'])->toHaveCount(1)
         ->and($yayo['names'][0]['count'])->toBe(1)
-        ->and($yayo['names'][0]['recordings'])->toHaveCount(1)
+        ->and(recordingFiles($yayo['names'][0]['recordings']))->toBe(['member.m4a'])
+        ->and(recordingFiles($yayo['recordings_only']))->toBe(['member-recording-only.m4a'])
         ->and(collect($yayo['categories'])->firstWhere('value', 'oyod')['count'])->toBe(1)
         ->and($iratay['has_responses'])->toBeFalse()
         ->and($iratay['names'])->toBe([])
