@@ -281,9 +281,7 @@ class FishTribeResponse extends Model
 
             return [
                 'tribe' => $tribe,
-                'has_responses' => $rows->contains(fn (self $row) => self::knownName($row->name) !== null
-                    || self::knownCategory($row->food_category) !== null
-                    || $row->recording_filename !== null),
+                'has_responses' => $rows->contains(fn (self $row) => $row->isShownOnFishPage()),
                 'names' => $names,
                 'recordings_only' => self::recordingsOnly($rows, $viewerId),
                 'has_variants' => count($names) > 1,
@@ -549,10 +547,13 @@ class FishTribeResponse extends Model
         return $byTribe;
     }
 
-    /** 回答過這條魚的不同使用者人數（不分部落，同一人答多個部落只算 1 人）。 */
+    /** 回答過這條魚的不同使用者人數（不分部落，同一人答多個部落只算 1 人）；只有「我不知道」、空值或處理方式的不算（#263）。 */
     public static function responderCount(int $fishId): int
     {
-        return self::where('fish_id', $fishId)->distinct()->count('user_id');
+        return self::where('fish_id', $fishId)->get()
+            ->filter(fn (self $row) => $row->isShownOnFishPage())
+            ->unique('user_id')
+            ->count();
     }
 
     /**
@@ -599,6 +600,14 @@ class FishTribeResponse extends Model
             'count' => $group['count'],
             'recordings' => self::recordingClips(collect($group['rows'])),
         ], $groups);
+    }
+
+    /** 這一筆在魚頁「大家怎麼說」看得到：有叫法、分類（都不是「我不知道」）或錄音（#263）。 */
+    private function isShownOnFishPage(): bool
+    {
+        return self::knownName($this->name) !== null
+            || self::knownCategory($this->food_category) !== null
+            || $this->recording_filename !== null;
     }
 
     /** 魚頁看得到的叫法：去前後空白；空的或「我不知道」為 null（#263）。 */
