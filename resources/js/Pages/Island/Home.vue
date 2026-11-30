@@ -105,6 +105,7 @@
       :fish-by-id="fishById"
       :character-name="character.name"
       :tribe="character.tribe"
+      :unknown-answer="unknown_processing_method"
       @close="overlay = null"
       @edit="editFromCollection"
     />

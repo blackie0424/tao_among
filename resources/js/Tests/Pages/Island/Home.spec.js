@@ -2707,6 +2707,36 @@ describe('Island/Home 地圖頁', () => {
             expect(accessibleName(items(done)[0])).toBe(`第 1 條，${LONG_NAME}`)
           })
 
+          it('#263 叫法、分類選「我不知道」算有寫；完成且叫法是「我不知道」時名牌與按鈕寫「不知道叫什麼」，細節寫「我不知道」', async () => {
+            const wrapper = await openBook([
+              {
+                fish_id: 1,
+                number: 1,
+                my: { name: '我不知道', food_category: '我不知道', processing_method: '去魚鱗' },
+              },
+              {
+                fish_id: 2,
+                number: 2,
+                my: { name: '我不知道', food_category: null, processing_method: null },
+              },
+            ])
+
+            expect(items(wrapper).map((item) => nameplate(item).text())).toEqual([
+              '不知道叫什麼',
+              '誰可以吃？',
+            ])
+            expect(items(wrapper).map(accessibleName)).toEqual([
+              '第 1 條，不知道叫什麼',
+              '第 2 條，誰可以吃？',
+            ])
+            expect(items(wrapper).map(fogged)).toEqual([[], ['food_category', 'processing_method']])
+            expect(book(wrapper).text()).toContain('完成 1 條')
+
+            const card = await openDetail(wrapper, 0)
+            expect(card.text()).toContain('叫法我不知道')
+            expect(card.text()).toContain('分類我不知道')
+          })
+
           it('照片打不開：只留外框底色，不顯示破圖（格子與細節）', async () => {
             const wrapper = await openBook()
             const frame = items(wrapper)[0].get('[data-testid="photo-frame"]')

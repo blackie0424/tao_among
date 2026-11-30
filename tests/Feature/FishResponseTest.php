@@ -627,3 +627,69 @@ it('keeps the among summary unchanged when island answers add processing method 
         ->and($yayo['names'])->toBe([['name' => 'arayo', 'count' => 1, 'recordings' => []]])
         ->and(collect($yayo['categories'])->firstWhere('value', 'oyod')['count'])->toBe(1);
 });
+
+// #263 AC 6：魚頁「大家怎麼說」不算「我不知道」
+it('#263 does not list or count the name or food category "我不知道" in the summary', function () {
+    $fish = Fish::factory()->create();
+    [$a, $b, $c] = User::factory()->count(3)->create(['role' => 'viewer'])->all();
+    FishTribeResponse::create(['user_id' => $a->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => '我不知道', 'food_category' => '我不知道']);
+    FishTribeResponse::create(['user_id' => $b->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => ' 我不知道', 'food_category' => 'oyod']);
+    FishTribeResponse::create(['user_id' => $c->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => 'arayo', 'food_category' => '我不知道']);
+
+    $yayo = summaryFor(responsesProps($a, $fish), 'yayo');
+
+    expect($yayo['names'])->toBe([['name' => 'arayo', 'count' => 1, 'recordings' => []]])
+        ->and($yayo['has_variants'])->toBeFalse()
+        ->and(array_column($yayo['categories'], 'value'))->toBe(['oyod', 'rahet', '不分類', '不食用', 'kakanen no rarakeh'])
+        ->and(array_column($yayo['categories'], 'count'))->toBe([1, 0, 0, 0, 0]);
+});
+
+it('#263 treats a tribe whose answers are only "我不知道", blanks or a processing method as having no responses', function () {
+    $fish = Fish::factory()->create();
+    [$a, $b] = User::factory()->count(2)->create(['role' => 'viewer'])->all();
+    FishTribeResponse::create(['user_id' => $a->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => '我不知道', 'food_category' => '我不知道']);
+    FishTribeResponse::create(['user_id' => $b->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => '我不知道', 'processing_method' => '去魚鱗']);
+    FishTribeResponse::create(['user_id' => $a->id, 'fish_id' => $fish->id, 'tribe' => 'iratay', 'food_category' => '我不知道']);
+
+    $responses = responsesProps($a, $fish);
+
+    expect(summaryFor($responses, 'yayo')['has_responses'])->toBeFalse()
+        ->and(summaryFor($responses, 'yayo')['names'])->toBe([])
+        ->and(summaryFor($responses, 'iratay')['has_responses'])->toBeFalse();
+});
+
+it('#263 shows my own "我不知道" name or food category as unfilled in mine', function () {
+    $fish = Fish::factory()->create();
+    $me = User::factory()->create(['role' => 'viewer']);
+    FishTribeResponse::create(['user_id' => $me->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => '我不知道', 'food_category' => 'oyod']);
+    FishTribeResponse::create(['user_id' => $me->id, 'fish_id' => $fish->id, 'tribe' => 'iratay', 'name' => 'arayo', 'food_category' => '我不知道']);
+
+    $mine = collect(responsesProps($me, $fish)['mine'])->keyBy('tribe');
+
+    expect($mine['yayo']['name'])->toBeNull()
+        ->and($mine['yayo']['food_category'])->toBe('oyod')
+        ->and($mine['iratay']['name'])->toBe('arayo')
+        ->and($mine['iratay']['food_category'])->toBeNull();
+});
+
+// #263 AC 6（PR #265 review）：底部「N 人回應」也不算只有「我不知道」的人
+it('#263 does not count responders whose answers are only "我不知道" or blanks', function () {
+    $fish = Fish::factory()->create();
+    [$a, $b] = User::factory()->count(2)->create(['role' => 'viewer'])->all();
+    FishTribeResponse::create(['user_id' => $a->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'food_category' => '我不知道']);
+    FishTribeResponse::create(['user_id' => $b->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => '我不知道', 'processing_method' => '去魚鱗']);
+
+    expect(responsesProps($a, $fish)['responders'])->toBe(0);
+});
+
+it('#263 counts responders with a known name, category or a recording, once per user across tribes', function () {
+    $fish = Fish::factory()->create();
+    [$known, $recorder, $unknown, $twoTribes] = User::factory()->count(4)->create(['role' => 'viewer'])->all();
+    FishTribeResponse::create(['user_id' => $known->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => '我不知道', 'food_category' => 'oyod']);
+    FishTribeResponse::create(['user_id' => $recorder->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => '我不知道', 'recording_filename' => 'r.m4a']);
+    FishTribeResponse::create(['user_id' => $unknown->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => '我不知道', 'food_category' => '我不知道']);
+    FishTribeResponse::create(['user_id' => $twoTribes->id, 'fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => 'arayo']);
+    FishTribeResponse::create(['user_id' => $twoTribes->id, 'fish_id' => $fish->id, 'tribe' => 'iratay', 'food_category' => 'rahet']);
+
+    expect(responsesProps($unknown, $fish)['responders'])->toBe(3);
+});

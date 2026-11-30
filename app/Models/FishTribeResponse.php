@@ -229,6 +229,12 @@ class FishTribeResponse extends Model
         return config('fish_options.response_food_categories');
     }
 
+    /** @return list<string> 魚島回答用的飲食分類：魚頁那一組再加「我不知道」（#263，魚頁不給這個選項） */
+    public static function islandFoodCategories(): array
+    {
+        return [...self::selectableFoodCategories(), self::unknownProcessingMethod()];
+    }
+
     /** @return array{tribes: list<string>, food_categories: list<string>, name_options: list<string>, name_max_length: int, recording_max_seconds: int} */
     public static function formOptions(string $fishName): array
     {
@@ -241,7 +247,7 @@ class FishTribeResponse extends Model
         ];
     }
 
-    /** 目前使用者對這條魚已送出的回答（錄音以網址提供）。 */
+    /** 目前使用者對這條魚已送出的回答（錄音以網址提供）；叫法、分類是「我不知道」時當作沒寫（#263）。 */
     public static function answersOf(int $userId, int $fishId): array
     {
         return self::where('user_id', $userId)
@@ -250,8 +256,8 @@ class FishTribeResponse extends Model
             ->get()
             ->map(fn (self $row) => [
                 'tribe' => $row->tribe,
-                'name' => $row->name,
-                'food_category' => $row->food_category,
+                'name' => $row->name !== null && self::sameSpelling($row->name, self::UNNAMED_FISH_NAME) ? null : $row->name,
+                'food_category' => $row->food_category === self::unknownProcessingMethod() ? null : $row->food_category,
                 'recording_url' => $row->recording_filename === null ? null : self::recordingUrl($row->recording_filename),
                 'recording_seconds' => $row->recording_seconds,
             ])
@@ -262,6 +268,7 @@ class FishTribeResponse extends Model
      * 各部落說法彙總（依設定檔的部落順序）。
      * 人數＝說出相同寫法的不同使用者數；寫法以去前後空白、不分大小寫判斷相同。
      * 錄音只取「其他人」的：排除 $viewerId 自己的（自己的錄音在 answersOf，畫面上放在「我的回答」）。
+     * 「我不知道」不列、不算（#263）：叫法是「我不知道」當作沒有叫法，只有「我不知道」與處理方式的部落當作沒人回答。
      */
     public static function summaryForFish(int $fishId, ?int $viewerId = null): array
     {
@@ -274,7 +281,7 @@ class FishTribeResponse extends Model
 
             return [
                 'tribe' => $tribe,
-                'has_responses' => $rows->isNotEmpty(),
+                'has_responses' => $rows->contains(fn (self $row) => $row->isShownOnFishPage()),
                 'names' => $names,
                 'recordings_only' => self::recordingsOnly($rows, $viewerId),
                 'has_variants' => count($names) > 1,
@@ -298,7 +305,7 @@ class FishTribeResponse extends Model
         $responders = self::islandResponders($rows);
         $mine = $rows->firstWhere('user_id', $viewerId);
         $fixedOptions = [
-            'food_category' => self::selectableFoodCategories(),
+            'food_category' => self::islandFoodCategories(),
             'processing_method' => config('fish_options.response_processing_methods'),
         ];
 
@@ -312,7 +319,7 @@ class FishTribeResponse extends Model
         }, self::ISLAND_QUESTIONS);
     }
 
-    /** @return list<string> 正式魚名在前，接著這個部落已有的寫法；同一種寫法只列一次 */
+    /** @return list<string> 正式魚名在前，接著這個部落已有的寫法（同一種寫法只列一次），最後是「我不知道」（#263） */
     private static function islandNameOptions(string $fishName, array $spellings): array
     {
         $options = $fishName === self::UNNAMED_FISH_NAME ? [] : [$fishName];
@@ -322,7 +329,7 @@ class FishTribeResponse extends Model
             }
         }
 
-        return $options;
+        return [...$options, self::UNNAMED_FISH_NAME];
     }
 
     /**
@@ -392,14 +399,14 @@ class FishTribeResponse extends Model
     public static function islandResultOptions(): array
     {
         return [
-            'food_category' => self::selectableFoodCategories(),
+            'food_category' => self::islandFoodCategories(),
             'processing_method' => config('fish_options.response_processing_methods'),
         ];
     }
 
     /**
      * 「這條魚在這個部落有結果」的條件（套在魚的查詢上）：
-     * 該部落分類至少 1 筆，而且食用方式至少 1 筆不是「我不知道」；只算選項清單內的值。
+     * 該部落分類與食用方式各至少 1 筆不是「我不知道」；只算選項清單內的值。
      *
      * @return array{0: string, 1: list<mixed>} SQL 布林運算式與綁定值
      */
@@ -418,7 +425,7 @@ class FishTribeResponse extends Model
      * 地點清單與 NPC 的排序依據（#189，套在魚的查詢上），兩個 SQL 運算式各帶自己的綁定值：
      * has_food_category／has_processing_method＝這一題在這個部落有沒有結果（0 或 1）；
      * answered＝這個部落有結果的題數（兩題相加）；
-     * response_count＝這個部落兩題各自清單內回答筆數的和（食用不算「我不知道」）。
+     * response_count＝這個部落兩題各自清單內回答筆數的和（兩題都不算「我不知道」）。
      *
      * @return array<'has_food_category'|'has_processing_method'|'answered'|'response_count', array{0: string, 1: list<mixed>}>
      */
@@ -459,13 +466,10 @@ class FishTribeResponse extends Model
         };
     }
 
-    /** 這個部落、這條魚某一題「算結果」的回答列：只算選項清單內的值，食用不算「我不知道」。 */
+    /** 這個部落、這條魚某一題「算結果」的回答列：只算選項清單內的值，分類與食用都不算「我不知道」（#263）。 */
     private static function islandQuestionRows(string $tribe, string $fishIdColumn, string $question, string $select)
     {
-        $values = self::islandResultOptions()[$question];
-        if ($question === 'processing_method') {
-            $values = array_values(array_diff($values, [self::unknownProcessingMethod()]));
-        }
+        $values = array_values(array_diff(self::islandResultOptions()[$question], [self::unknownProcessingMethod()]));
         $rows = self::query()->toBase()->selectRaw($select)->whereColumn('fish_tribe_responses.fish_id', $fishIdColumn);
 
         return self::whereExactlyIn(self::whereExactlyIn($rows, 'tribe', [$tribe]), $question, $values);
@@ -499,7 +503,7 @@ class FishTribeResponse extends Model
         ], $results);
     }
 
-    /** 食用方式的「我不知道」：不算有結果、不畫進魚卡。 */
+    /** 回答的「我不知道」：處理方式、魚島分類共用（#263），不算有結果、不畫進魚卡；與叫法的 UNNAMED_FISH_NAME 同字。 */
     public static function unknownProcessingMethod(): string
     {
         return config('fish_options.response_unknown_processing_method');
@@ -543,10 +547,13 @@ class FishTribeResponse extends Model
         return $byTribe;
     }
 
-    /** 回答過這條魚的不同使用者人數（不分部落，同一人答多個部落只算 1 人）。 */
+    /** 回答過這條魚的不同使用者人數（不分部落，同一人答多個部落只算 1 人）；只有「我不知道」、空值或處理方式的不算（#263）。 */
     public static function responderCount(int $fishId): int
     {
-        return self::where('fish_id', $fishId)->distinct()->count('user_id');
+        return self::where('fish_id', $fishId)->get()
+            ->filter(fn (self $row) => $row->isShownOnFishPage())
+            ->unique('user_id')
+            ->count();
     }
 
     /**
@@ -572,8 +579,8 @@ class FishTribeResponse extends Model
     {
         $groups = [];
         foreach ($rows as $row) {
-            $name = trim((string) $row->name);
-            if ($name === '') {
+            $name = self::knownName($row->name);
+            if ($name === null) {
                 continue;
             }
             $key = self::spellingKey($name);
@@ -595,6 +602,28 @@ class FishTribeResponse extends Model
         ], $groups);
     }
 
+    /** 這一筆在魚頁「大家怎麼說」看得到：有叫法、分類（都不是「我不知道」）或錄音（#263）。 */
+    private function isShownOnFishPage(): bool
+    {
+        return self::knownName($this->name) !== null
+            || self::knownCategory($this->food_category) !== null
+            || $this->recording_filename !== null;
+    }
+
+    /** 魚頁看得到的叫法：去前後空白；空的或「我不知道」為 null（#263）。 */
+    private static function knownName(?string $name): ?string
+    {
+        $name = trim((string) $name);
+
+        return $name === '' || self::sameSpelling($name, self::UNNAMED_FISH_NAME) ? null : $name;
+    }
+
+    /** 魚頁看得到的分類：空的或「我不知道」為 null（#263）。 */
+    private static function knownCategory(?string $category): ?string
+    {
+        return trim((string) $category) === '' || $category === self::unknownProcessingMethod() ? null : $category;
+    }
+
     /** @return list<array{recording_url: string, recording_seconds: int|null}> 依錄音送出時間（相同時依編號）由早到晚 */
     private static function recordingClips($rows): array
     {
@@ -609,7 +638,7 @@ class FishTribeResponse extends Model
     private static function recordingsOnly($rows, ?int $viewerId): array
     {
         return self::recordingClips(
-            $rows->filter(fn (self $row) => trim((string) $row->name) === '' && $row->recording_filename !== null && $row->user_id !== $viewerId)
+            $rows->filter(fn (self $row) => self::knownName($row->name) === null && $row->recording_filename !== null && $row->user_id !== $viewerId)
         );
     }
 

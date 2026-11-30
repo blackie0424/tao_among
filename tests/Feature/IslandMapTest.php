@@ -258,8 +258,9 @@ it('#183 地點清單（原部落頁）帶選項清單、部落清單與「我�
 
     $props = spotListProps($this);
 
+    // #263：魚島分類多了「我不知道」
     expect($props['result_options'])->toBe([
-        'food_category' => config('fish_options.response_food_categories'),
+        'food_category' => ['oyod', 'rahet', '不分類', '不食用', 'kakanen no rarakeh', '我不知道'],
         'processing_method' => config('fish_options.response_processing_methods'),
     ])->and($props['tribes'])->toBe(ISLAND_TRIBES)
         ->and($props['unknown_processing_method'])->toBe('我不知道')

@@ -946,3 +946,34 @@ it('does not count recordings of a deleted user or of a soft-deleted fish', func
     $fish->delete();
     test()->actingAs($viewer)->get("/fish/{$fish->id}")->assertNotFound();
 });
+
+// #263 AC 6：叫法是「我不知道」的錄音不會從魚頁消失
+it('#263 lists another user\'s recording whose name is "我不知道" as recording-only and counts the tribe as answered', function () {
+    $other = User::factory()->create(['role' => 'viewer']);
+    $fish = Fish::factory()->create();
+    recordingStorage();
+    recordingRow($other, $fish, 'yayo', ['name' => '我不知道', 'name_submitted_at' => '2026-11-21 09:00:00.000001', 'recording_filename' => 'unknown-name.m4a', 'recording_submitted_at' => '2026-11-21 10:00:00.000001', 'recording_seconds' => 3]);
+
+    $viewer = User::factory()->create(['role' => 'viewer']);
+    $summary = tribeSummary(responsesFor($viewer, $fish), 'yayo');
+
+    expect($summary['has_responses'])->toBeTrue()
+        ->and($summary['names'])->toBe([])
+        ->and($summary['recordings_only'])->toBe([
+            ['recording_url' => 'https://s3.test/response_audio/unknown-name.m4a', 'recording_seconds' => 3],
+        ]);
+});
+
+it('#263 keeps my own recording in mine when my name is "我不知道"', function () {
+    $me = User::factory()->create(['role' => 'viewer']);
+    $fish = Fish::factory()->create();
+    recordingStorage();
+    recordingRow($me, $fish, 'yayo', ['name' => '我不知道', 'recording_filename' => 'mine.m4a', 'recording_submitted_at' => '2026-11-21 10:00:00.000001', 'recording_seconds' => 5]);
+
+    $responses = responsesFor($me, $fish);
+
+    expect($responses['mine'][0]['name'])->toBeNull()
+        ->and($responses['mine'][0]['recording_url'])->toBe('https://s3.test/response_audio/mine.m4a')
+        ->and($responses['mine'][0]['recording_seconds'])->toBe(5)
+        ->and(tribeSummary($responses, 'yayo')['recordings_only'])->toBe([]);
+});

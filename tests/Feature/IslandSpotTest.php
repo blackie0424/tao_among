@@ -108,17 +108,18 @@ it('排序：有結果的在前，接著只有一題有結果，最後兩題都�
 });
 
 it('排序只看這個部落；「我不知道」、空值、清單外的值都不算結果也不算筆數', function () {
-    [$otherTribe, $unknownOnly, $invalid, $real] = spotFish(1, 5, 9, 13);
+    [$otherTribe, $unknownOnly, $invalid, $real, $unknownCategory] = spotFish(1, 5, 9, 13, 17);
     spotAnswers($otherTribe, 'iratay', [['oyod', '去魚鱗'], ['oyod', '去魚鱗']]);
     spotAnswers($unknownOnly, 'yayo', [[null, '我不知道'], [null, '我不知道']]);
+    spotAnswers($unknownCategory, 'yayo', [['我不知道', null], ['我不知道', null]]);
     spotAnswers($invalid, 'yayo', [['?', '尚未紀錄'], ['', ''], ['OYOD', '去魚鱗 ']]);
     spotAnswers($real, 'yayo', [['oyod', null]]);
     $this->actingAs(spotPlayer());
 
     $props = spotPageProps($this, 'main-house');
 
-    expect(spotFishIds($props))->toBe([$real->id, $otherTribe->id, $unknownOnly->id, $invalid->id])
-        ->and(array_column($props['fish'], 'results'))->toBe([null, null, null, null]);
+    expect(spotFishIds($props))->toBe([$real->id, $otherTribe->id, $unknownOnly->id, $invalid->id, $unknownCategory->id])
+        ->and(array_column($props['fish'], 'results'))->toBe([null, null, null, null, null]);
 });
 
 it('每頁 20 條，排序跨頁成立', function () {
@@ -217,10 +218,10 @@ it('有魚的頁面 empty_reason 是 null', function () {
 
 // AC 5：要問的那一題
 it('要問的那一題：依叫法、分類、處理方式的順序，第一個缺的；三題都不缺時為 null', function () {
-    [$unnamedBoth, $noCategory, $categoryOnly, $methodOnly, $both, $unknownMethod, $unnamedNone] = spotFish(1, 5, 9, 13, 17, 21, 25);
+    [$unnamedBoth, $noCategory, $categoryOnly, $methodOnly, $both, $unknownMethod, $unnamedNone, $unknownCategory] = spotFish(1, 5, 9, 13, 17, 21, 25, 29);
     $unnamedBoth->update(['name' => '我不知道']);
     $unnamedNone->update(['name' => '我不知道']);
-    foreach ([$noCategory, $categoryOnly, $methodOnly, $both, $unknownMethod] as $fish) {
+    foreach ([$noCategory, $categoryOnly, $methodOnly, $both, $unknownMethod, $unknownCategory] as $fish) {
         $fish->update(['name' => '浪人鰺']);
     }
     spotAnswers($unnamedBoth, 'yayo', [['oyod', '去魚鱗']]);
@@ -228,6 +229,7 @@ it('要問的那一題：依叫法、分類、處理方式的順序，第一個�
     spotAnswers($methodOnly, 'yayo', [[null, '剝皮']]);
     spotAnswers($both, 'yayo', [['rahet', '剝皮']]);
     spotAnswers($unknownMethod, 'yayo', [['oyod', '我不知道']]);
+    spotAnswers($unknownCategory, 'yayo', [['我不知道', '去魚鱗']]);
     spotAnswers($noCategory, 'iratay', [['oyod', '去魚鱗']]);
     $this->actingAs(spotPlayer());
 
@@ -239,5 +241,6 @@ it('要問的那一題：依叫法、分類、處理方式的順序，第一個�
         ->and($ask[$methodOnly->id])->toBe('food_category')
         ->and($ask[$categoryOnly->id])->toBe('processing_method')
         ->and($ask[$unknownMethod->id])->toBe('processing_method')
+        ->and($ask[$unknownCategory->id])->toBe('food_category')
         ->and($ask[$both->id])->toBeNull();
 });
