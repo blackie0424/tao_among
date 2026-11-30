@@ -222,6 +222,7 @@
                   {{ answer.recordLabel }}
                 </button>
                 <button
+                  v-if="!netEmptied"
                   type="button"
                   data-testid="ask-another"
                   :class="actionButton"
@@ -314,9 +315,12 @@ const props = defineProps({
   open: { type: Boolean, default: false },
   speaker: { type: String, required: true },
   touch: { type: Boolean, default: false },
-  // #216：這一戶所在的部落、可以問的魚（#232 改成玩家自己的魚，每筆有 id、name、image_url、results、has_detail、netted 在網袋裡）、已經問過的魚編號
+  // #216：這一戶所在的部落、可以問的魚（#253 起只有網袋的魚，每筆有 id、name、image_url、results、has_detail、netted、net_count）、已經問過的魚編號
   tribe: { type: String, required: true },
   fish: { type: Array, default: () => [] },
+  // #253 被問的那條魚（不一定還在網袋裡）、圖鑑裡未軟刪除的魚有幾條（④ 網袋空時依它回答）
+  asked: { type: Object, default: null },
+  collectionTotal: { type: Number, default: 0 },
   heard: { type: Set, default: () => new Set() },
   tribes: { type: Array, required: true },
   resultOptions: { type: Object, required: true },
@@ -357,10 +361,10 @@ const ASK = 'ikongo o ya?'
 const CHAT = '今天海很平靜，你去過海邊了嗎？'
 const REPLY = {
   net: '有，我帶了幾條魚來。',
-  collection: '網袋是空的，我想問以前記過的魚。',
+  collection: '去過了，可是沒帶魚回來。',
   none: '還沒有。',
 }
-const SHOW_FISH = { net: '拿給我看看。', collection: '好，拿給我看看。' }
+const SHOW_FISH = '拿給我看看。'
 const GO_TO_BEACH = '去海邊看看吧，找到了拿來給我看。'
 const NET_EMPTIED = '網袋空了，再去海邊看看吧。'
 const QUESTION_LABELS = { food_category: '分類', processing_method: '處理' }
@@ -412,10 +416,10 @@ const active = computed(
 )
 // 家人的橫條：電腦按空白鍵；觸控裝置點那位家人
 const hint = computed(() => (props.touch ? '點一下對方' : '按空白鍵'))
-// 玩家帶了什麼：網袋有魚、只有圖鑑、都沒有（軟刪除的魚不在 fish 裡）
+// 玩家帶了什麼：網袋有魚、網袋空但圖鑑有魚、都沒有（軟刪除的魚不算；fish 只有網袋的魚）
 const carrying = computed(() => {
-  if (props.fish.some((item) => item.netted)) return 'net'
-  return props.fish.length ? 'collection' : 'none'
+  if (props.fish.length) return 'net'
+  return props.collectionTotal ? 'collection' : 'none'
 })
 
 // 打開時的第一句：家人是 ① 問好；海邊依找到的結果
@@ -433,7 +437,10 @@ const resultIndex = ref(0)
 // uncleTalk 這一步說到第幾句
 const uncleIndex = ref(0)
 const askedId = ref(null)
-const askedFish = computed(() => props.fish.find((item) => item.id === askedId.value) ?? null)
+// #253 被問的魚由 Home 另傳：拿出最後一格後它不在 fish（網袋）裡，回答的照片與按鈕還是要有
+const askedFish = computed(() =>
+  askedId.value !== null && props.asked?.id === askedId.value ? props.asked : null
+)
 const showsAskedPhoto = computed(
   () => askedFish.value !== null && (step.value === STEPS.ask || step.value === STEPS.answer)
 )
@@ -472,7 +479,7 @@ const line = computed(() => {
     case STEPS.reply:
       return REPLY[carrying.value]
     case STEPS.pick:
-      return SHOW_FISH[carrying.value] ?? ''
+      return SHOW_FISH
     case STEPS.noFish:
       return GO_TO_BEACH
     case STEPS.netEmptied:
