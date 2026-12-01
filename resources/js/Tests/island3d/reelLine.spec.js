@@ -46,6 +46,17 @@ describe('island3d/reelLine 拉線的力道', () => {
     expect(MAX_FRAME_SECONDS).toBe(0.1)
   })
 
+  it('手感（chung 部署實測後調整）：猛拉一次 +15、平均每 4 秒一次、按住每秒 +25', () => {
+    expect(YANK_TENSION).toBe(15)
+    expect(YANKS_PER_SECOND).toBe(0.25)
+    expect(REEL_IN_PER_SECOND).toBe(25)
+  })
+
+  it('在綠色中間（47.5）按住時被魚猛拉一下，仍停在綠色、不會直接進紅色', () => {
+    const [pulled] = run(createReel(47.5), [{ holding: true, random: yank }])
+    expect(pulled.zone).toBe('good')
+  })
+
   it('區間：小於 25 太鬆、25～70（含兩端）剛好、大於 70 太緊', () => {
     expect(zoneOf(24.9)).toBe('slack')
     expect(zoneOf(25)).toBe('good')
@@ -95,7 +106,7 @@ describe('island3d/reelLine 拉線的力道', () => {
   })
 
   it('釣起進度＝綠色累積秒數 ÷ 3；離開綠色時停住不歸零', () => {
-    const states = run(createReel(45), [...alternate(15), ...repeat(6, { holding: true })])
+    const states = run(createReel(45), [...alternate(15), ...repeat(15, { holding: true })])
     expect(states[14].progress).toBeCloseTo(0.5)
     const tight = states.find((state) => state.zone === 'tight')
     expect(tight.progress).toBeCloseTo(states[states.indexOf(tight) - 1].progress)

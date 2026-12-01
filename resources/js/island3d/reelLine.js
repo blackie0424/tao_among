@@ -17,13 +17,13 @@ export const MAX_FRAME_SECONDS = 0.1
 /** 一開始的力道（在綠色裡） */
 export const START_TENSION = 45
 /** 按住收線時力道每秒往緊走多少 */
-export const REEL_IN_PER_SECOND = 40
+export const REEL_IN_PER_SECOND = 25
 /** 放開時力道每秒往鬆走多少 */
 export const SLACKEN_PER_SECOND = 30
 /** 魚平均每秒猛拉幾次 */
-export const YANKS_PER_SECOND = 0.5
+export const YANKS_PER_SECOND = 0.25
 /** 魚猛拉一次力道變緊多少 */
-export const YANK_TENSION = 25
+export const YANK_TENSION = 15
 
 const MIN_TENSION = 0
 const MAX_TENSION = 100

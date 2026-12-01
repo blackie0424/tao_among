@@ -4945,8 +4945,9 @@ describe('Island/Home 地圖頁', () => {
         const wrapper = await mountPage()
         await startReeling(wrapper)
 
+        // 按住每秒 +25：45 到 70 要 1 秒，再 1 秒線斷
         await press(wrapper)
-        await elapse(700)
+        await elapse(1200)
         expect(announced(wrapper)).toBe('太緊')
         await elapse(1100)
 
@@ -5115,7 +5116,7 @@ describe('Island/Home 地圖頁', () => {
         await nearCrab(true)
 
         await press(wrapper)
-        await elapse(1800)
+        await elapse(2300)
 
         expect(prompt(wrapper).text()).toContain('線斷了，魚跑掉了')
         expect(prompt(wrapper).text()).not.toContain('傳統的魚餌')
