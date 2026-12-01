@@ -376,7 +376,15 @@ const props = defineProps({
 // change：在自己的部落把那一題改成多數 { question, value }；record：打開那條魚的記錄視窗；
 // answered：家人的回答出現了（魚編號，#247 一次問答只發一次）
 // grab：抓寄居蟹（#241）
-const emit = defineEmits(['activate', 'answered', 'ask', 'beach-action', 'change', 'record', 'grab'])
+const emit = defineEmits([
+  'activate',
+  'answered',
+  'ask',
+  'beach-action',
+  'change',
+  'record',
+  'grab',
+])
 
 // 玩家問「這是什麼？」的族語
 const ASK = 'ikongo o ya?'
@@ -444,11 +452,7 @@ const actionButton =
 // 有家人的地點、寄居蟹旁邊、釣點的水邊、叔叔旁邊才有提示（同時只會有一個）；跟叔叔說話時也有對話框
 const active = computed(
   () =>
-    Boolean(props.spot) ||
-    props.crab ||
-    props.beach ||
-    props.uncleNear ||
-    props.uncleTalk !== null
+    Boolean(props.spot) || props.crab || props.beach || props.uncleNear || props.uncleTalk !== null
 )
 // 水邊的說明：網袋滿了優先，其次看手上有沒有餌（#241 AC 7）
 const beachHint = computed(() => {

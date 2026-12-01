@@ -47,6 +47,7 @@ import {
 import { advanceCast, cancelCast, createCast, facingWhileCasting, startCast } from './fishingCast'
 import { createFishingGear } from './fishingGear'
 import { createSeaLife } from './seaLifeMeshes'
+import { createHermitCrabs } from './hermitCrabMeshes'
 import {
   clearInput,
   createMovementInput,
@@ -385,19 +386,23 @@ function createStatsReporter(onStats, governor) {
   }
 }
 
-/** 畫完一張之後：畫面變慢就降畫質（釣點的魚影跟著減少，#244），並回報目前的畫質與每秒張數 */
-function trackQuality({ renderer, governor, seaLife }, reportStats, now, frame) {
+/**
+ * 畫完一張之後：畫面變慢就降畫質（釣點的魚影跟著減少，#244；非釣點海岸的寄居蟹影子不顯示，#241），
+ * 並回報目前的畫質與每秒張數
+ */
+function trackQuality({ renderer, governor, seaLife, crabs }, reportStats, now, frame) {
   const lowered = sampleFrame(governor, now, frame)
   if (lowered) {
     renderer.setPixelRatio(pixelRatioFor(lowered, window.devicePixelRatio))
     seaLife.setQuality(lowered)
+    crabs.setQuality(lowered)
   }
   if (!frame.interrupted) {
     reportStats(frame.frameMs)
   }
 }
 
-/** 場景裡的東西：整座島（terrain.js）、釣點的白浪與魚影（seaLifeMeshes.js）、地標與家屋四件（landmarkMeshes.js）、家人與釣魚的叔叔（familyMeshes.js）、動物（animalMeshes.js）、玩家、點地面的提示 */
+/** 場景裡的東西：整座島（terrain.js）、釣點的白浪與魚影（seaLifeMeshes.js）、寄居蟹（hermitCrabMeshes.js）、地標與家屋四件（landmarkMeshes.js）、家人與釣魚的叔叔（familyMeshes.js）、動物（animalMeshes.js）、玩家、點地面的提示 */
 function buildWorld(spots) {
   const loader = createModelLoader()
   const scene = new THREE.Scene()
@@ -413,6 +418,7 @@ function buildWorld(spots) {
   const fishingSigns = buildFishingSigns(ISLAND_MAP.fishingSpots)
   const gear = createFishingGear()
   const seaLife = createSeaLife()
+  const crabs = createHermitCrabs()
   player.group.add(gear.rod)
   const households = buildHouseholds()
   // 擋住角色時變半透明的：家屋四件與每個地標（招牌不算，#228 驗收條件 5）
@@ -429,6 +435,7 @@ function buildWorld(spots) {
     householdSigns,
     fishingSigns,
     seaLife.group,
+    crabs.group,
     gear.bobber,
     gear.splash,
     family.group,
@@ -448,9 +455,15 @@ function buildWorld(spots) {
     boats: terrain.boats,
     gear,
     seaLife,
+    crabs,
     signs: [landmarks.signs, householdSigns, fishingSigns],
     // 拉近時放大的名字標示（#228 驗收條件 4）；叔叔頭上的短話同名字標示（#243 驗收條件 11）
-    labels: [...nameLabelsOf({ landmarks, householdSigns, animals }), ...uncles.labels],
+    // #241 寄居蟹頭上的名稱也是
+    labels: [
+      ...nameLabelsOf({ landmarks, householdSigns, animals }),
+      ...uncles.labels,
+      crabs.label,
+    ],
   }
 }
 
@@ -506,6 +519,29 @@ function reportUncle(state, uncles, { onFishingSpotChange, onUncleChange }) {
   }
 }
 
+/**
+ * #241 寄居蟹每張畫面更新（到時間的區域重新分配、附近的爬），再看玩家旁邊（2 以內）有沒有釣點格的寄居蟹：
+ * 從沒有變有、從有變沒有時呼叫 onCrabChange(true/false)；旁邊那一隻的編號記在 state.crabNear
+ */
+function advanceCrabs(world, state, frame, { reducedMotion, onCrabChange }) {
+  world.crabs.update(frame.elapsedSeconds, frame.deltaSeconds, {
+    player: state.position,
+    reducedMotion,
+    nearId: state.crabNear,
+  })
+  const near = world.crabs.nearest(state.position)?.id ?? null
+  const changed = (near === null) !== (state.crabNear === null)
+  state.crabNear = near
+  if (changed) {
+    onCrabChange(near !== null)
+  }
+}
+
+/** 抓走旁邊那一隻寄居蟹：抓得到回傳 true（旁邊沒有、剛好重新分配不見了是 false） */
+function grabNearCrab(world, state) {
+  return state.crabNear !== null && world.crabs.grab(state.crabNear)
+}
+
 /** 在水邊時開始甩竿：停下、轉向面海（#233 驗收條件 7）；不在水邊或已經在甩竿就不理會 */
 function startFishing(state) {
   if (state.waterEdge === null || state.cast.phase === 'casting') {
@@ -537,9 +573,14 @@ function advanceFishing(world, state, { reducedMotion, onCastBite, onCastDone })
 
 /**
  * 點家人：點到目前範圍那一件的家人就呼叫 onMemberTap 並回傳 true（不走過去）；
- * 在叔叔旁邊時點到那位叔叔就呼叫 onUncleTap（#243）；都沒點到回傳 false
+ * 在叔叔旁邊時點到那位叔叔就呼叫 onUncleTap（#243）；
+ * 點到旁邊那隻寄居蟹、且上層說可以抓（crabTappable）時呼叫 onCrabTap（#241）；都沒點到回傳 false
  */
-function memberTapper(state, { family, uncles }, { onMemberTap, onUncleTap }) {
+function memberTapper(
+  state,
+  { family, uncles, crabs },
+  { onMemberTap, onUncleTap, onCrabTap, crabTappable }
+) {
   return (raycaster) => {
     if (state.spotKey !== null && family.isTapped(raycaster, state.spotKey)) {
       onMemberTap()
@@ -547,6 +588,10 @@ function memberTapper(state, { family, uncles }, { onMemberTap, onUncleTap }) {
     }
     if (state.uncleNear !== null && uncles.isTapped(raycaster, state.uncleNear)) {
       onUncleTap()
+      return true
+    }
+    if (state.crabNear !== null && crabTappable() && crabs.isTapped(raycaster, state.crabNear)) {
+      onCrabTap()
       return true
     }
     return false
@@ -569,6 +614,7 @@ function advanceWorld(world, state, camera, frame, callbacks) {
     player: state.position,
   })
   reportUncle(state, uncles, callbacks)
+  advanceCrabs(world, state, frame, callbacks)
   family.update(frame.elapsedSeconds, frame.deltaSeconds, {
     currentTribe: state.tribe,
     reducedMotion,
@@ -624,6 +670,8 @@ function createPlayerState(startTribe, aspect) {
     fishingSpot: null,
     uncleNear: null,
     uncleLine: null,
+    // #241 旁邊那隻釣點格寄居蟹的編號（沒有為 null）
+    crabNear: null,
     // 取消甩竿（甩竿中才呼叫 onCastCancel）；在 createIslandScene 接上
     stopCasting: () => {},
     // 點到目前範圍那一件的家人或旁邊的叔叔時回傳 true（開對話、不走過去）；在 createIslandScene 接上
@@ -690,6 +738,9 @@ function withDefaults(options) {
     onFishingSpotChange: ignore,
     onUncleChange: ignore,
     onUncleTap: ignore,
+    onCrabChange: ignore,
+    onCrabTap: ignore,
+    crabTappable: () => false,
     ...options,
   }
 }
@@ -718,10 +769,13 @@ function castStopper(state, onCastCancel) {
  *   onCastCancel() 甩竿中被取消時呼叫（離開水邊、切到背景）,
  *   onFishingSpotChange(第幾格或 null) 角色走進或離開釣點格時呼叫（#243）,
  *   onUncleChange(第幾格或 null) 角色走到或離開叔叔旁邊時呼叫、onUncleTap() 在叔叔旁邊點到叔叔時呼叫（#243）,
+ *   onCrabChange(true/false) 角色走到或離開釣點格寄居蟹旁邊時呼叫；crabTappable() 現在點旁邊那隻算不算抓，
+ *   算的話點到時呼叫 onCrabTap()，不算就照點地面走過去（#241）,
  *   spots 後端給的地點清單（部落 → 12 個地點），四件上方招牌的名稱用它
  * }
- * 回傳 { dispose, cast, showUncleLine }：dispose 給離開頁面時停掉（甩竿中的直接清掉、不呼叫 onCastCancel）；
- * cast() 在水邊時開始甩竿（#233）；showUncleLine(第幾格或 null) 讓那一格的叔叔頭上顯示短話（#243）。
+ * 回傳 { dispose, cast, showUncleLine, grabCrab }：dispose 給離開頁面時停掉（甩竿中的直接清掉、不呼叫 onCastCancel）；
+ * cast() 在水邊時開始甩竿（#233）；showUncleLine(第幾格或 null) 讓那一格的叔叔頭上顯示短話（#243）；
+ * grabCrab() 抓走旁邊那隻寄居蟹，抓得到回傳 true（#241）。
  */
 export function createIslandScene(container, options) {
   const { startTribe, spots = {} } = options
@@ -748,12 +802,18 @@ export function createIslandScene(container, options) {
     }
     advanceWorld(world, state, camera, frame, callbacks)
     renderer.render(world.scene, camera)
-    trackQuality({ renderer, governor, seaLife: world.seaLife }, reportStats, now, frame)
+    trackQuality(
+      { renderer, governor, seaLife: world.seaLife, crabs: world.crabs },
+      reportStats,
+      now,
+      frame
+    )
   })
 
   return {
     cast: () => startFishing(state),
     showUncleLine: (index) => (state.uncleLine = index),
+    grabCrab: () => grabNearCrab(world, state),
     dispose() {
       state.cast = cancelCast()
       renderer.setAnimationLoop(null)

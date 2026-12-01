@@ -166,7 +166,10 @@ function placeCrab(region, fits, random) {
       z: piece.from.z + (piece.to.z - piece.from.z) * t,
     }
     const length = lengthOf(piece)
-    const normal = { x: -(piece.to.z - piece.from.z) / length, z: (piece.to.x - piece.from.x) / length }
+    const normal = {
+      x: -(piece.to.z - piece.from.z) / length,
+      z: (piece.to.x - piece.from.x) / length,
+    }
     const inset = between(PLACE_INSET.min, PLACE_INSET.max, random)
     for (const sign of [1, -1]) {
       const point = { x: at.x + normal.x * inset * sign, z: at.z + normal.z * inset * sign }
@@ -186,9 +189,7 @@ const randomHeading = (random) => {
  * left 這個動作還剩幾秒, kind 殼, size, seed 爬的亂數種子 }
  */
 function distribute(region, round, map) {
-  const random = seededRandom(
-    region.index * REGION_SEED_STEP + round * ROUND_SEED_STEP + CRAB_SEED
-  )
+  const random = seededRandom(region.index * REGION_SEED_STEP + round * ROUND_SEED_STEP + CRAB_SEED)
   const count =
     region.spot !== null ? crabCount(random) : Math.floor(random() * (SHORE_CRABS_MAX + 1))
   const fits = regionFits(region, map)
@@ -246,6 +247,31 @@ export function crabsVisible(player, region) {
   return distance(player, region.center) <= region.visibleRange
 }
 
+/** crabs 裡離 point 最近、且在 CRAB_GRAB_DISTANCE 以內的那一隻；沒有為 null */
+function nearestWithinReach(crabs, point) {
+  return crabs
+    .filter((crab) => distance(crab.position, point) <= CRAB_GRAB_DISTANCE)
+    .reduce(
+      (best, crab) =>
+        best === null || distance(crab.position, point) < distance(best.position, point)
+          ? crab
+          : best,
+      null
+    )
+}
+
+/** 每隻寄居蟹爬的亂數：第一次用到時依牠的種子建，換掉或抓走時丟掉 */
+function crawlRandoms() {
+  const randoms = new Map()
+  return {
+    of(crab) {
+      if (!randoms.has(crab.id)) randoms.set(crab.id, seededRandom(crab.seed))
+      return randoms.get(crab.id)
+    },
+    forget: (id) => randoms.delete(id),
+  }
+}
+
 /**
  * 全島的寄居蟹：{ regions, crabsOf(第幾區), update(seconds) 到時間的區域重新分配、回傳換掉的區域編號,
  *   crawl(deltaSeconds, 第幾區) 那一區的寄居蟹爬一步, nearest(point) 玩家旁邊（2 以內）最近的釣點格寄居蟹或 null,
@@ -256,51 +282,35 @@ export function createCrabField(map) {
   const fits = regions.map((region) => regionFits(region, map))
   const rounds = regions.map(() => 0)
   const crabs = regions.map((region) => distribute(region, 0, map))
-  const randoms = new Map()
-  const randomOf = (crab) => {
-    if (!randoms.has(crab.id)) randoms.set(crab.id, seededRandom(crab.seed))
-    return randoms.get(crab.id)
-  }
+  const randoms = crawlRandoms()
   const spotCount = regions.filter((region) => region.spot !== null).length
+
+  // 這一區到時間了就整區換掉（含還沒被抓的），回傳有沒有換
+  function redistribute(region, seconds) {
+    const round = redistributionRound(region.index, regions.length, seconds)
+    if (round === rounds[region.index]) return false
+    crabs[region.index].forEach((crab) => randoms.forget(crab.id))
+    rounds[region.index] = round
+    crabs[region.index] = distribute(region, round, map)
+    return true
+  }
 
   return {
     regions,
     crabsOf: (index) => crabs[index],
-    update(seconds) {
-      return regions
-        .filter((region) => {
-          const round = redistributionRound(region.index, regions.length, seconds)
-          if (round === rounds[region.index]) return false
-          crabs[region.index].forEach((crab) => randoms.delete(crab.id))
-          rounds[region.index] = round
-          crabs[region.index] = distribute(region, round, map)
-          return true
-        })
-        .map((region) => region.index)
-    },
+    update: (seconds) =>
+      regions.filter((region) => redistribute(region, seconds)).map((region) => region.index),
     crawl(deltaSeconds, index) {
       crabs[index] = crabs[index].map((crab) =>
-        stepCrab(crab, deltaSeconds, randomOf(crab), fits[index])
+        stepCrab(crab, deltaSeconds, randoms.of(crab), fits[index])
       )
     },
-    nearest(point) {
-      return crabs
-        .slice(0, spotCount)
-        .flat()
-        .filter((crab) => distance(crab.position, point) <= CRAB_GRAB_DISTANCE)
-        .reduce(
-          (best, crab) =>
-            best === null || distance(crab.position, point) < distance(best.position, point)
-              ? crab
-              : best,
-          null
-        )
-    },
+    nearest: (point) => nearestWithinReach(crabs.slice(0, spotCount).flat(), point),
     grab(id) {
       const index = crabs.slice(0, spotCount).findIndex((list) => list.some((c) => c.id === id))
       if (index === -1) return false
       crabs[index] = crabs[index].filter((crab) => crab.id !== id)
-      randoms.delete(id)
+      randoms.forget(id)
       return true
     },
   }

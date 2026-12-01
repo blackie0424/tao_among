@@ -183,18 +183,20 @@ describe('island3d/hermitCrabs 附近哪一隻、抓走（AC 5、8，邊界情�
 
     expect(field.nearest(crab.position).id).toBe(crab.id)
     const found = field.nearest(near)
-    expect(found === null || Math.hypot(found.position.x - near.x, found.position.z - near.z) <= 2).toBe(
-      true
-    )
-    const others = field.crabsOf(0).filter(
-      (other) => Math.hypot(other.position.x - far.x, other.position.z - far.z) <= 2
-    )
+    expect(
+      found === null || Math.hypot(found.position.x - near.x, found.position.z - near.z) <= 2
+    ).toBe(true)
+    const others = field
+      .crabsOf(0)
+      .filter((other) => Math.hypot(other.position.x - far.x, other.position.z - far.z) <= 2)
     expect(field.nearest(far) === null).toBe(others.length === 0)
   })
 
   it('非釣點海岸的寄居蟹抓不到：走近也不算在旁邊（AC 2）', () => {
     const field = createCrabField(ISLAND_MAP)
-    const shore = field.regions.slice(SPOT_COUNT).find((region) => field.crabsOf(region.index).length)
+    const shore = field.regions
+      .slice(SPOT_COUNT)
+      .find((region) => field.crabsOf(region.index).length)
     const crab = field.crabsOf(shore.index)[0]
 
     expect(field.nearest(crab.position)).toBeNull()
@@ -256,7 +258,12 @@ describe('island3d/hermitCrabs 在沙灘上爬（AC 4）', () => {
 
   it('前面出界時不走過去，改成停下（下次換方向）', () => {
     const walking = { ...crab, mode: 'walk', left: 5, heading: { x: 1, z: 0 } }
-    const after = stepCrab(walking, 0.1, () => 0.5, () => false)
+    const after = stepCrab(
+      walking,
+      0.1,
+      () => 0.5,
+      () => false
+    )
     expect(after.position).toEqual(crab.position)
     expect(after.mode).toBe('rest')
   })
