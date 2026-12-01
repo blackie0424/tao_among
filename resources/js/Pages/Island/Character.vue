@@ -27,6 +27,7 @@
           ref="nameInput"
           v-model="form.name"
           name="name"
+          :disabled="form.processing"
           type="text"
           autocomplete="nickname"
           :maxlength="name_max_length"
@@ -56,7 +57,7 @@
           <label
             v-for="tribe in tribes"
             :key="tribe"
-            class="flex min-h-touch-primary cursor-pointer items-center justify-center rounded-island border-2 px-2 text-center text-elder-body font-bold has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-island-ink/30"
+            class="flex min-h-touch-primary cursor-pointer items-center has-[:disabled]:cursor-not-allowed justify-center rounded-island border-2 px-2 text-center text-elder-body font-bold has-[:focus-visible]:ring-4 has-[:focus-visible]:ring-island-ink/30"
             :class="
               form.tribe === tribe
                 ? 'border-island-ink bg-island-ink text-white'
@@ -67,11 +68,12 @@
               v-model="form.tribe"
               type="radio"
               name="tribe"
+              :disabled="form.processing"
               :value="tribe"
               class="sr-only"
               :aria-describedby="form.errors.tribe ? 'island-tribe-error' : undefined"
             />
-            {{ islandTribeLabel(tribe) }}
+            {{ tribe }}
           </label>
         </div>
         <p
@@ -83,6 +85,10 @@
           {{ form.errors.tribe }}
         </p>
       </fieldset>
+
+      <p data-testid="usage-notice" class="text-elder-aux text-island-muted">
+        {{ ISLAND_USAGE_NOTICE }}
+      </p>
 
       <button
         type="submit"
@@ -100,7 +106,7 @@ import { Head, useForm } from '@inertiajs/vue3'
 import { computed, nextTick, ref } from 'vue'
 import IslandLayout from '@/Layouts/IslandLayout.vue'
 import { useRateLimitCountdown } from '@/composables/useRateLimitCountdown'
-import { islandTribeLabel } from '@/constants/island'
+import { ISLAND_USAGE_NOTICE } from '@/constants/island'
 
 defineProps({
   tribes: { type: Array, required: true },

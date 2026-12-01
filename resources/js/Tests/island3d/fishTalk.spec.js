@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { comparisonRows, familyAnswer, NOT_RECORDED, NOBODY_SAID } from '@/island3d/fishTalk'
 
-// #232 AC 9、10：拿著魚問家人——家人回答哪一種、「你記的／這裡多數說」並排與「改成…」
+// #232 AC 9、10：拿著魚問家人——家人回答哪一種、「你記的／我們部落說」並排與「改成…」
 
 const TRIBES = ['ivalino', 'iranmeilek', 'imowrod', 'iratay', 'yayo', 'iraraley']
 const UNKNOWN = '我不知道'
@@ -59,7 +59,7 @@ describe('familyAnswer（家人回哪一種）', () => {
   })
 })
 
-describe('comparisonRows（你記的／這裡多數說）', () => {
+describe('comparisonRows（你記的／我們部落說）', () => {
   const results = {
     food_category: {
       yayo: [
@@ -87,6 +87,25 @@ describe('comparisonRows（你記的／這裡多數說）', () => {
       { question: 'food_category', mine: 'oyod', leaders: ['oyod'], differs: false },
       { question: 'processing_method', mine: '剝皮', leaders: ['剝皮', '去魚鱗'], differs: false },
     ])
+  })
+
+  it('#283 只有 1～2 人也列出多數；分類的「我不知道」可以成為多數', () => {
+    const rows = comparisonRows({
+      my: { food_category: 'oyod', processing_method: null },
+      results: {
+        food_category: {
+          yayo: [
+            { value: UNKNOWN, count: 2 },
+            { value: 'oyod', count: 1 },
+          ],
+        },
+        processing_method: { yayo: [{ value: '剝皮', count: 1 }] },
+      },
+      tribe: 'yayo',
+      unknown: UNKNOWN,
+    })
+
+    expect(rows.map((row) => row.leaders)).toEqual([[UNKNOWN], ['剝皮']])
   })
 
   it('自己的選擇不在多數裡才算不一樣（出現「改成…」）', () => {

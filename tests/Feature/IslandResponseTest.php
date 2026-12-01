@@ -586,61 +586,36 @@ it('其中本部落為 0 時照樣回傳 0', function () {
     expect(islandQuestion(answeringPlayer(), $fish, 'yayo', 'food_category')['result']['own_tribe_count'])->toBe(0);
 });
 
-// AC 6：看是誰答的
-it('回答者清單：角色名＋回答時記下的部落、訪客標記，依第一次回答時間排序，行數等於人數', function () {
+// #283 AC 1：頁面資料不帶回答者
+it('頁面資料不帶回答者：人數照算，任何其他人的角色名（含訪客、沒有角色的 users.name）都不出現在頁面', function () {
     $fish = Fish::factory()->create();
-    $late = answeringPlayer('iratay', '晚到');
-    $early = answeringPlayer('yayo', '早到');
-    $guest = IslandCharacter::createGuest('訪客甲', 'imowrod');
-    islandAnswerRow($late, $fish, 'yayo', ['food_category' => 'oyod', 'respondent_tribe' => 'iratay'], '2026-11-25 12:00:00');
-    islandAnswerRow($early, $fish, 'yayo', ['food_category' => 'oyod', 'respondent_tribe' => 'yayo'], '2026-11-25 09:00:00');
-    islandAnswerRow($guest, $fish, 'yayo', ['food_category' => 'oyod', 'respondent_tribe' => 'imowrod'], '2026-11-25 10:00:00');
-
-    $oyod = choiceOf(islandQuestion(answeringPlayer(), $fish, 'yayo', 'food_category'), 'oyod');
-    expect($oyod['responders'])->toBe([
-        ['name' => '早到', 'tribe' => 'yayo', 'is_guest' => false],
-        ['name' => '訪客甲', 'tribe' => 'imowrod', 'is_guest' => true],
-        ['name' => '晚到', 'tribe' => 'iratay', 'is_guest' => false],
-    ])->and(count($oyod['responders']))->toBe($oyod['count']);
-});
-
-it('沒有魚島角色的回答者：不給名字、不給部落（畫面顯示「部落未填」），不帶 users.name', function () {
-    $fish = Fish::factory()->create();
-    islandAnswerRow(User::factory()->create(['role' => 'viewer', 'name' => '王小明']), $fish, 'yayo', ['food_category' => 'oyod']);
+    islandAnswerRow(answeringPlayer('iratay', '晚到'), $fish, 'yayo', ['food_category' => 'oyod', 'respondent_tribe' => 'iratay'], '2026-11-25 12:00:00');
+    islandAnswerRow(answeringPlayer('yayo', '早到'), $fish, 'yayo', ['food_category' => 'oyod', 'respondent_tribe' => 'yayo'], '2026-11-25 09:00:00');
+    islandAnswerRow(IslandCharacter::createGuest('訪客甲', 'imowrod'), $fish, 'yayo', ['food_category' => 'oyod', 'respondent_tribe' => 'imowrod'], '2026-11-25 10:00:00');
+    islandAnswerRow(User::factory()->create(['role' => 'viewer', 'name' => '王小明']), $fish, 'yayo', ['food_category' => 'rahet']);
 
     $page = islandPage(answeringPlayer(), $fish, 'yayo');
-    $oyod = choiceOf(collect($page->viewData('page')['props']['questions'])->firstWhere('key', 'food_category'), 'oyod');
-    expect($oyod['responders'])->toBe([['name' => null, 'tribe' => null, 'is_guest' => false]])
-        ->and($page->getContent())->not->toContain('王小明');
+    $question = collect($page->viewData('page')['props']['questions'])->firstWhere('key', 'food_category');
+
+    expect(choiceOf($question, 'oyod'))->not->toHaveKey('responders')->and(choiceOf($question, 'oyod')['count'])->toBe(3)
+        ->and(choiceOf($question, 'rahet')['count'])->toBe(1)
+        ->and($question['result']['total'])->toBe(4)
+        ->and($page->getContent())->not->toContain('早到')->not->toContain('晚到')
+        ->not->toContain('訪客甲')->not->toContain('王小明');
 });
 
-it('在 among 答過、之後才建角色的人：給角色名、部落為空，直到在魚島送出才補上', function () {
+it('在 among 答過、之後才建角色的人：回答者部落為空，直到在魚島送出才補上', function () {
     $fish = Fish::factory()->create();
     $user = User::factory()->create(['role' => 'viewer']);
     islandAnswerRow($user, $fish, 'yayo', ['food_category' => 'oyod']);
     IslandCharacter::create(['user_id' => $user->id, 'name' => '後來的', 'tribe' => 'iratay']);
-    $viewer = answeringPlayer();
+    $row = fn () => FishTribeResponse::where(['user_id' => $user->id, 'fish_id' => $fish->id, 'tribe' => 'yayo'])->first();
 
-    expect(choiceOf(islandQuestion($viewer, $fish, 'yayo', 'food_category'), 'oyod')['responders'])
-        ->toBe([['name' => '後來的', 'tribe' => null, 'is_guest' => false]]);
+    expect($row()->respondent_tribe)->toBeNull();
 
     islandSubmit($user, $fish, 'yayo', ['question' => 'processing_method', 'value' => '剝皮']);
 
-    expect(choiceOf(islandQuestion($viewer, $fish, 'yayo', 'food_category'), 'oyod')['responders'])
-        ->toBe([['name' => '後來的', 'tribe' => 'iratay', 'is_guest' => false]]);
-});
-
-it('改答不改變在清單裡的位置', function () {
-    $fish = Fish::factory()->create();
-    $first = answeringPlayer('yayo', '先答');
-    $second = answeringPlayer('yayo', '後答');
-    islandAnswerRow($first, $fish, 'yayo', ['food_category' => 'rahet'], '2026-11-25 09:00:00');
-    islandAnswerRow($second, $fish, 'yayo', ['food_category' => 'oyod'], '2026-11-25 10:00:00');
-
-    islandSubmit($first, $fish, 'yayo', ['question' => 'food_category', 'value' => 'oyod']);
-
-    expect(array_column(choiceOf(islandQuestion(answeringPlayer(), $fish, 'yayo', 'food_category'), 'oyod')['responders'], 'name'))
-        ->toBe(['先答', '後答']);
+    expect($row()->respondent_tribe)->toBe('iratay');
 });
 
 // AC 9：下一條魚

@@ -32,8 +32,6 @@ vi.mock('@inertiajs/vue3', async () => {
 
 import Fish from '@/Pages/Island/Fish.vue'
 
-const responder = (name, tribe = 'yayo', isGuest = false) => ({ name, tribe, is_guest: isGuest })
-
 const result = (overrides = {}) => ({
   total: 0,
   own_tribe_count: 0,
@@ -56,8 +54,8 @@ const defaultQuestions = () => [
     result: result({
       total: 1,
       choices: [
-        { value: 'arayo', count: 1, responders: [responder('阿浪')] },
-        { value: 'dalakan', count: 0, responders: [] },
+        { value: 'arayo', count: 1 },
+        { value: 'dalakan', count: 0 },
       ],
     }),
   }),
@@ -435,9 +433,9 @@ describe('魚島作答頁：結果', () => {
       total: 3,
       majority: 'oyod',
       choices: [
-        { value: 'oyod', count: 2, responders: [responder('甲'), responder('乙')] },
-        { value: 'rahet', count: 1, responders: [responder('丙')] },
-        { value: '不分類', count: 0, responders: [] },
+        { value: 'oyod', count: 2 },
+        { value: 'rahet', count: 1 },
+        { value: '不分類', count: 0 },
       ],
     })
 
@@ -463,8 +461,8 @@ describe('魚島作答頁：結果', () => {
       total: 4,
       majority: null,
       choices: [
-        { value: 'oyod', count: 2, responders: [] },
-        { value: 'rahet', count: 2, responders: [] },
+        { value: 'oyod', count: 2 },
+        { value: 'rahet', count: 2 },
       ],
     })
 
@@ -474,7 +472,7 @@ describe('魚島作答頁：結果', () => {
   it('回答人數不到 3：顯示「人數還不夠」與目前人數', async () => {
     const wrapper = await showResult({
       total: 2,
-      choices: [{ value: 'oyod', count: 2, responders: [] }],
+      choices: [{ value: 'oyod', count: 2 }],
     })
 
     expect(wrapper.find('[data-testid="result-status"]').text()).toBe('人數還不夠，目前 2 人回答')
@@ -490,7 +488,7 @@ describe('魚島作答頁：結果', () => {
     const wrapper = await showResult({
       total: 5,
       majority: 'oyod',
-      choices: [{ value: 'oyod', count: 5, responders: [] }],
+      choices: [{ value: 'oyod', count: 5 }],
     })
 
     expect(wrapper.find('[data-testid="result-status"]').text()).toBe('5 人回答')
@@ -501,50 +499,15 @@ describe('魚島作答頁：結果', () => {
     expect((await showResult({ total: 2, own_tribe_count: 0 })).text()).toContain('其中本部落 0 人')
   })
 
-  it('「看是誰答的」預設收合，點開後每個選項底下列出角色名＋部落，訪客標「訪客」', async () => {
+  it('#283 不列回答者：沒有「看是誰答的」，人數照顯示，頁面上沒有任何角色名', async () => {
     const wrapper = await showResult({
       total: 3,
-      choices: [
-        {
-          value: 'oyod',
-          count: 3,
-          responders: [
-            responder('阿海', 'yayo'),
-            responder('訪客甲', 'imowrod', true),
-            responder('阿浪', 'iratay'),
-          ],
-        },
-      ],
+      choices: [{ value: 'oyod', count: 3 }],
     })
+
+    expect(wrapper.text()).not.toContain('是誰答的')
     expect(wrapper.find('[data-testid="responders"]').exists()).toBe(false)
-
-    await button(wrapper, '看是誰答的').trigger('click')
-
-    const names = wrapper
-      .findAll('[data-testid="responder"]')
-      .map((r) => r.text().replace(/\s+/g, ' '))
-    expect(names).toEqual([
-      '阿海 yayo（椰油）',
-      '訪客甲 訪客 imowrod（紅頭）',
-      '阿浪 iratay（漁人）',
-    ])
-    expect(button(wrapper, '收起').attributes('aria-expanded')).toBe('true')
-  })
-
-  it('沒有魚島角色的回答者只顯示「部落未填」；有角色但沒記部落的顯示角色名＋「部落未填」', async () => {
-    const wrapper = await showResult({
-      total: 2,
-      choices: [
-        { value: 'oyod', count: 2, responders: [responder(null, null), responder('後來的', null)] },
-      ],
-    })
-
-    await button(wrapper, '看是誰答的').trigger('click')
-
-    const names = wrapper
-      .findAll('[data-testid="responder"]')
-      .map((r) => r.text().replace(/\s+/g, ' '))
-    expect(names).toEqual(['部落未填', '後來的 部落未填'])
+    expect(wrapper.find('[data-testid="choice-count"]').text()).toBe('3 人')
   })
 })
 

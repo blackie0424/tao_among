@@ -1010,7 +1010,7 @@ describe('Island/Home 地圖頁', () => {
       expect(playerLine(wrapper).text()).toBe('去過了，可是沒帶魚回來。')
     })
 
-    it('家人講那條魚、旁邊放那條魚的照片；有可以看的說法才出現「誰說的？」；沒有「我來說」', async () => {
+    it('家人講那條魚、旁邊放那條魚的照片；有可以看的說法才出現「大家怎麼說」；沒有「我來說」', async () => {
       const wrapper = await openToPhotos()
 
       await pick(wrapper, 0)
@@ -1023,7 +1023,7 @@ describe('Island/Home 地圖頁', () => {
       expect(wrapper.find('a[href*="/fish/"]').exists()).toBe(false)
     })
 
-    it('沒有可以看的說法的魚：不出現「誰說的？」', async () => {
+    it('沒有可以看的說法的魚：不出現「大家怎麼說」', async () => {
       const wrapper = await openToPhotos()
 
       await pick(wrapper, 1)
@@ -1032,7 +1032,7 @@ describe('Island/Home 地圖頁', () => {
       expect(whoSaid(wrapper).exists()).toBe(false)
     })
 
-    it('「誰說的？」打開細節視窗（所在部落是這一戶的部落），沒有「我也來說」；Escape 只關細節視窗，焦點回到「誰說的？」', async () => {
+    it('「大家怎麼說」打開細節視窗（所在部落是這一戶的部落），沒有「我也來說」；Escape 只關細節視窗，焦點回到「大家怎麼說」', async () => {
       const wrapper = await openToPhotos()
       await pick(wrapper, 0)
 
@@ -3628,7 +3628,7 @@ describe('Island/Home 地圖頁', () => {
         expect(photos(wrapper)[0].get('[data-testid="net-tag"]').text()).toBe('網袋')
       })
 
-      it('一次問答只送一次：整句顯示、看「誰說的？」、打開記錄視窗都不再送；關掉再問同一條是新的一次（質疑 2）', async () => {
+      it('一次問答只送一次：整句顯示、看「大家怎麼說」、打開記錄視窗都不再送；關掉再問同一條是新的一次（質疑 2）', async () => {
         const wrapper = await mountAsking({ net: [2, 2] })
         await openPhotos('iratay')
         await photos(wrapper)[0].trigger('click')
@@ -3637,7 +3637,7 @@ describe('Island/Home 地圖頁', () => {
         // 回答的字還在跑時再按：整句顯示
         await pressSpaceOnce()
         expect(npcLine(wrapper)).toBe(SPEECH_A_IRATAY)
-        await dialogButton(wrapper, '誰說的？').trigger('click')
+        await dialogButton(wrapper, '大家怎麼說').trigger('click')
         await flushPromises()
         await dialogButton(wrapper, '打開圖鑑寫').trigger('click')
         await flushPromises()
@@ -3722,7 +3722,7 @@ describe('Island/Home 地圖頁', () => {
         expect(photos(wrapper).map((p) => p.get('img').attributes('src'))).toEqual(['/b.jpg'])
       })
 
-      it('#253 拿出後網袋空了：被問的魚的照片與「誰說的？」仍在（AC 1、3）', async () => {
+      it('#253 拿出後網袋空了：被問的魚的照片與「大家怎麼說」仍在（AC 1、3）', async () => {
         const wrapper = await mountAsking({ net: [2] })
         await askInIvalino(wrapper, 0)
         await finishTyping()
@@ -3894,7 +3894,7 @@ describe('Island/Home 地圖頁', () => {
       expect(photos(wrapper).map((p) => p.get('img').attributes('src'))).toEqual(['/k.jpg'])
     })
 
-    it('這個部落有說法：家人的話＋並排「你記的／這裡多數說」', async () => {
+    it('這個部落有說法：家人的話＋並排「你記的／我們部落說」', async () => {
       const wrapper = await mountAsking({
         collection: [
           {
@@ -3913,7 +3913,7 @@ describe('Island/Home 地圖頁', () => {
       expect(cells(wrapper, 'processing_method')).toEqual(['去魚鱗', '剝皮'])
     })
 
-    it('這一題這個部落沒有有效回答：「這裡多數說」寫「還沒有人說」、不出現「改成…」', async () => {
+    it('這一題這個部落沒有有效回答：「我們部落說」寫「還沒有人說」、不出現「改成…」', async () => {
       const fish = FISH_WITH_YAYO.map((item) =>
         item.id === 2
           ? {
@@ -5797,6 +5797,9 @@ describe('Island/Home 地圖頁', () => {
       expect(help.attributes('aria-modal')).toBe('true')
       expect(help.text()).toContain('用方向鍵走路，或點地面走過去')
       expect(help.get('[data-testid="map-credit"]').text()).toContain('OpenStreetMap contributors')
+      expect(help.get('[data-testid="usage-notice"]').text()).toBe(
+        '魚島裡的魚類知識屬於各部落，只供認識與學習，請勿用於研究、出版或商業用途。'
+      )
       expect(document.activeElement).toBe(closeOf(help).element)
 
       await pressEsc(help)

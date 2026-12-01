@@ -59,6 +59,19 @@ describe('魚島角色設定頁', () => {
     expect(posted).toEqual([{ url: '/island/character', name: '阿海', tribe: 'yayo' }])
   })
 
+  it('#283 送出鈕前顯示使用聲明原文（一般段落文字、不用勾選）', () => {
+    const wrapper = mountPage()
+    const notice = wrapper.get('[data-testid="usage-notice"]')
+
+    expect(notice.text()).toBe(
+      '魚島裡的魚類知識屬於各部落，只供認識與學習，請勿用於研究、出版或商業用途。'
+    )
+    expect(notice.element.tagName).toBe('P')
+    expect(wrapper.findAll('input[type="checkbox"]')).toHaveLength(0)
+    const html = wrapper.html()
+    expect(html.indexOf('data-testid="usage-notice"')).toBeLessThan(html.indexOf('type="submit"'))
+  })
+
   it('送出期間送出鈕停用並顯示「進入中…」，擋掉連按；平常顯示「進入魚島」', async () => {
     const wrapper = mountPage()
     const button = wrapper.find('button[type="submit"]')
@@ -72,13 +85,30 @@ describe('魚島角色設定頁', () => {
     expect(button.attributes('disabled')).toBeDefined()
   })
 
-  it('部落選項先寫族語、中文用括號附在後面', () => {
+  it('#283 部落選項只寫族語，不附中文', () => {
     const wrapper = mountPage()
 
     expect(wrapper.findAll('fieldset label').map((label) => label.text())).toEqual([
-      'yayo（椰油）',
-      'iraraley（朗島）',
+      'yayo',
+      'iraraley',
     ])
+  })
+
+  it('#283 送出中部落選項與名字欄停用，失敗回到可編輯；倒數期間（沒有送出）仍可更動', async () => {
+    const wrapper = mountPage()
+    const locked = () =>
+      [...wrapper.findAll('input[type="radio"]'), wrapper.find('#island-name')].map(
+        (input) => input.attributes('disabled') !== undefined
+      )
+    expect(locked()).toEqual([false, false, false])
+
+    lastForm.processing = true
+    await wrapper.vm.$nextTick()
+    expect(locked()).toEqual([true, true, true])
+
+    lastForm.processing = false
+    await wrapper.vm.$nextTick()
+    expect(locked()).toEqual([false, false, false])
   })
 
   it('送出後名字有錯，焦點移到名字欄位', async () => {
