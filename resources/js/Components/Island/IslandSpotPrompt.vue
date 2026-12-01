@@ -23,7 +23,7 @@
       class="sr-only"
       aria-live="polite"
     >
-      {{ active && open ? line : '' }}
+      {{ active && open ? readerText : '' }}
     </p>
     <!-- #238：above 是放在橫條／對話框上方的東西（地圖來源小字），對話出現時不被蓋住 -->
     <div
@@ -79,6 +79,15 @@
               :class="lineClass"
             >
               {{ shownLine }}
+            </p>
+
+            <p
+              v-if="writeHint && !typing"
+              data-testid="write-hint"
+              aria-hidden="true"
+              class="mt-1 text-elder-aux text-island-muted"
+            >
+              {{ writeHint }}
             </p>
 
             <!-- #232 找到的那條魚：照片跟著這一句出現；#247 照片下一行是記進圖鑑的結果。
@@ -216,7 +225,7 @@
                   :class="[actionButton, 'disabled:opacity-50']"
                   @click="emit('write')"
                 >
-                  {{ writeStatus === 'failed' ? '再試一次' : '寫寫看' }}
+                  {{ writeStatus === 'failed' ? '再試一次' : '說說看' }}
                 </button>
                 <button
                   v-if="fish.length > 0"
@@ -465,7 +474,9 @@ const emit = defineEmits([
 // 玩家問「這是什麼？」的族語
 const ASK = 'ikongo o ya?'
 // #284 自己部落這條魚三題沒有都答：家人先請玩家寫，寫完才回答
-const WRITE_FIRST = '你先寫寫看你知道的。'
+const WRITE_FIRST = '這條魚你認得嗎？你先說說看，我再告訴你我們部落怎麼說。'
+// 句子下面的小字：說明說的會記進圖鑑、不知道也可以
+const WRITE_HINT = '你說的會記進你的圖鑑。不知道就選「我不知道」。'
 const WRITE_UNREADABLE = '讀不到你的記錄。'
 // #243 家人打完招呼的閒聊（原 #237）：③ 家人問、④ 玩家依網袋與圖鑑回答、⑤ 家人接話
 const CHAT = '今天海很平靜，你去過海邊了嗎？'
@@ -628,6 +639,13 @@ const line = computed(() => {
       return BEACH_LINES[step.value]
   }
 })
+// #284 先說這一步的小字（讀不到記錄時不顯示）；報讀區把句子與小字一起念
+const writeHint = computed(() =>
+  step.value === STEPS.write && props.writeStatus !== 'failed' ? WRITE_HINT : ''
+)
+const readerText = computed(() =>
+  writeHint.value ? `${line.value} ${writeHint.value}` : line.value
+)
 const lineClass = computed(() => {
   if (isPlayerStep.value) return 'text-elder-name font-extrabold'
   return step.value === STEPS.answer ? 'text-elder-body' : 'text-elder-body font-bold'

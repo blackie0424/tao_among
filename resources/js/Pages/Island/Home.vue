@@ -944,7 +944,7 @@ const answer = computed(() => {
 
 // ── #284 先記自己的才能問家人 ──
 // 問的當下看圖鑑清單的記錄（舊資料只會少算已寫的，不會誤放行）；能不能回答以重新取的 record_questions 為準：
-// 按「寫寫看」取一次、關掉記錄視窗再取一次。晚到的結果只算原本那一次問答（askRound）
+// 按「說說看」取一次、關掉記錄視窗再取一次。晚到的結果只算原本那一次問答（askRound）
 const askedWritten = computed(() => isRecordComplete(myRecordOf(askedId.value)))
 const writeStatus = ref(null)
 const answersOf = (questions) => Object.fromEntries(questions.map((q) => [q.key, q.my_answer]))

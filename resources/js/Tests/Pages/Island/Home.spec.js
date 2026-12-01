@@ -4046,7 +4046,7 @@ describe('Island/Home 地圖頁', () => {
       await askFish(wrapper, 0)
 
       expect(dialog(wrapper).find('[data-testid="record-asked"]').exists()).toBe(false)
-      expect(npcLine(wrapper)).toBe('你先寫寫看你知道的。')
+      expect(npcLine(wrapper)).toBe('這條魚你認得嗎？你先說說看，我再告訴你我們部落怎麼說。')
       expect(inertia.reload).not.toHaveBeenCalled()
     })
 
@@ -4089,7 +4089,8 @@ describe('Island/Home 地圖頁', () => {
     }
 
     describe('#284 先記自己的才能問家人', () => {
-      const WRITE_LINE = '你先寫寫看你知道的。'
+      const WRITE_LINE = '這條魚你認得嗎？你先說說看，我再告訴你我們部落怎麼說。'
+      const WRITE_HINT = '你說的會記進你的圖鑑。不知道就選「我不知道」。'
       // 魚A（編號 2）自己部落只寫了叫法與處理方式；魚B 三題都寫好了
       const PARTLY_WRITTEN = [
         { fish_id: 2, number: 1, my: { ...WRITTEN_MY, food_category: null } },
@@ -4121,18 +4122,19 @@ describe('Island/Home 地圖頁', () => {
         ['自己的部落', 'yayo'],
         ['別的部落', 'ivalino'],
       ])(
-        'AC 1 三題沒有都答（%s）：家人說「你先寫寫看你知道的。」＋「寫寫看」，不回答、不並排、不拿出網袋一格',
+        'AC 1 三題沒有都答（%s）：家人說「這條魚你認得嗎？你先說說看…」＋小字＋「說說看」，不回答、不並排、不拿出網袋一格',
         async (_label, tribe) => {
           const wrapper = await askPartly(tribe)
 
           expect(npcLine(wrapper)).toBe(WRITE_LINE)
-          expect(writeButton(wrapper).text()).toBe('寫寫看')
+          expect(dialog(wrapper).get('[data-testid="write-hint"]').text()).toBe(WRITE_HINT)
+          expect(writeButton(wrapper).text()).toBe('說說看')
           expect(dialog(wrapper).find('[data-testid="comparison"]').exists()).toBe(false)
           expect(deletes()).toHaveLength(0)
         }
       )
 
-      it('AC 2 按「寫寫看」重新取三題，沒有都答就打開記錄視窗（記到自己的部落）；補齊關窗後重新取，家人回答並拿出一格', async () => {
+      it('AC 2 按「說說看」重新取三題，沒有都答就打開記錄視窗（記到自己的部落）；補齊關窗後重新取，家人回答並拿出一格', async () => {
         const wrapper = await askPartly('ivalino')
 
         await writeButton(wrapper).trigger('click')
@@ -4152,7 +4154,7 @@ describe('Island/Home 地圖頁', () => {
         expect(deletes()[0][0]).toBe('/island/net/2')
       })
 
-      it('AC 2 沒補齊就關窗：回到「你先寫寫看…」與「寫寫看」，不回答、魚留在網袋', async () => {
+      it('AC 2 沒補齊就關窗：回到「這條魚你認得嗎？你先說說看…」與「說說看」，不回答、魚留在網袋', async () => {
         const wrapper = await askPartly()
         await writeButton(wrapper).trigger('click')
         await reloadReturns(wrapper, MISSING_CATEGORY)
@@ -4180,7 +4182,7 @@ describe('Island/Home 地圖頁', () => {
         expect(deletes()).toHaveLength(1)
       })
 
-      it('AC 2 按「寫寫看」時後端已經齊了（例如另一個分頁寫完）：不開視窗，直接回答', async () => {
+      it('AC 2 按「說說看」時後端已經齊了（例如另一個分頁寫完）：不開視窗，直接回答', async () => {
         const wrapper = await askPartly()
 
         await writeButton(wrapper).trigger('click')
@@ -4201,6 +4203,7 @@ describe('Island/Home 地圖頁', () => {
         await finishTyping()
 
         expect(npcLine(wrapper)).toBe('讀不到你的記錄。')
+        expect(dialog(wrapper).find('[data-testid="write-hint"]').exists()).toBe(false)
         expect(writeButton(wrapper).text()).toBe('再試一次')
         expect(panelOf(wrapper).exists()).toBe(false)
         expect(deletes()).toHaveLength(0)
@@ -4318,11 +4321,13 @@ describe('Island/Home 地圖頁', () => {
         }
       )
 
-      it('AC 4 報讀軟體念「你先寫寫看…」，「寫寫看」是按鈕；沒補齊關窗後焦點回到「寫寫看」', async () => {
+      it('AC 4 報讀軟體念這句與小字，「說說看」是按鈕；沒補齊關窗後焦點回到「說說看」', async () => {
         const wrapper = await mountAsking({ collection: PARTLY_WRITTEN })
         await openPhotos('yayo')
         await askFish(wrapper, 0)
-        expect(wrapper.get('[data-testid="line-for-reader"]').text()).toBe(WRITE_LINE)
+        expect(wrapper.get('[data-testid="line-for-reader"]').text()).toBe(
+          `${WRITE_LINE} ${WRITE_HINT}`
+        )
         expect(writeButton(wrapper).element.tagName).toBe('BUTTON')
 
         await writeButton(wrapper).trigger('click')
