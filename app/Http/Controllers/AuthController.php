@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\LoginRedirect;
+use App\Support\SessionLogout;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Inertia\Inertia;
@@ -53,13 +54,7 @@ class AuthController extends Controller
      */
     public function destroy(Request $request)
     {
-        Auth::logout();
-
-        $request->session()->invalidate();
-        $request->session()->regenerateToken();
-
-        // 身分換了，舊身分的歷史頁面（加密過的）不再能還原
-        Inertia::clearHistory();
+        SessionLogout::end($request);
 
         return redirect('/');
     }

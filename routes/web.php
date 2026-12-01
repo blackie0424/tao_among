@@ -73,6 +73,7 @@ Route::middleware(EnsureIslandCharacter::class)->group(function () {
 });
 Route::get('/island/character', [IslandController::class, 'character'])->name('island.character');
 Route::post('/island/character', [IslandController::class, 'storeCharacter'])->middleware('throttle:island-character')->name('island.character.store');
+Route::post('/island/character/leave', [IslandController::class, 'leaveCharacter'])->middleware('throttle:island-character')->name('island.character.leave');
 
 // =====================================================
 // 需要登入的路由
