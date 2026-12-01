@@ -600,6 +600,8 @@ const whoSaidButton = ref(null)
 
 // 這一步的那一句：①④ 玩家說、②③⑤ 家人說
 // #247 規格修訂 1：海邊「這條要帶回去嗎？」與選了之後的話是玩家自己對自己說
+// 這些步驟的動作都是下面的按鈕（選魚照片、說說看／問別條），沒有「按一下往下」
+const BUTTON_STEPS = [STEPS.pick, STEPS.write]
 const PLAYER_STEPS = [STEPS.greet, STEPS.ask, STEPS.reply, STEPS.uncleAsk, STEPS.result]
 const isPlayerStep = computed(() => PLAYER_STEPS.includes(step.value))
 // 說話的人：家人是這一件的稱呼；叔叔的教學與再聊是「釣魚的叔叔」，找到魚、沒有魚是旁白
@@ -738,11 +740,8 @@ function next() {
     return
   }
   if (nextLineInStep()) return
-  if (step.value === STEPS.write) {
-    // #284 這一步沒有「下一步」：點空白處、按空白鍵＝按主要按鈕，不關掉對話框；檢查中與記錄視窗開著時不做事
-    if (props.writeStatus !== 'checking' && props.writeStatus !== 'writing') emit('write')
-    return
-  }
+  // #284 選魚、先說說看：要按按鈕才往下；點空白處、按空白鍵不做事，對話框不關（字還在跑時上面已先整句顯示）
+  if (BUTTON_STEPS.includes(step.value)) return
   const following = stepAfter(step.value)
   if (!following) {
     emit('activate')

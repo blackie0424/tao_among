@@ -808,16 +808,14 @@ describe('Island/Home 地圖頁', () => {
       expect(playerLine(wrapper).exists()).toBe(false)
     })
 
-    it('③ 照片那一步、⑤ 講魚那一步：空白鍵關掉對話框', async () => {
+    it('③ 照片那一步：點對話框空白處、按空白鍵都不關掉對話框，要點照片才往下（#284 規格修訂 3）；⑤ 講魚那一步：空白鍵關掉對話框', async () => {
       const wrapper = await openToPhotos()
+      const photoCount = dialog(wrapper).findAll('[data-testid="fish-photo"]').length
       await pressSpace()
-      expect(dialog(wrapper).exists()).toBe(false)
+      await clickDialog(wrapper)
+      expect(dialog(wrapper).exists()).toBe(true)
+      expect(dialog(wrapper).findAll('[data-testid="fish-photo"]')).toHaveLength(photoCount)
 
-      await pressSpace()
-      await pressSpace()
-      await pressSpace()
-      await pressSpace()
-      await pressSpace()
       await pick(wrapper, 0)
       expect(npcLine(wrapper)).toBe(SPEECH_A_IRATAY)
       await pressSpace()
@@ -4321,30 +4319,22 @@ describe('Island/Home 地圖頁', () => {
         }
       )
 
-      it('這一步點對話框空白處或按空白鍵＝按「說說看」，不關掉對話框；字還在跑時先整句顯示', async () => {
+      it('這一步點對話框空白處或按空白鍵：不做事、不關掉對話框，要按「說說看」或「問別條」才往下（規格修訂 3）', async () => {
         const wrapper = await askPartly()
+        await finishTyping()
+        inertia.reload.mockClear()
 
         await clickDialog(wrapper)
-        expect(dialog(wrapper).exists()).toBe(true)
-        expect(lastReload().data).toEqual({ record_fish: 2 })
-
-        await reloadReturns(wrapper, MISSING_CATEGORY)
-        expect(panelOf(wrapper).exists()).toBe(true)
-        await closePanel(wrapper)
-        await reloadReturns(wrapper, MISSING_CATEGORY)
-        await finishTyping()
-        expect(npcLine(wrapper)).toBe(WRITE_LINE)
-
-        inertia.reload.mockClear()
-        // 焦點在按鈕上時空白鍵是按鈕自己的（瀏覽器原本的行為）；焦點不在對話框裡才由頁面處理
         document.activeElement?.blur?.()
         await pressSpace()
+
         expect(dialog(wrapper).exists()).toBe(true)
-        expect(inertia.reload).toHaveBeenCalledTimes(1)
+        expect(npcLine(wrapper)).toBe(WRITE_LINE)
+        expect(inertia.reload).not.toHaveBeenCalled()
         expect(deletes()).toHaveLength(0)
       })
 
-      it('這一步檢查中、記錄視窗開著時點空白處或按空白鍵：不做事、不再取、不關掉對話框', async () => {
+      it('這一步檢查中、記錄視窗開著時、讀不到記錄時點空白處或按空白鍵：不再取、不關掉對話框', async () => {
         const wrapper = await askPartly()
         await writeButton(wrapper).trigger('click')
         expect(inertia.reload).toHaveBeenCalledTimes(1)
@@ -4359,19 +4349,15 @@ describe('Island/Home 地圖頁', () => {
         expect(inertia.reload).toHaveBeenCalledTimes(1)
         expect(panelOf(wrapper).exists()).toBe(true)
         expect(dialog(wrapper).exists()).toBe(true)
-      })
-
-      it('這一步讀不到記錄時點空白處＝「再試一次」', async () => {
-        const wrapper = await askPartly()
-        await writeButton(wrapper).trigger('click')
+        await closePanel(wrapper)
         lastReload().onFinish()
         await flushPromises()
         await finishTyping()
         expect(npcLine(wrapper)).toBe('讀不到你的記錄。')
 
+        inertia.reload.mockClear()
         await clickDialog(wrapper)
-
-        expect(inertia.reload).toHaveBeenCalledTimes(2)
+        expect(inertia.reload).not.toHaveBeenCalled()
         expect(dialog(wrapper).exists()).toBe(true)
       })
 
