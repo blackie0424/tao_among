@@ -274,7 +274,7 @@ function crawlRandoms() {
 
 /**
  * 全島的寄居蟹：{ regions, crabsOf(第幾區), update(seconds) 到時間的區域重新分配、回傳換掉的區域編號,
- *   crawl(deltaSeconds, 第幾區) 那一區的寄居蟹爬一步, nearest(point) 玩家旁邊（2 以內）最近的釣點格寄居蟹或 null,
+ *   crawl(deltaSeconds, 第幾區) 那一區的寄居蟹爬一步, nearest(point) 玩家所在釣點格裡、旁邊（2 以內）最近的寄居蟹或 null,
  *   grab(id) 抓走那一隻（抓得到回傳 true） }。一開始所有區域一起分配一次（第 0 次）
  */
 export function createCrabField(map) {
@@ -305,7 +305,11 @@ export function createCrabField(map) {
         stepCrab(crab, deltaSeconds, randoms.of(crab), fits[index])
       )
     },
-    nearest: (point) => nearestWithinReach(crabs.slice(0, spotCount).flat(), point),
+    // 只算玩家所在那一格的寄居蟹（人在格外不能抓格內的，AC 5、8）
+    nearest(point) {
+      const spot = fishingSpotAt(point, map)
+      return spot === null ? null : nearestWithinReach(crabs[spot], point)
+    },
     grab(id) {
       const index = crabs.slice(0, spotCount).findIndex((list) => list.some((c) => c.id === id))
       if (index === -1) return false

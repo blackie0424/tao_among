@@ -273,7 +273,13 @@
       </div>
       <!-- #233 釣點的水邊：橫條是「釣點」＋說明＋「釣魚」按鈕（按了發出 activate，由上層叫 3D 畫面甩竿）；
            #241 沒有餌時說明叫你先抓寄居蟹、按鈕不能按 -->
-      <div v-else-if="beach" data-testid="spot-prompt" :class="bannerClass">
+      <div
+        v-else-if="beach"
+        ref="beachBanner"
+        data-testid="spot-prompt"
+        tabindex="-1"
+        :class="bannerClass"
+      >
         <span class="text-elder-body font-extrabold">{{ beachName }}</span>
         <span
           v-if="bite"
@@ -642,10 +648,13 @@ function next() {
   // 只在從 ④ 換到 ⑤ 時發一次：之後整句顯示、重繪、看並排都不會再換到這一步（#247 AC 8）
   if (following === STEPS.answer) emit('answered', askedId.value)
 }
-// #241 抓到寄居蟹後焦點移到水邊橫條的「釣魚」（不在水邊、按鈕不在時不動）
+// #241 抓到寄居蟹後焦點移到水邊橫條的「釣魚」；「釣魚」不能按（網袋滿了）接不到焦點時移到水邊橫條（AC 15）。
+// 不在水邊（橫條不在）時不動
 const castButton = ref(null)
+const beachBanner = ref(null)
 function focusCast() {
-  castButton.value?.focus()
+  if (castButton.value && !castButton.value.disabled) castButton.value.focus()
+  else beachBanner.value?.focus()
 }
 defineExpose({ next, focusCast })
 

@@ -520,11 +520,12 @@ function reportUncle(state, uncles, { onFishingSpotChange, onUncleChange }) {
 }
 
 /**
- * #241 寄居蟹每張畫面更新（到時間的區域重新分配、附近的爬），再看玩家旁邊（2 以內）有沒有釣點格的寄居蟹：
+ * #241 寄居蟹每張畫面更新（到時間的區域重新分配、附近的爬），再看玩家旁邊（2 以內）有沒有釣點格的寄居蟹。
+ * 重新分配看 state.sceneSeconds（場景建好起實際經過的秒數，切到背景的時間也算，AC 3）；爬看這一張的間隔。
  * 從沒有變有、從有變沒有時呼叫 onCrabChange(true/false)；旁邊那一隻的編號記在 state.crabNear
  */
 function advanceCrabs(world, state, frame, { reducedMotion, onCrabChange }) {
-  world.crabs.update(frame.elapsedSeconds, frame.deltaSeconds, {
+  world.crabs.update(state.sceneSeconds, frame.deltaSeconds, {
     player: state.position,
     reducedMotion,
     nearId: state.crabNear,
@@ -670,8 +671,9 @@ function createPlayerState(startTribe, aspect) {
     fishingSpot: null,
     uncleNear: null,
     uncleLine: null,
-    // #241 旁邊那隻釣點格寄居蟹的編號（沒有為 null）
+    // #241 旁邊那隻釣點格寄居蟹的編號（沒有為 null）；場景建好起實際經過的秒數（含切到背景的時間）
     crabNear: null,
+    sceneSeconds: 0,
     // 取消甩竿（甩竿中才呼叫 onCastCancel）；在 createIslandScene 接上
     stopCasting: () => {},
     // 點到目前範圍那一件的家人或旁邊的叔叔時回傳 true（開對話、不走過去）；在 createIslandScene 接上
@@ -794,12 +796,15 @@ export function createIslandScene(container, options) {
   const clock = createFrameClock()
   // 失焦或切分頁時暫停時鐘：回來的第一張重新開始，不把離開的時間算進去
   const unbindInput = bindInput(state, renderer, camera, clock.pause)
+  // 寄居蟹重新分配的時間基準（#241 AC 3）：場景建好那一刻起算，不像 clock 會扣掉背景與中斷的時間
+  const builtAt = performance.now()
 
   renderer.setAnimationLoop((now) => {
     const frame = clock.tick(now, document.hidden)
     if (frame === null) {
       return // 分頁在背景：不移動、不繪圖
     }
+    state.sceneSeconds = (now - builtAt) / MS_PER_SECOND
     advanceWorld(world, state, camera, frame, callbacks)
     renderer.render(world.scene, camera)
     trackQuality(

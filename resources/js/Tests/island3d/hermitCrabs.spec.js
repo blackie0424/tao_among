@@ -162,6 +162,19 @@ describe('island3d/hermitCrabs 分配（AC 1、2、3）', () => {
     expect(field.crabsOf(6)).toEqual(before[6])
   })
 
+  it('很久沒更新（例如切到背景 3 分鐘以上）再更新：照經過的時間換到該有的那一次，每區只換一次', () => {
+    const field = createCrabField(ISLAND_MAP)
+    const count = field.regions.length
+    const before = field.regions.map((region) => field.crabsOf(region.index).map((c) => c.id))
+
+    const changed = field.update(REDISTRIBUTE_SECONDS * 2 + 1)
+
+    expect(changed).toEqual(field.regions.map((region) => region.index))
+    expect(field.crabsOf(5).map((c) => c.id)).not.toEqual(before[5])
+    const round = redistributionRound(5, count, REDISTRIBUTE_SECONDS * 2 + 1)
+    expect(field.crabsOf(5).every((crab) => crab.id.startsWith(`5:${round}:`))).toBe(true)
+  })
+
   it('還沒到時間不換；同一刻再呼叫不重複換', () => {
     const field = createCrabField(ISLAND_MAP)
     const at = firstRedistribution(5, field.regions.length)
@@ -190,6 +203,28 @@ describe('island3d/hermitCrabs 附近哪一隻、抓走（AC 5、8，邊界情�
       .crabsOf(0)
       .filter((other) => Math.hypot(other.position.x - far.x, other.position.z - far.z) <= 2)
     expect(field.nearest(far) === null).toBe(others.length === 0)
+  })
+
+  it('只算玩家所在那一格的寄居蟹：人在格外，格內 2 以內的寄居蟹也不算在旁邊（AC 5、8）', () => {
+    const field = createCrabField(ISLAND_MAP)
+    const spot = ISLAND_MAP.fishingSpots[0]
+    // 把一隻寄居蟹擺到格邊（陸地上、仍在格內），玩家站在格外 1 的地方
+    const crab = firstCrab(field)
+    const outward = { x: crab.position.x - spot.x, z: crab.position.z - spot.z }
+    const length = Math.hypot(outward.x, outward.z)
+    const unit = { x: outward.x / length, z: outward.z / length }
+    let inside = crab.position
+    for (let step = 0; step < 400; step += 1) {
+      const next = { x: inside.x + unit.x * 0.05, z: inside.z + unit.z * 0.05 }
+      if (fishingSpotAt(next, ISLAND_MAP) !== 0) break
+      inside = next
+    }
+    crab.position = inside
+    const outside = { x: inside.x + unit.x, z: inside.z + unit.z }
+    expect(fishingSpotAt(outside, ISLAND_MAP)).not.toBe(0)
+
+    expect(field.nearest(inside)?.id).toBe(crab.id)
+    expect(field.nearest(outside)).toBeNull()
   })
 
   it('非釣點海岸的寄居蟹抓不到：走近也不算在旁邊（AC 2）', () => {

@@ -4548,6 +4548,22 @@ describe('Island/Home 地圖頁', () => {
       expect(scene.cast).not.toHaveBeenCalled()
     })
 
+    it('網袋滿了在水邊抓到寄居蟹：可以抓、仍不能甩竿；焦點移到水邊橫條（「釣魚」不能按、接不到焦點），報讀照樣念（AC 7、15）', async () => {
+      const wrapper = await mountPage({ net: [1, 2, 14] })
+      await enterSpot(0)
+      await reachBeach()
+      await nearCrab(true)
+
+      await pressSpace()
+
+      expect(scene.grabCrab).toHaveBeenCalledTimes(1)
+      expect(castButton(wrapper).attributes('disabled')).toBeDefined()
+      expect(document.activeElement).toBe(prompt(wrapper).element)
+      expect(announced(wrapper)).toBe('抓到一隻寄居蟹')
+      await pressSpace()
+      expect(scene.cast).not.toHaveBeenCalled()
+    })
+
     it('走出這個釣點格，手上的寄居蟹就沒了；走回來要重新抓（AC 8）', async () => {
       const wrapper = await mountPage()
       await enterSpot(0)

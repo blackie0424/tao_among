@@ -175,35 +175,51 @@ function showLabel(label, figure) {
 }
 
 /**
+ * 一區：玩家附近才顯示（低畫質時非釣點海岸不顯示）；顯示的才爬、才擺位置。
+ * world 是 { field, regionGroups, figures }
+ */
+function updateRegion(world, region, deltaSeconds, { player, reducedMotion, lowQuality }) {
+  const { field, regionGroups, figures } = world
+  const regionGroup = regionGroups[region.index]
+  regionGroup.visible = crabsVisible(player, region) && !(lowQuality && region.spot === null)
+  if (!regionGroup.visible) return
+  if (!reducedMotion) field.crawl(deltaSeconds, region.index)
+  field.crabsOf(region.index).forEach((crab) => {
+    const figure = figures.get(crab.id)
+    if (figure) placeFigure(figure, crab, player)
+  })
+}
+
+/** 抓走 id 那一隻：規則裡抓得到才把牠從畫面拿掉，回傳抓不抓得到 */
+function grabFigure({ field, figures }, id) {
+  if (!field.grab(id)) return false
+  figures.get(id)?.removeFromParent()
+  figures.delete(id)
+  return true
+}
+
+/**
  * 全島的寄居蟹：{ group, label 頭上的「寄居蟹」（拉近時放大，同名字標示）,
  *   update(seconds, deltaSeconds, { player, reducedMotion, nearId 旁邊那一隻的編號（顯示名稱；沒有為 null）}),
- *   nearest(player) 旁邊（2 以內）最近的釣點格寄居蟹或 null, grab(id) 抓走（抓得到回傳 true）,
+ *   nearest(player) 玩家所在釣點格裡、旁邊（2 以內）最近的寄居蟹或 null, grab(id) 抓走（抓得到回傳 true）,
  *   isTapped(raycaster, id) 點到的是不是那一隻, setQuality(level) }。
  * labelMaterial(text) 做名稱的材質（預設同建築招牌）
  */
 export function createHermitCrabs({ labelMaterial = signMaterial } = {}) {
   const field = createCrabField(ISLAND_MAP)
   const parts = createParts()
-  const group = new THREE.Group()
-  const regionGroups = field.regions.map(() => new THREE.Group())
+  const world = {
+    field,
+    regionGroups: field.regions.map(() => new THREE.Group()),
+    figures: new Map(),
+  }
   const label = nameLabel(labelMaterial(CRAB_NAME))
-  group.add(...regionGroups, label)
-  const figures = new Map()
-  const build = (index) => buildRegion(regionGroups[index], field.crabsOf(index), figures, parts)
+  const group = new THREE.Group()
+  group.add(...world.regionGroups, label)
+  const build = (index) =>
+    buildRegion(world.regionGroups[index], field.crabsOf(index), world.figures, parts)
   field.regions.forEach((region) => build(region.index))
   let lowQuality = false
-
-  // 一區：玩家附近才顯示（低畫質時非釣點海岸不顯示）；顯示的才爬、才擺位置
-  function updateRegion(region, deltaSeconds, { player, reducedMotion }) {
-    const regionGroup = regionGroups[region.index]
-    regionGroup.visible = crabsVisible(player, region) && !(lowQuality && region.spot === null)
-    if (!regionGroup.visible) return
-    if (!reducedMotion) field.crawl(deltaSeconds, region.index)
-    field.crabsOf(region.index).forEach((crab) => {
-      const figure = figures.get(crab.id)
-      if (figure) placeFigure(figure, crab, player)
-    })
-  }
 
   return {
     group,
@@ -211,19 +227,14 @@ export function createHermitCrabs({ labelMaterial = signMaterial } = {}) {
     update(seconds, deltaSeconds, { player, reducedMotion = false, nearId = null }) {
       field.update(seconds).forEach(build)
       field.regions.forEach((region) =>
-        updateRegion(region, deltaSeconds, { player, reducedMotion })
+        updateRegion(world, region, deltaSeconds, { player, reducedMotion, lowQuality })
       )
-      showLabel(label, nearId === null ? undefined : figures.get(nearId))
+      showLabel(label, nearId === null ? undefined : world.figures.get(nearId))
     },
     nearest: (player) => field.nearest(player),
-    grab(id) {
-      if (!field.grab(id)) return false
-      figures.get(id)?.removeFromParent()
-      figures.delete(id)
-      return true
-    },
+    grab: (id) => grabFigure(world, id),
     isTapped: (raycaster, id) => {
-      const figure = figures.get(id)
+      const figure = world.figures.get(id)
       return figure !== undefined && raycaster.intersectObject(figure.userData.hit).length > 0
     },
     setQuality(level) {
