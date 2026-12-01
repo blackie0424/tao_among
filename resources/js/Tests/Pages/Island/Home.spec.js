@@ -4296,6 +4296,28 @@ describe('Island/Home 地圖頁', () => {
         expect(npcLine(wrapper)).toBe(WRITE_LINE)
       })
 
+      it.each([
+        ['未齊', MISSING_CATEGORY],
+        ['已齊', FILLED],
+      ])(
+        '按「問別條」後、還沒點下一條魚時舊的重新取回來（%s）：不開記錄視窗、不回答、不拿魚',
+        async (_label, questions) => {
+          const wrapper = await askPartly()
+          await writeButton(wrapper).trigger('click')
+          const late = lastReload()
+
+          await dialogButton(wrapper, '問別條').trigger('click')
+          await finishTyping()
+          await wrapper.setProps({ record_questions: questions })
+          late.onSuccess()
+          late.onFinish()
+          await flushPromises()
+
+          expect(panelOf(wrapper).exists()).toBe(false)
+          expect(deletes()).toHaveLength(0)
+        }
+      )
+
       it('AC 4 報讀軟體念「你先寫寫看…」，「寫寫看」是按鈕；沒補齊關窗後焦點回到「寫寫看」', async () => {
         const wrapper = await mountAsking({ collection: PARTLY_WRITTEN })
         await openPhotos('yayo')
@@ -4309,6 +4331,15 @@ describe('Island/Home 地圖頁', () => {
         await reloadReturns(wrapper, MISSING_CATEGORY)
 
         expect(document.activeElement).toBe(writeButton(wrapper).element)
+
+        await writeButton(wrapper).trigger('click')
+        await reloadReturns(wrapper, MISSING_CATEGORY)
+        await closePanel(wrapper)
+        await reloadReturns(wrapper, FILLED)
+        await finishTyping()
+
+        expect(document.activeElement).toBe(wrapper.get('[data-testid="line-for-reader"]').element)
+        expect(wrapper.get('[data-testid="line-for-reader"]').text()).toBe(YAYO_SPEECH)
       })
     })
 

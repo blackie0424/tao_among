@@ -68,6 +68,7 @@
         @change="changeToMajority"
         @record="showRecord(askedId)"
         @write="writeFirst"
+        @write-cancel="cancelWrite"
       >
         <template #above>
           <p
@@ -965,6 +966,12 @@ function checkWritten(onIncomplete) {
       onIncomplete()
     }
   })
+}
+
+// 按「問別條」離開這一步：還沒回來的重新取作廢（不必等點下一條魚）
+function cancelWrite() {
+  askRound += 1
+  writeStatus.value = null
 }
 
 function writeFirst() {

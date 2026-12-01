@@ -16,7 +16,13 @@
   <div>
     <!-- 螢幕報讀器只讀這一行的整句（規格修訂 3）。這一行一直都在、對話框沒開時是空的，
          打開後換成第一句，報讀器才會讀到（live region 要先存在，內容改變才會報讀） -->
-    <p data-testid="line-for-reader" class="sr-only" aria-live="polite">
+    <p
+      ref="readerLine"
+      data-testid="line-for-reader"
+      tabindex="-1"
+      class="sr-only"
+      aria-live="polite"
+    >
       {{ active && open ? line : '' }}
     </p>
     <!-- #238：above 是放在橫條／對話框上方的東西（地圖來源小字），對話出現時不被蓋住 -->
@@ -217,7 +223,7 @@
                   type="button"
                   data-testid="ask-another"
                   :class="actionButton"
-                  @click="step = STEPS.pick"
+                  @click="skipWrite"
                 >
                   問別條
                 </button>
@@ -449,6 +455,7 @@ const emit = defineEmits([
   'change',
   'record',
   'write',
+  'write-cancel',
   'grab',
   'hook',
   'reel-end',
@@ -742,6 +749,14 @@ function goAnswer() {
   if (step.value !== STEPS.write) return
   step.value = STEPS.answer
   emit('answered', askedId.value)
+  // 補齊關窗後焦點移到家人的回答（報讀區），報讀軟體念出這一句
+  nextTick(() => readerLine.value?.focus())
+}
+const readerLine = ref(null)
+// 離開「先寫」這一步：還沒回來的重新取作廢
+function skipWrite() {
+  emit('write-cancel')
+  step.value = STEPS.pick
 }
 const writeButton = ref(null)
 // 關掉記錄視窗後沒補齊、或讀不到：焦點回到按鈕
