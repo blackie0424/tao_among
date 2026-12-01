@@ -735,16 +735,29 @@ const crabNear = ref(false)
 const GRABBED = '抓到一隻寄居蟹'
 const announcement = ref('')
 
-// 寄居蟹橫條的優先序（AC 6）：甩竿中不顯示；沒有餌時優先於水邊與叔叔；有餌時水邊優先
+// 寄居蟹橫條的優先序（AC 6）：甩竿中不顯示；沒有餌時優先於水邊與叔叔；有餌時水邊優先。
+// 水邊的結果提示（沒魚咬、魚跑掉）顯示時也是水邊優先，失敗原因不被蓋住（宮城第 2 步審查 1）
+const crabBesideBeachResult = computed(
+  () => crabNear.value && reachedBeach.value !== null && beachResult.value !== null
+)
 const showsCrab = computed(
   () =>
     crabNear.value &&
     !currentSpot.value &&
     !casting.value &&
-    !(bait.value && reachedBeach.value !== null)
+    !(bait.value && reachedBeach.value !== null) &&
+    !crabBesideBeachResult.value
 )
-// 點寄居蟹只有在它是旁邊那一隻、沒有餌、橫條是寄居蟹、對話框沒開時才抓
-const crabTappable = computed(() => showsCrab.value && !bait.value && !dialogOpen.value)
+// 旁邊那隻抓得到：寄居蟹橫條上、或結果提示蓋過寄居蟹橫條時（再抓一隻試試），沒有餌、沒在甩竿、沒有家人
+const crabGrabbable = computed(
+  () =>
+    (showsCrab.value || crabBesideBeachResult.value) &&
+    !casting.value &&
+    !currentSpot.value &&
+    !bait.value
+)
+// 點寄居蟹只有在它是旁邊那一隻、抓得到、對話框沒開時才抓
+const crabTappable = computed(() => crabGrabbable.value && !dialogOpen.value)
 
 function reachCrab(near) {
   crabNear.value = near
@@ -931,7 +944,8 @@ function changeToMajority({ question, value }) {
   )
 }
 
-// 空白鍵做目前橫條的主要按鈕（#241 AC 6）：寄居蟹橫條是抓（有餌時沒有按鈕、不做事）
+// 空白鍵做目前橫條的主要按鈕（#241 AC 6）：寄居蟹橫條是抓（有餌時沒有按鈕、不做事）；
+// 結果提示的「先抓寄居蟹當餌」不能按，旁邊有寄居蟹時空白鍵抓那一隻
 function toggleDialog() {
   if (uncleTalk.value !== null) {
     dialogOpen.value = false
@@ -939,7 +953,7 @@ function toggleDialog() {
     dialogOpen.value = !dialogOpen.value
   } else if (dialogOpen.value && (showsCrab.value || reachedBeach.value !== null)) {
     dialogOpen.value = false
-  } else if (showsCrab.value) {
+  } else if (showsCrab.value || crabGrabbable.value) {
     grabCrab()
   } else if (reachedBeach.value !== null) {
     // 網袋滿了不甩竿（#243 AC 5）；沒有餌不甩竿（#241 AC 7）；有魚上鉤時是拉竿（#241 AC 10）
