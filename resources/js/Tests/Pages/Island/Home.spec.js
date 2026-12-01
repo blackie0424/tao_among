@@ -3686,6 +3686,26 @@ describe('Island/Home 地圖頁', () => {
         expect(deletes().map((call) => call[0])).toEqual(['/island/net/14'])
       })
 
+      it('載入中按「問別條」、還沒選下一條魚舊回答就回來：不顯示、不拿魚', async () => {
+        const wrapper = await mountAsking({ net: [2, 14] })
+        const pending = pendingFamily()
+        await openPhotos('iratay')
+        await askFish(wrapper, 0)
+        await finishTyping()
+        await dialogButton(wrapper, '問別條').trigger('click')
+        await finishTyping()
+
+        pending.settle('resolve', ANSWER)
+        await flushPromises()
+
+        expect(photos(wrapper)).toHaveLength(2)
+        expect(dialog(wrapper).find('[data-testid="comparison"]').exists()).toBe(false)
+        expect(deletes()).toHaveLength(0)
+        await askFish(wrapper, 1)
+        await finishTyping()
+        expect(deletes().map((call) => call[0])).toEqual(['/island/net/14'])
+      })
+
       it('右欄是玩家說的：值後面標「（玩家說的）」，田調的不標；「改成…」改成家人講的值', async () => {
         const wrapper = await mountAsking()
         familyGet.mockResolvedValueOnce({

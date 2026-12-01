@@ -287,7 +287,7 @@
                   type="button"
                   data-testid="ask-another"
                   :class="actionButton"
-                  @click="step = STEPS.pick"
+                  @click="askAnother"
                 >
                   問別條
                 </button>
@@ -501,6 +501,7 @@ const emit = defineEmits([
   'change',
   'record',
   'retry-family',
+  'leave-answer',
   'write',
   'write-cancel',
   'grab',
@@ -766,6 +767,12 @@ watch(
   { immediate: true }
 )
 onBeforeUnmount(stopHookCells)
+
+// #285 回答步驟按「問別條」：先讓還沒回來的回答作廢，再回到選魚
+function askAnother() {
+  emit('leave-answer')
+  step.value = STEPS.pick
+}
 
 function ask(id) {
   askedId.value = id

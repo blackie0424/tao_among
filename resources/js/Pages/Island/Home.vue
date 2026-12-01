@@ -74,6 +74,7 @@
         @ask="markHeard"
         @answered="askFamily"
         @retry-family="askFamily(askedId)"
+        @leave-answer="cancelFamily"
         @beach-action="onBeachAction"
         @change="changeToMajority"
         @record="showRecord(askedId)"
@@ -948,6 +949,12 @@ function askFamily(id) {
       if (!stale()) family.value = { id, status: 'failed', data: null }
     }
   )
+}
+
+// 離開回答步驟（問別條）：還沒回來的回答作廢，之後回來也不顯示、不拿網袋
+function cancelFamily() {
+  askRound += 1
+  family.value = null
 }
 
 const answer = computed(() => {
