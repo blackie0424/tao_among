@@ -1,18 +1,17 @@
 // 魚島 3D：寄居蟹畫出來的樣子（#241 步驟 1）。分布、重新分配、爬都照 hermitCrabs.js 算，這裡只照狀態畫。
-// 離玩家 2 以外是小小的深色影子，2 以內看得出殼（三種殼）、紅橘色的腳、螯與眼柄。
-// 只在玩家附近的區域顯示與更新（同魚影）；畫質「低」時非釣點海岸的影子不顯示。
+// 顯示範圍內遠近都畫完整的寄居蟹：三種殼、紅橘色的腳、螯與眼柄（規格修訂 1 拿掉遠處的小影子）。
+// 只在玩家附近的區域顯示與更新（同魚影）；畫質「低」時非釣點海岸的寄居蟹不顯示。
 import * as THREE from 'three'
-import { CRAB_GRAB_DISTANCE, createCrabField, crabsVisible } from './hermitCrabs'
+import { createCrabField, crabsVisible } from './hermitCrabs'
 import { ISLAND_MAP } from './islandMap'
 import { signMaterial } from './landmarkMeshes'
 import { LABEL_ASPECT } from './terrain'
 
 /** 走近時頭上的名稱 */
 export const CRAB_NAME = '寄居蟹'
-// 殼外面的腳、螯、眼柄的顏色；影子的顏色與透明度、離地多高
+// 殼外面的腳、螯、眼柄的顏色
 const LIMB_COLOR = '#e0582b'
 const EYE_COLOR = '#1f1f1f'
-const SHADOW = { color: '#3a2f25', opacity: 0.6, lift: 0.03, radius: 0.5 }
 // 三種殼的顏色（設計稿甲乙丙）：底色、斑點色（沒有斑點為 null）
 const SHELL_LOOKS = {
   small: { color: '#d9d6cf', spots: null },
@@ -85,11 +84,9 @@ function limbs(parts) {
   return group
 }
 
-/** 一隻寄居蟹：影子、看得出殼的樣子（殼＋斑點＋腳）、點的範圍；userData.crab 是規則算的那一隻 */
+/** 一隻寄居蟹：殼＋斑點＋腳、點的範圍；userData.crab 是規則算的那一隻 */
 function crabFigure(crab, parts) {
   const group = new THREE.Group()
-  const shadow = new THREE.Mesh(parts.shadow, parts.shadowMaterial)
-  shadow.position.y = SHADOW.lift
   const detail = new THREE.Group()
   const shell = parts.shells[crab.kind]
   detail.add(new THREE.Mesh(shell.geometry, shell.material), limbs(parts))
@@ -102,37 +99,24 @@ function crabFigure(crab, parts) {
     }
   }
   const hit = new THREE.Mesh(parts.hit, parts.hitMaterial)
-  group.add(shadow, detail, hit)
+  group.add(detail, hit)
   group.scale.setScalar(crab.size)
-  group.userData = { crab, shadow, detail, hit }
+  group.userData = { crab, detail, hit }
   return group
 }
 
-/** 寄居蟹擺到現在的位置、面向爬的方向；玩家 2 以內看得出殼，以外是影子 */
-function placeFigure(figure, crab, player) {
+/** 寄居蟹擺到現在的位置、面向爬的方向 */
+function placeFigure(figure, crab) {
   figure.userData.crab = crab
   figure.position.set(crab.position.x, 0, crab.position.z)
   figure.rotation.y = Math.atan2(-crab.heading.z, crab.heading.x)
-  const close =
-    Math.hypot(player.x - crab.position.x, player.z - crab.position.z) <= CRAB_GRAB_DISTANCE
-  figure.userData.detail.visible = close
-  figure.userData.shadow.visible = !close
 }
 
 function createParts() {
-  const shadow = new THREE.CircleGeometry(SHADOW.radius, 16)
-  shadow.rotateX(-Math.PI / 2)
   const leg = new THREE.CylinderGeometry(LEG.radius, LEG.radius, LEG.length, 5)
   const stalk = new THREE.CylinderGeometry(EYE_STALK.radius, EYE_STALK.radius, EYE_STALK.length, 5)
   return {
     shells: shellParts(),
-    shadow,
-    shadowMaterial: new THREE.MeshBasicMaterial({
-      color: SHADOW.color,
-      transparent: true,
-      opacity: SHADOW.opacity,
-      depthWrite: false,
-    }),
     spot: new THREE.SphereGeometry(SPOT_SIZE / 2, 6, 4),
     leg,
     claw: new THREE.BoxGeometry(CLAW, CLAW * 0.6, CLAW * 0.8),
@@ -186,7 +170,7 @@ function updateRegion(world, region, deltaSeconds, { player, reducedMotion, lowQ
   if (!reducedMotion) field.crawl(deltaSeconds, region.index)
   field.crabsOf(region.index).forEach((crab) => {
     const figure = figures.get(crab.id)
-    if (figure) placeFigure(figure, crab, player)
+    if (figure) placeFigure(figure, crab)
   })
 }
 
@@ -225,7 +209,7 @@ export function createHermitCrabs({ labelMaterial = signMaterial } = {}) {
     group,
     label,
     update(seconds, deltaSeconds, { player, reducedMotion = false, nearId = null }) {
-      field.update(seconds).forEach(build)
+      field.update(seconds, player).forEach(build)
       field.regions.forEach((region) =>
         updateRegion(world, region, deltaSeconds, { player, reducedMotion, lowQuality })
       )

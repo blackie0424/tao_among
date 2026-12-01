@@ -395,7 +395,7 @@ function createStatsReporter(onStats, governor) {
 }
 
 /**
- * 畫完一張之後：畫面變慢就降畫質（釣點的魚影跟著減少，#244；非釣點海岸的寄居蟹影子不顯示，#241），
+ * 畫完一張之後：畫面變慢就降畫質（釣點的魚影跟著減少，#244；非釣點海岸的寄居蟹不顯示，#241），
  * 並回報目前的畫質與每秒張數
  */
 function trackQuality({ renderer, governor, seaLife, crabs }, reportStats, now, frame) {

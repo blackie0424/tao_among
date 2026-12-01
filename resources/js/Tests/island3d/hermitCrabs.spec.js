@@ -185,6 +185,39 @@ describe('island3d/hermitCrabs 分配（AC 1、2、3）', () => {
   })
 })
 
+describe('island3d/hermitCrabs 玩家看得到時延後重新分配（AC 3，規格修訂 1）', () => {
+  const far = { x: 100000, z: 100000 }
+
+  it('玩家在那一區的顯示範圍內：到時間先不換，別區照常換', () => {
+    const field = createCrabField(ISLAND_MAP)
+    const count = field.regions.length
+    const before = field.crabsOf(5)
+    const at = firstRedistribution(5, count)
+
+    const changed = field.update(at, field.regions[5].center)
+
+    expect(changed).not.toContain(5)
+    expect(changed).toContain(4)
+    expect(field.crabsOf(5)).toEqual(before)
+  })
+
+  it('玩家離開顯示範圍時才換，換成當下該輪的分配', () => {
+    const field = createCrabField(ISLAND_MAP)
+    const count = field.regions.length
+    const later = firstRedistribution(5, count) + REDISTRIBUTE_SECONDS + 1
+    field.update(firstRedistribution(5, count), field.regions[5].center)
+    field.update(later, field.regions[5].center)
+    expect(field.crabsOf(5).every((crab) => crab.id.startsWith('5:0:'))).toBe(true)
+
+    const changed = field.update(later, far)
+
+    expect(changed).toContain(5)
+    const round = redistributionRound(5, count, later)
+    expect(round).toBe(2)
+    expect(field.crabsOf(5).every((crab) => crab.id.startsWith('5:2:'))).toBe(true)
+  })
+})
+
 describe('island3d/hermitCrabs 附近哪一隻、抓走（AC 5、8，邊界情況）', () => {
   const firstCrab = (field, index = 0) => field.crabsOf(index)[0]
 

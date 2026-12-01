@@ -1,5 +1,5 @@
 // 魚島 3D：寄居蟹（#241 步驟 1）。釣點格的沙灘每次分配 1～5 隻可以抓的寄居蟹（當魚餌）；
-// 其他海岸每一段 0～3 隻只是影子、抓不到。每一區每 180 秒整區重新分配一次，各區的時間錯開。
+// 其他海岸每一段 0～3 隻、抓不到。每一區每 180 秒整區重新分配一次，各區的時間錯開；玩家看得到的那一區延後到離開才換。
 // 這裡只算分布、時間、附近哪一隻、抓走、怎麼爬，不依賴 three.js；畫出來在 hermitCrabMeshes.js。
 import { seededRandom } from './family'
 import { coastDistance, fishingSpotAt, isOnLand, waterEdgeAt } from './fishingSpots'
@@ -9,7 +9,7 @@ import { spotCoast } from './seaLife'
 export const REDISTRIBUTE_SECONDS = 180
 /** 釣點格一次分配幾隻：亂數小於第 k 個門檻就是 k + 1 隻（1 隻 10%、2 隻 20%、3 隻 40%、4 隻 20%、其餘 5 隻 10%） */
 const SPOT_COUNT_THRESHOLDS = [0.1, 0.3, 0.7, 0.9]
-/** 非釣點海岸每一段最多幾隻影子 */
+/** 非釣點海岸每一段最多幾隻（抓不到） */
 export const SHORE_CRABS_MAX = 3
 /** 非釣點海岸每隔多長切一段 */
 export const SHORE_SEGMENT_LENGTH = 24
@@ -273,7 +273,7 @@ function crawlRandoms() {
 }
 
 /**
- * 全島的寄居蟹：{ regions, crabsOf(第幾區), update(seconds) 到時間的區域重新分配、回傳換掉的區域編號,
+ * 全島的寄居蟹：{ regions, crabsOf(第幾區), update(seconds, player) 到時間的區域重新分配（玩家看得到的那一區延後）、回傳換掉的區域編號,
  *   crawl(deltaSeconds, 第幾區) 那一區的寄居蟹爬一步, nearest(point) 玩家所在釣點格裡、旁邊（2 以內）最近的寄居蟹或 null,
  *   grab(id) 抓走那一隻（抓得到回傳 true） }。一開始所有區域一起分配一次（第 0 次）
  */
@@ -285,10 +285,12 @@ export function createCrabField(map) {
   const randoms = crawlRandoms()
   const spotCount = regions.filter((region) => region.spot !== null).length
 
-  // 這一區到時間了就整區換掉（含還沒被抓的），回傳有沒有換
-  function redistribute(region, seconds) {
+  // 這一區到時間了就整區換掉（含還沒被抓的），回傳有沒有換；
+  // 玩家看得到這一區（在顯示範圍內）時先不換，離開後才換成當下該輪（規格修訂 1）
+  function redistribute(region, seconds, player) {
     const round = redistributionRound(region.index, regions.length, seconds)
     if (round === rounds[region.index]) return false
+    if (player && crabsVisible(player, region)) return false
     crabs[region.index].forEach((crab) => randoms.forget(crab.id))
     rounds[region.index] = round
     crabs[region.index] = distribute(region, round, map)
@@ -298,8 +300,10 @@ export function createCrabField(map) {
   return {
     regions,
     crabsOf: (index) => crabs[index],
-    update: (seconds) =>
-      regions.filter((region) => redistribute(region, seconds)).map((region) => region.index),
+    update: (seconds, player) =>
+      regions
+        .filter((region) => redistribute(region, seconds, player))
+        .map((region) => region.index),
     crawl(deltaSeconds, index) {
       crabs[index] = crabs[index].map((crab) =>
         stepCrab(crab, deltaSeconds, randoms.of(crab), fits[index])
