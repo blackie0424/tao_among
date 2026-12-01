@@ -27,7 +27,7 @@
             width="170"
             height="128"
             loading="lazy"
-            class="aspect-[4/3] w-full object-cover"
+            class="aspect-[4/3] w-full bg-island-line object-contain"
           />
           <span
             v-if="item.netted"

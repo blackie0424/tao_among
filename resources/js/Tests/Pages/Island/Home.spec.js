@@ -232,6 +232,14 @@ const walkInto = async (tribe) => {
   await flushPromises()
 }
 
+/** #278 照片整張放進外框：不裁切（object-contain）、不是 object-cover；框是 4:3、底色淡藍 */
+const expectContained = (img) => {
+  expect(img.classes()).toContain('object-contain')
+  expect(img.classes()).not.toContain('object-cover')
+  expect(img.classes()).toContain('aspect-[4/3]')
+  expect(img.classes()).toContain('bg-island-line')
+}
+
 describe('Island/Home 地圖頁', () => {
   beforeEach(() => {
     // 對話框的字一個一個跑（#216 規格修訂 3）用 setInterval；換成假的，由測試決定何時跑完
@@ -1763,6 +1771,33 @@ describe('Island/Home 地圖頁', () => {
       expect((await netArea(wrapper)).text()).toContain('網袋 3 / 3')
       expect(await netPhotos(wrapper)).toEqual(['/a.jpg', '/b.jpg', '/a.jpg'])
       expect((await netArea(wrapper)).findAll('[data-testid="net-release"]')).toHaveLength(3)
+    })
+
+    it('#278 網袋每一格的照片：整張放進 4:3 框、不裁切，替代文字照舊念「網袋第 N 格的魚」', async () => {
+      const wrapper = await mountPage({ net: [2, 14] })
+      await atFishingSpot()
+
+      const imgs = (await netArea(wrapper)).findAll('[data-testid="net-fish"] img')
+      expect(imgs).toHaveLength(2)
+      imgs.forEach((img, index) => {
+        expectContained(img)
+        expect(img.attributes('alt')).toBe(`網袋第 ${index + 1} 格的魚`)
+      })
+    })
+
+    it('#278 「你找到一條魚！」與「這條要帶回去嗎？」的照片：整張放進 4:3 框、不裁切，替代文字照舊為空', async () => {
+      fixRandom(0)
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+
+      await castAndCatch()
+      expectContained(wrapper.get('[data-testid="found-photo"]'))
+      expect(wrapper.get('[data-testid="found-photo"]').attributes('alt')).toBe('')
+      await collectReturns(wrapper, [{ fish_id: 1, number: 1, my: {} }])
+      await pressSpaceOnce()
+      await finishTyping()
+      expect(playerLine(wrapper)).toBe('這條要帶回去嗎？')
+      expectContained(wrapper.get('[data-testid="found-photo"]'))
     })
 
     it('#247 網袋區只有「放回海裡」：不再有「記下來／收進圖鑑」與選取框，也不載入記錄（AC 6）', async () => {
@@ -3463,6 +3498,23 @@ describe('Island/Home 地圖頁', () => {
       expect(npcLine(wrapper)).toBe('拿給我看看。')
       expect(photos(wrapper).map((p) => p.get('img').attributes('src'))).toEqual(['/b.jpg'])
       expect(photos(wrapper)[0].get('[data-testid="net-tag"]').text()).toBe('網袋')
+    })
+
+    it('#278 問家人：選魚照片列與旁邊被問的魚照片整張放進 4:3 框、不裁切，替代文字與按鈕名稱不變', async () => {
+      const wrapper = await mountAsking({ net: [14, 2] })
+      await openPhotos('iratay')
+
+      expect(photos(wrapper)).toHaveLength(2)
+      photos(wrapper).forEach((button, index) => {
+        expectContained(button.get('img'))
+        expect(button.get('img').attributes('alt')).toBe('')
+        expect(button.attributes('aria-label')).toBe(`第 ${index + 1} 條魚`)
+      })
+      await askFish(wrapper, 0)
+      await finishTyping()
+      const asked = dialog(wrapper).get('[data-testid="asked-photo"]')
+      expectContained(asked)
+      expect(asked.attributes('alt')).toBe('')
     })
 
     it('#253 網袋、圖鑑都有魚：照片列只有網袋的魚，依第一次放進的順序，同一條只出現一次（AC 1）', async () => {
