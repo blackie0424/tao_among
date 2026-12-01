@@ -124,7 +124,13 @@ const FISH_SPEECH = {
   },
 }
 /** 圖鑑裡有魚A（編號 2）、沒有名字的魚（編號 14） */
+// #284 問家人要自己部落三題都有答才直接回答：這兩條都寫好了
+const WRITTEN_MY = { name: 'oyod', food_category: 'oyod', processing_method: '剝皮' }
 const COLLECTION_A_B = [
+  { fish_id: 2, number: 1, my: WRITTEN_MY },
+  { fish_id: 14, number: 2, my: WRITTEN_MY },
+]
+const COLLECTION_A_B_UNWRITTEN = [
   { fish_id: 2, number: 1, my: {} },
   { fish_id: 14, number: 2, my: {} },
 ]
@@ -805,16 +811,14 @@ describe('Island/Home 地圖頁', () => {
       expect(playerLine(wrapper).exists()).toBe(false)
     })
 
-    it('③ 照片那一步、⑤ 講魚那一步：空白鍵關掉對話框', async () => {
+    it('③ 照片那一步：點對話框空白處、按空白鍵都不關掉對話框，要點照片才往下（#284 規格修訂 3）；⑤ 講魚那一步：空白鍵關掉對話框', async () => {
       const wrapper = await openToPhotos()
+      const photoCount = dialog(wrapper).findAll('[data-testid="fish-photo"]').length
       await pressSpace()
-      expect(dialog(wrapper).exists()).toBe(false)
+      await clickDialog(wrapper)
+      expect(dialog(wrapper).exists()).toBe(true)
+      expect(dialog(wrapper).findAll('[data-testid="fish-photo"]')).toHaveLength(photoCount)
 
-      await pressSpace()
-      await pressSpace()
-      await pressSpace()
-      await pressSpace()
-      await pressSpace()
       await pick(wrapper, 0)
       expect(npcLine(wrapper)).toBe(SPEECH_A_IRATAY)
       await pressSpace()
@@ -3841,6 +3845,23 @@ describe('Island/Home 地圖頁', () => {
         expect(photos(wrapper)).toHaveLength(0)
       })
 
+      it('#284 網袋在選魚時變空：點空白處、按空白鍵不關對話框，按「好」才結束', async () => {
+        const wrapper = await mountAsking({ net: [2] })
+        await askInIvalino(wrapper, 0)
+        await dialogButton(wrapper, '問別條').trigger('click')
+        await finishTyping()
+        await wrapper.setProps({ net: [] })
+        await finishTyping()
+
+        await clickDialog(wrapper)
+        document.activeElement?.blur?.()
+        await pressSpace()
+        expect(dialog(wrapper).exists()).toBe(true)
+
+        await dialog(wrapper).get('[data-testid="pick-empty-done"]').trigger('click')
+        expect(dialog(wrapper).exists()).toBe(false)
+      })
+
       it('拿出結果不知道、重新取也失敗：回答下方「讀不到網袋，請稍後再試」', async () => {
         const wrapper = await mountAsking({ net: [2] })
         await askInIvalino(wrapper, 0)
@@ -3876,10 +3897,14 @@ describe('Island/Home 地圖頁', () => {
       expect(photos(wrapper).map((p) => p.get('img').attributes('src'))).toEqual(['/k.jpg'])
     })
 
-    it('這個部落有說法：家人的話＋並排「你記的／我們部落說」，沒記寫「還沒記」、多數平手全列', async () => {
+    it('這個部落有說法：家人的話＋並排「你記的／我們部落說」', async () => {
       const wrapper = await mountAsking({
         collection: [
-          { fish_id: 2, number: 1, my: { food_category: 'oyod', processing_method: null } },
+          {
+            fish_id: 2,
+            number: 1,
+            my: { ...WRITTEN_MY, food_category: 'oyod', processing_method: '去魚鱗' },
+          },
         ],
       })
 
@@ -3888,7 +3913,7 @@ describe('Island/Home 地圖頁', () => {
 
       expect(npcLine(wrapper)).toBe(YAYO_SPEECH)
       expect(cells(wrapper, 'food_category')).toEqual(['oyod', 'oyod'])
-      expect(cells(wrapper, 'processing_method')).toEqual(['還沒記', '剝皮'])
+      expect(cells(wrapper, 'processing_method')).toEqual(['去魚鱗', '剝皮'])
     })
 
     it('這一題這個部落沒有有效回答：「我們部落說」寫「還沒有人說」、不出現「改成…」', async () => {
@@ -3906,7 +3931,11 @@ describe('Island/Home 地圖頁', () => {
       const wrapper = await mountAsking({
         island_fish: fish,
         collection: [
-          { fish_id: 2, number: 1, my: { food_category: 'oyod', processing_method: '去魚鱗' } },
+          {
+            fish_id: 2,
+            number: 1,
+            my: { ...WRITTEN_MY, food_category: 'oyod', processing_method: '去魚鱗' },
+          },
         ],
       })
 
@@ -3920,7 +3949,11 @@ describe('Island/Home 地圖頁', () => {
     it('在自己的部落、自己記的不在多數裡：「改成 {選項}」把自己的記錄改成多數；「維持我的」收起來', async () => {
       const wrapper = await mountAsking({
         collection: [
-          { fish_id: 2, number: 1, my: { food_category: 'rahet', processing_method: '去魚鱗' } },
+          {
+            fish_id: 2,
+            number: 1,
+            my: { ...WRITTEN_MY, food_category: 'rahet', processing_method: '去魚鱗' },
+          },
         ],
       })
       await openPhotos('yayo')
@@ -3946,7 +3979,7 @@ describe('Island/Home 地圖頁', () => {
 
     it('「改成…」被限流：顯示還要等幾秒並倒數，倒數期間「改成…」停用（review 第 1 項）', async () => {
       const wrapper = await mountAsking({
-        collection: [{ fish_id: 2, number: 1, my: { food_category: 'rahet' } }],
+        collection: [{ fish_id: 2, number: 1, my: { ...WRITTEN_MY, food_category: 'rahet' } }],
       })
       await openPhotos('yayo')
       await askFish(wrapper, 0)
@@ -3968,7 +4001,7 @@ describe('Island/Home 地圖頁', () => {
 
     it('「改成…」被拒：顯示伺服器的錯誤訊息（review 第 1 項）', async () => {
       const wrapper = await mountAsking({
-        collection: [{ fish_id: 2, number: 1, my: { food_category: 'rahet' } }],
+        collection: [{ fish_id: 2, number: 1, my: { ...WRITTEN_MY, food_category: 'rahet' } }],
       })
       await openPhotos('yayo')
       await askFish(wrapper, 0)
@@ -4025,13 +4058,13 @@ describe('Island/Home 地圖頁', () => {
       expect(wrapper.get('[data-testid="record-panel"]').text()).toContain('記到 yayo（椰油）')
     })
 
-    it('#247 網袋裡的魚還不在圖鑑（上線前留下的）：沒有「打開圖鑑寫」，並排用空的記錄、不載入（AC 9）', async () => {
+    it('#247 網袋裡的魚還不在圖鑑（上線前留下的）：沒有「打開圖鑑寫」；#284 起家人先請玩家寫，不載入記錄（AC 9）', async () => {
       const wrapper = await mountAsking({ ...KNOWN_K, net: [1] })
       await openPhotos('yayo')
       await askFish(wrapper, 0)
 
       expect(dialog(wrapper).find('[data-testid="record-asked"]').exists()).toBe(false)
-      expect(cells(wrapper, 'food_category')).toEqual(['還沒記', 'oyod'])
+      expect(npcLine(wrapper)).toBe('這條魚你認得嗎？你先說說看，我再告訴你我們部落怎麼說。')
       expect(inertia.reload).not.toHaveBeenCalled()
     })
 
@@ -4073,10 +4106,312 @@ describe('Island/Home 地圖頁', () => {
       await flushPromises()
     }
 
+    describe('#284 先記自己的才能問家人', () => {
+      const WRITE_LINE = '這條魚你認得嗎？你先說說看，我再告訴你我們部落怎麼說。'
+      const WRITE_HINT = '你說的會記進你的圖鑑。不知道就選「我不知道」。'
+      // 魚A（編號 2）自己部落只寫了叫法與處理方式；魚B 三題都寫好了
+      const PARTLY_WRITTEN = [
+        { fish_id: 2, number: 1, my: { ...WRITTEN_MY, food_category: null } },
+        { fish_id: 14, number: 2, my: WRITTEN_MY },
+      ]
+      const questionsOf = (answers) =>
+        ['name', 'food_category', 'processing_method'].map((key) => ({
+          key,
+          options: [WRITTEN_MY[key]],
+          my_answer: answers[key] ?? null,
+        }))
+      const FILLED = questionsOf(WRITTEN_MY)
+      const MISSING_CATEGORY = questionsOf({ ...WRITTEN_MY, food_category: null })
+      const deletes = () => inertia.delete.mock.calls
+      const writeButton = (wrapper) => dialog(wrapper).find('[data-testid="write-first"]')
+      const panelOf = (wrapper) => wrapper.find('[data-testid="record-panel"]')
+      const askPartly = async (tribe = 'yayo') => {
+        const wrapper = await mountAsking({ collection: PARTLY_WRITTEN })
+        await openPhotos(tribe)
+        await askFish(wrapper, 0)
+        return wrapper
+      }
+      /** 最近一次 partial reload 的設定（只取記錄的三題，帶這條魚的編號） */
+      const lastReload = () => inertia.reload.mock.calls.at(-1)[0]
+      const closePanel = (wrapper) =>
+        panelOf(wrapper).get('button[aria-label="關閉"]').trigger('click')
+
+      it.each([
+        ['自己的部落', 'yayo'],
+        ['別的部落', 'ivalino'],
+      ])(
+        'AC 1 三題沒有都答（%s）：家人說「這條魚你認得嗎？你先說說看…」＋小字＋「說說看」，不回答、不並排、不拿出網袋一格',
+        async (_label, tribe) => {
+          const wrapper = await askPartly(tribe)
+
+          expect(npcLine(wrapper)).toBe(WRITE_LINE)
+          expect(dialog(wrapper).get('[data-testid="write-hint"]').text()).toBe(WRITE_HINT)
+          expect(writeButton(wrapper).text()).toBe('說說看')
+          expect(dialog(wrapper).find('[data-testid="comparison"]').exists()).toBe(false)
+          expect(deletes()).toHaveLength(0)
+        }
+      )
+
+      it('AC 2 按「說說看」重新取三題，沒有都答就打開記錄視窗（記到自己的部落）；補齊關窗後重新取，家人回答並拿出一格', async () => {
+        const wrapper = await askPartly('ivalino')
+
+        await writeButton(wrapper).trigger('click')
+        expect(lastReload().data).toEqual({ record_fish: 2 })
+        expect(lastReload().only).toEqual(['record_questions'])
+        await reloadReturns(wrapper, MISSING_CATEGORY)
+        expect(panelOf(wrapper).text()).toContain('記到 yayo（椰油）')
+
+        await closePanel(wrapper)
+        expect(lastReload().data).toEqual({ record_fish: 2 })
+        await reloadReturns(wrapper, FILLED)
+        await finishTyping()
+
+        expect(panelOf(wrapper).exists()).toBe(false)
+        expect(npcLine(wrapper)).toContain('我不知道這條魚')
+        expect(deletes()).toHaveLength(1)
+        expect(deletes()[0][0]).toBe('/island/net/2')
+      })
+
+      it('AC 2 沒補齊就關窗：回到「這條魚你認得嗎？你先說說看…」與「說說看」，不回答、魚留在網袋', async () => {
+        const wrapper = await askPartly()
+        await writeButton(wrapper).trigger('click')
+        await reloadReturns(wrapper, MISSING_CATEGORY)
+
+        await closePanel(wrapper)
+        await reloadReturns(wrapper, MISSING_CATEGORY)
+        await finishTyping()
+
+        expect(panelOf(wrapper).exists()).toBe(false)
+        expect(npcLine(wrapper)).toBe(WRITE_LINE)
+        expect(writeButton(wrapper).attributes('disabled')).toBeUndefined()
+        expect(deletes()).toHaveLength(0)
+      })
+
+      it('AC 2 逐題「不改」跳過、圖鑑清單是舊的但後端已齊：重新取到齊了，關窗後就回答', async () => {
+        const wrapper = await askPartly()
+        await writeButton(wrapper).trigger('click')
+        await reloadReturns(wrapper, MISSING_CATEGORY)
+
+        await closePanel(wrapper)
+        await reloadReturns(wrapper, FILLED)
+        await finishTyping()
+
+        expect(npcLine(wrapper)).toBe(YAYO_SPEECH)
+        expect(deletes()).toHaveLength(1)
+      })
+
+      it('AC 2 按「說說看」時後端已經齊了（例如另一個分頁寫完）：不開視窗，直接回答', async () => {
+        const wrapper = await askPartly()
+
+        await writeButton(wrapper).trigger('click')
+        await reloadReturns(wrapper, FILLED)
+        await finishTyping()
+
+        expect(panelOf(wrapper).exists()).toBe(false)
+        expect(npcLine(wrapper)).toBe(YAYO_SPEECH)
+        expect(deletes()).toHaveLength(1)
+      })
+
+      it('AC 2 重新取失敗：寫「讀不到你的記錄。」＋「再試一次」，不開視窗、不回答、不拿魚；再試一次成功後繼續', async () => {
+        const wrapper = await askPartly()
+
+        await writeButton(wrapper).trigger('click')
+        lastReload().onFinish()
+        await flushPromises()
+        await finishTyping()
+
+        expect(npcLine(wrapper)).toBe('讀不到你的記錄。')
+        expect(dialog(wrapper).find('[data-testid="write-hint"]').exists()).toBe(false)
+        expect(writeButton(wrapper).text()).toBe('再試一次')
+        expect(panelOf(wrapper).exists()).toBe(false)
+        expect(deletes()).toHaveLength(0)
+
+        await writeButton(wrapper).trigger('click')
+        await reloadReturns(wrapper, FILLED)
+        await finishTyping()
+
+        expect(npcLine(wrapper)).toBe(YAYO_SPEECH)
+        expect(deletes()).toHaveLength(1)
+      })
+
+      it('AC 2 這條魚已不在（取回的三題是空的，例如被軟刪除）：同樣讀不到，不回答、不拿魚，可以「問別條」', async () => {
+        const wrapper = await askPartly()
+
+        await writeButton(wrapper).trigger('click')
+        await reloadReturns(wrapper, null)
+        await finishTyping()
+
+        expect(npcLine(wrapper)).toBe('讀不到你的記錄。')
+        expect(deletes()).toHaveLength(0)
+        expect(dialogButton(wrapper, '問別條').exists()).toBe(true)
+      })
+
+      it('AC 2 網袋的活魚不在圖鑑清單：照樣請玩家先寫，補齊後可以回答（不依賴圖鑑）', async () => {
+        const wrapper = await mountAsking({ ...KNOWN_K, net: [1], collection: [] })
+        await openPhotos('yayo')
+        await askFish(wrapper, 0)
+        expect(npcLine(wrapper)).toBe(WRITE_LINE)
+
+        await writeButton(wrapper).trigger('click')
+        expect(lastReload().data).toEqual({ record_fish: 1 })
+        await reloadReturns(wrapper, MISSING_CATEGORY)
+        await closePanel(wrapper)
+        await reloadReturns(wrapper, FILLED)
+        await finishTyping()
+
+        expect(npcLine(wrapper)).toBe('魚K 在 yayo 的話')
+        expect(deletes()[0][0]).toBe('/island/net/1')
+      })
+
+      it('重新取到一半按了「問別條」再問別條魚：晚到的結果丟掉，不回答、不重複拿魚', async () => {
+        const wrapper = await askPartly()
+        await writeButton(wrapper).trigger('click')
+        const late = lastReload()
+
+        await dialogButton(wrapper, '問別條').trigger('click')
+        await finishTyping()
+        await askFish(wrapper, 1)
+        expect(deletes()).toHaveLength(1)
+        expect(deletes()[0][0]).toBe('/island/net/14')
+
+        await wrapper.setProps({ record_questions: FILLED })
+        late.onSuccess()
+        late.onFinish()
+        await flushPromises()
+
+        expect(deletes()).toHaveLength(1)
+        expect(panelOf(wrapper).exists()).toBe(false)
+      })
+
+      it('AC 3 三題都有答（「我不知道」也算有答）：沒有多一句話，直接回答', async () => {
+        const unknown = {
+          name: '我不知道',
+          food_category: '我不知道',
+          processing_method: '我不知道',
+        }
+        const wrapper = await mountAsking({
+          collection: [{ fish_id: 2, number: 1, my: unknown }],
+          net: [2],
+        })
+        await openPhotos('yayo')
+        await askFish(wrapper, 0)
+
+        expect(npcLine(wrapper)).toBe(YAYO_SPEECH)
+        expect(writeButton(wrapper).exists()).toBe(false)
+      })
+
+      it('AC 3 空字串與 null 算沒答：請玩家先寫', async () => {
+        const wrapper = await mountAsking({
+          collection: [
+            {
+              fish_id: 2,
+              number: 1,
+              my: { name: '', food_category: null, processing_method: '剝皮' },
+            },
+          ],
+          net: [2],
+        })
+        await openPhotos('yayo')
+        await askFish(wrapper, 0)
+
+        expect(npcLine(wrapper)).toBe(WRITE_LINE)
+      })
+
+      it.each([
+        ['未齊', MISSING_CATEGORY],
+        ['已齊', FILLED],
+      ])(
+        '按「問別條」後、還沒點下一條魚時舊的重新取回來（%s）：不開記錄視窗、不回答、不拿魚',
+        async (_label, questions) => {
+          const wrapper = await askPartly()
+          await writeButton(wrapper).trigger('click')
+          const late = lastReload()
+
+          await dialogButton(wrapper, '問別條').trigger('click')
+          await finishTyping()
+          await wrapper.setProps({ record_questions: questions })
+          late.onSuccess()
+          late.onFinish()
+          await flushPromises()
+
+          expect(panelOf(wrapper).exists()).toBe(false)
+          expect(deletes()).toHaveLength(0)
+        }
+      )
+
+      it('這一步點對話框空白處或按空白鍵：不做事、不關掉對話框，要按「說說看」或「問別條」才往下（規格修訂 3）', async () => {
+        const wrapper = await askPartly()
+        await finishTyping()
+        inertia.reload.mockClear()
+
+        await clickDialog(wrapper)
+        document.activeElement?.blur?.()
+        await pressSpace()
+
+        expect(dialog(wrapper).exists()).toBe(true)
+        expect(npcLine(wrapper)).toBe(WRITE_LINE)
+        expect(inertia.reload).not.toHaveBeenCalled()
+        expect(deletes()).toHaveLength(0)
+      })
+
+      it('這一步檢查中、記錄視窗開著時、讀不到記錄時點空白處或按空白鍵：不再取、不關掉對話框', async () => {
+        const wrapper = await askPartly()
+        await writeButton(wrapper).trigger('click')
+        expect(inertia.reload).toHaveBeenCalledTimes(1)
+
+        await clickDialog(wrapper)
+        await pressSpace()
+        expect(inertia.reload).toHaveBeenCalledTimes(1)
+        expect(dialog(wrapper).exists()).toBe(true)
+
+        await reloadReturns(wrapper, MISSING_CATEGORY)
+        await pressSpace()
+        expect(inertia.reload).toHaveBeenCalledTimes(1)
+        expect(panelOf(wrapper).exists()).toBe(true)
+        expect(dialog(wrapper).exists()).toBe(true)
+        await closePanel(wrapper)
+        lastReload().onFinish()
+        await flushPromises()
+        await finishTyping()
+        expect(npcLine(wrapper)).toBe('讀不到你的記錄。')
+
+        inertia.reload.mockClear()
+        await clickDialog(wrapper)
+        expect(inertia.reload).not.toHaveBeenCalled()
+        expect(dialog(wrapper).exists()).toBe(true)
+      })
+
+      it('AC 4 報讀軟體念這句與小字，「說說看」是按鈕；沒補齊關窗後焦點回到「說說看」', async () => {
+        const wrapper = await mountAsking({ collection: PARTLY_WRITTEN })
+        await openPhotos('yayo')
+        await askFish(wrapper, 0)
+        expect(wrapper.get('[data-testid="line-for-reader"]').text()).toBe(
+          `${WRITE_LINE} ${WRITE_HINT}`
+        )
+        expect(writeButton(wrapper).element.tagName).toBe('BUTTON')
+
+        await writeButton(wrapper).trigger('click')
+        await reloadReturns(wrapper, MISSING_CATEGORY)
+        await closePanel(wrapper)
+        await reloadReturns(wrapper, MISSING_CATEGORY)
+
+        expect(document.activeElement).toBe(writeButton(wrapper).element)
+
+        await writeButton(wrapper).trigger('click')
+        await reloadReturns(wrapper, MISSING_CATEGORY)
+        await closePanel(wrapper)
+        await reloadReturns(wrapper, FILLED)
+        await finishTyping()
+
+        expect(document.activeElement).toBe(wrapper.get('[data-testid="line-for-reader"]').element)
+        expect(wrapper.get('[data-testid="line-for-reader"]').text()).toBe(YAYO_SPEECH)
+      })
+    })
+
     it('「改成…」送出後換問另一條魚，前一條的錯誤才回來：不顯示在新的魚（再審三第 2 項）', async () => {
       const wrapper = await mountAsking({
         collection: [
-          { fish_id: 2, number: 1, my: { food_category: 'rahet' } },
+          { fish_id: 2, number: 1, my: { ...WRITTEN_MY, food_category: 'rahet' } },
           { fish_id: 14, number: 2, my: {} },
         ],
       })
@@ -4115,7 +4450,7 @@ describe('Island/Home 地圖頁', () => {
     it('換問另一條魚：不沿用前一條「改成…」的錯誤訊息（再審第 2 項）', async () => {
       const wrapper = await mountAsking({
         collection: [
-          { fish_id: 2, number: 1, my: { food_category: 'rahet' } },
+          { fish_id: 2, number: 1, my: { ...WRITTEN_MY, food_category: 'rahet' } },
           { fish_id: 14, number: 2, my: {} },
         ],
       })
@@ -4150,7 +4485,7 @@ describe('Island/Home 地圖頁', () => {
       const wrapper = await mountAsking({
         fish_speech: speech,
         island_fish: fish,
-        collection: [{ fish_id: 2, number: 1, my: { food_category: 'rahet' } }],
+        collection: [{ fish_id: 2, number: 1, my: { ...WRITTEN_MY, food_category: 'rahet' } }],
       })
 
       await openPhotos('iratay')
@@ -5433,7 +5768,7 @@ describe('Island/Home 地圖頁', () => {
     })
 
     it('AC 4 圖鑑標題：第一行「<角色名> 的圖鑑」、第二行「自己的部落・已收集 N 條・完成 M 條」（#254 規格修訂 1）', async () => {
-      const wrapper = await mountPage({ collection: COLLECTION_A_B })
+      const wrapper = await mountPage({ collection: COLLECTION_A_B_UNWRITTEN })
 
       await bookIcon(wrapper).trigger('click')
 

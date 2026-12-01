@@ -16,8 +16,14 @@
   <div>
     <!-- 螢幕報讀器只讀這一行的整句（規格修訂 3）。這一行一直都在、對話框沒開時是空的，
          打開後換成第一句，報讀器才會讀到（live region 要先存在，內容改變才會報讀） -->
-    <p data-testid="line-for-reader" class="sr-only" aria-live="polite">
-      {{ active && open ? line : '' }}
+    <p
+      ref="readerLine"
+      data-testid="line-for-reader"
+      tabindex="-1"
+      class="sr-only"
+      aria-live="polite"
+    >
+      {{ active && open ? readerText : '' }}
     </p>
     <!-- #238：above 是放在橫條／對話框上方的東西（地圖來源小字），對話出現時不被蓋住 -->
     <div
@@ -73,6 +79,15 @@
               :class="lineClass"
             >
               {{ shownLine }}
+            </p>
+
+            <p
+              v-if="writeHint && !typing"
+              data-testid="write-hint"
+              aria-hidden="true"
+              class="mt-1 text-elder-aux text-island-muted"
+            >
+              {{ writeHint }}
             </p>
 
             <!-- #232 找到的那條魚：照片跟著這一句出現；#247 照片下一行是記進圖鑑的結果。
@@ -133,6 +148,17 @@
                 :heard="heard"
                 @pick="ask"
               />
+              <!-- #284 網袋在選魚時變空：沒有照片可選，點空白處與空白鍵又不動作，用這顆按鈕結束對話 -->
+              <div v-if="step === STEPS.pick && fish.length === 0" class="mt-3">
+                <button
+                  type="button"
+                  data-testid="pick-empty-done"
+                  :class="actionButton"
+                  @click="emit('activate')"
+                >
+                  好
+                </button>
+              </div>
               <table
                 v-if="step === STEPS.answer && answer?.rows"
                 data-testid="comparison"
@@ -200,6 +226,27 @@
                     維持我的
                   </button>
                 </div>
+              </div>
+              <div v-if="step === STEPS.write" class="mt-3 flex flex-wrap gap-2">
+                <button
+                  ref="writeButton"
+                  type="button"
+                  data-testid="write-first"
+                  :disabled="writeStatus === 'checking' || writeStatus === 'writing'"
+                  :class="[actionButton, 'disabled:opacity-50']"
+                  @click="emit('write')"
+                >
+                  {{ writeStatus === 'failed' ? '再試一次' : '說說看' }}
+                </button>
+                <button
+                  v-if="fish.length > 0"
+                  type="button"
+                  data-testid="ask-another"
+                  :class="actionButton"
+                  @click="skipWrite"
+                >
+                  問別條
+                </button>
               </div>
               <div v-if="step === STEPS.answer && askedFish" class="mt-3 flex flex-wrap gap-2">
                 <button
@@ -409,6 +456,10 @@ const props = defineProps({
   answer: { type: Object, default: null },
   // #243 問完家人後網袋變空了（#247 拿出確定成功、取回的網袋是空的）
   netEmptied: { type: Boolean, default: false },
+  // #284 被問的魚在自己部落三題都有答（不是的話家人先請玩家寫）；writeStatus 是「先寫」那一步的狀態：
+  // checking 重新取記錄中、writing 記錄視窗開著、incomplete 沒補齊、failed 讀不到記錄、null 還沒按
+  askedWritten: { type: Boolean, default: true },
+  writeStatus: { type: String, default: null },
   // #243 在叔叔旁邊（不在水邊）；uncleTalk 叔叔說的幾句 { key, lines }（沒在跟叔叔說話為 null）
   uncleNear: { type: Boolean, default: false },
   uncleTalk: { type: Object, default: null },
@@ -423,6 +474,8 @@ const emit = defineEmits([
   'beach-action',
   'change',
   'record',
+  'write',
+  'write-cancel',
   'grab',
   'hook',
   'reel-end',
@@ -431,6 +484,11 @@ const emit = defineEmits([
 
 // 玩家問「這是什麼？」的族語
 const ASK = 'ikongo o ya?'
+// #284 自己部落這條魚三題沒有都答：家人先請玩家寫，寫完才回答
+const WRITE_FIRST = '這條魚你認得嗎？你先說說看，我再告訴你我們部落怎麼說。'
+// 句子下面的小字：說明說的會記進圖鑑、不知道也可以
+const WRITE_HINT = '你說的會記進你的圖鑑。不知道就選「我不知道」。'
+const WRITE_UNREADABLE = '讀不到你的記錄。'
 // #243 家人打完招呼的閒聊（原 #237）：③ 家人問、④ 玩家依網袋與圖鑑回答、⑤ 家人接話
 const CHAT = '今天海很平靜，你去過海邊了嗎？'
 const REPLY = {
@@ -482,6 +540,7 @@ const STEPS = {
   netEmptied: 'netEmptied',
   pick: 'pick',
   ask: 'ask',
+  write: 'write',
   answer: 'answer',
   found: 'found',
   empty: 'empty',
@@ -532,7 +591,9 @@ const askedFish = computed(() =>
   askedId.value !== null && props.asked?.id === askedId.value ? props.asked : null
 )
 const showsAskedPhoto = computed(
-  () => askedFish.value !== null && (step.value === STEPS.ask || step.value === STEPS.answer)
+  () =>
+    askedFish.value !== null &&
+    (step.value === STEPS.ask || step.value === STEPS.write || step.value === STEPS.answer)
 )
 const detailOpen = ref(false)
 // 「維持我的」收起來的題目（換一條魚問就重來）
@@ -550,6 +611,8 @@ const whoSaidButton = ref(null)
 
 // 這一步的那一句：①④ 玩家說、②③⑤ 家人說
 // #247 規格修訂 1：海邊「這條要帶回去嗎？」與選了之後的話是玩家自己對自己說
+// 這些步驟的動作都是下面的按鈕（選魚照片、說說看／問別條），沒有「按一下往下」
+const BUTTON_STEPS = [STEPS.pick, STEPS.write]
 const PLAYER_STEPS = [STEPS.greet, STEPS.ask, STEPS.reply, STEPS.uncleAsk, STEPS.result]
 const isPlayerStep = computed(() => PLAYER_STEPS.includes(step.value))
 // 說話的人：家人是這一件的稱呼；叔叔的教學與再聊是「釣魚的叔叔」，找到魚、沒有魚是旁白
@@ -577,6 +640,8 @@ const line = computed(() => {
       return NET_EMPTIED
     case STEPS.ask:
       return ASK
+    case STEPS.write:
+      return props.writeStatus === 'failed' ? WRITE_UNREADABLE : WRITE_FIRST
     case STEPS.answer:
       return props.answer?.line ?? ''
     case STEPS.result:
@@ -587,6 +652,13 @@ const line = computed(() => {
       return BEACH_LINES[step.value]
   }
 })
+// #284 先說這一步的小字（讀不到記錄時不顯示）；報讀區把句子與小字一起念
+const writeHint = computed(() =>
+  step.value === STEPS.write && props.writeStatus !== 'failed' ? WRITE_HINT : ''
+)
+const readerText = computed(() =>
+  writeHint.value ? `${line.value} ${writeHint.value}` : line.value
+)
 const lineClass = computed(() => {
   if (isPlayerStep.value) return 'text-elder-name font-extrabold'
   return step.value === STEPS.answer ? 'text-elder-body' : 'text-elder-body font-bold'
@@ -656,6 +728,7 @@ const NEXT_STEP = {
 // #247 回答之後網袋空了（拿出確定成功）：家人接著說網袋空了，再按一下才關掉
 function stepAfter(current) {
   if (current === STEPS.reply) return props.fish.length ? STEPS.pick : STEPS.noFish
+  if (current === STEPS.ask && !props.askedWritten) return STEPS.write
   if (current === STEPS.answer && props.netEmptied) return STEPS.netEmptied
   return NEXT_STEP[current] ?? null
 }
@@ -678,6 +751,8 @@ function next() {
     return
   }
   if (nextLineInStep()) return
+  // #284 選魚、先說說看：要按按鈕才往下；點空白處、按空白鍵不做事，對話框不關（字還在跑時上面已先整句顯示）
+  if (BUTTON_STEPS.includes(step.value)) return
   const following = stepAfter(step.value)
   if (!following) {
     emit('activate')
@@ -701,7 +776,32 @@ const hookButton = ref(null)
 function focusHook() {
   hookButton.value?.focus()
 }
-defineExpose({ next, focusCast, focusHook })
+
+// #284 Home 確認三題都有答了：接到家人的回答（已按「問別條」離開這一步就不接）（同 next() 從 ④ 換到 ⑤，發一次 answered）
+function goAnswer() {
+  if (step.value !== STEPS.write) return
+  step.value = STEPS.answer
+  emit('answered', askedId.value)
+  // 補齊關窗後焦點移到家人的回答（報讀區），報讀軟體念出這一句
+  nextTick(() => readerLine.value?.focus())
+}
+const readerLine = ref(null)
+// 離開「先寫」這一步：還沒回來的重新取作廢
+function skipWrite() {
+  emit('write-cancel')
+  step.value = STEPS.pick
+}
+const writeButton = ref(null)
+// 關掉記錄視窗後沒補齊、或讀不到：焦點回到按鈕
+watch(
+  () => props.writeStatus,
+  async (status) => {
+    if (status !== 'incomplete' && status !== 'failed') return
+    await nextTick()
+    writeButton.value?.focus()
+  }
+)
+defineExpose({ next, focusCast, focusHook, goAnswer })
 
 // 關掉對話框或換到別的地方：下次從 ① 重新開始。
 // 各值分開比對：caught 會跟著網袋、圖鑑重新算出新的物件，只有 key 換了才是換內容（#243）
