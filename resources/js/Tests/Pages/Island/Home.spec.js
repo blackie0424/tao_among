@@ -4863,7 +4863,11 @@ describe('Island/Home 地圖頁', () => {
         sceneOptions().onCastLate()
         await flushPromises()
 
-        await holdBait()
+        // 結果橫條的按鈕不能按、空白鍵不做事（AC 6），去點旁邊那隻寄居蟹
+        sceneOptions().onCrabChange(true)
+        sceneOptions().onCrabTap()
+        sceneOptions().onCrabChange(false)
+        await flushPromises()
 
         expect(prompt(wrapper).text()).not.toContain('魚跑掉了')
         expect(prompt(wrapper).text()).toContain('手上有一隻寄居蟹')
@@ -5058,7 +5062,7 @@ describe('Island/Home 地圖頁', () => {
         await flushPromises()
       }
 
-      it('拉竿太慢：結果提示不被寄居蟹橫條蓋住，焦點在結果橫條；按空白鍵抓旁邊那隻、提示消失、可以再甩', async () => {
+      it('拉竿太慢：結果提示不被寄居蟹橫條蓋住，焦點在結果橫條；按鈕不能按，空白鍵不做事（AC 6）', async () => {
         const wrapper = await mountPage()
         await castWithBait()
         await nearCrab(true)
@@ -5073,15 +5077,13 @@ describe('Island/Home 地圖頁', () => {
         expect(document.activeElement).toBe(prompt(wrapper).element)
 
         await pressSpace()
-        expect(scene.grabCrab).toHaveBeenCalledTimes(2)
-        expect(prompt(wrapper).text()).not.toContain('魚跑掉了')
-        expect(castButton(wrapper).text()).toBe('釣魚')
-        await pressSpace()
-        expect(scene.cast).toHaveBeenCalledTimes(2)
+        expect(scene.grabCrab).toHaveBeenCalledTimes(1)
+        expect(scene.cast).toHaveBeenCalledTimes(1)
+        expect(prompt(wrapper).text()).toContain('魚跑掉了')
       })
 
-      it('結果提示顯示時點旁邊那隻寄居蟹也是抓', async () => {
-        await mountPage()
+      it('結果提示顯示時點旁邊那隻寄居蟹是抓（AC 6：旁邊那一隻且沒有餌）；抓到後提示消失、空白鍵再甩', async () => {
+        const wrapper = await mountPage()
         await castWithBait()
         await nearCrab(true)
         await bite()
@@ -5093,6 +5095,10 @@ describe('Island/Home 地圖頁', () => {
         await flushPromises()
 
         expect(scene.grabCrab).toHaveBeenCalledTimes(2)
+        expect(prompt(wrapper).text()).not.toContain('魚跑掉了')
+        expect(castButton(wrapper).text()).toBe('釣魚')
+        await pressSpace()
+        expect(scene.cast).toHaveBeenCalledTimes(2)
       })
 
       it('線斷：結果提示與焦點照樣在結果橫條', async () => {

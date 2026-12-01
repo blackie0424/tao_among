@@ -748,7 +748,7 @@ const showsCrab = computed(
     !(bait.value && reachedBeach.value !== null) &&
     !crabBesideBeachResult.value
 )
-// 旁邊那隻抓得到：寄居蟹橫條上、或結果提示蓋過寄居蟹橫條時（再抓一隻試試），沒有餌、沒在甩竿、沒有家人
+// 點旁邊那隻抓得到（AC 6：旁邊那一隻且沒有餌）：寄居蟹橫條上、或結果提示蓋過寄居蟹橫條時，沒在甩竿、沒有家人
 const crabGrabbable = computed(
   () =>
     (showsCrab.value || crabBesideBeachResult.value) &&
@@ -945,7 +945,7 @@ function changeToMajority({ question, value }) {
 }
 
 // 空白鍵做目前橫條的主要按鈕（#241 AC 6）：寄居蟹橫條是抓（有餌時沒有按鈕、不做事）；
-// 結果提示的「先抓寄居蟹當餌」不能按，旁邊有寄居蟹時空白鍵抓那一隻
+// 結果提示的「先抓寄居蟹當餌」不能按，空白鍵不做事（旁邊的寄居蟹用點的抓，宮城第 2 步再審）
 function toggleDialog() {
   if (uncleTalk.value !== null) {
     dialogOpen.value = false
@@ -953,7 +953,7 @@ function toggleDialog() {
     dialogOpen.value = !dialogOpen.value
   } else if (dialogOpen.value && (showsCrab.value || reachedBeach.value !== null)) {
     dialogOpen.value = false
-  } else if (showsCrab.value || crabGrabbable.value) {
+  } else if (showsCrab.value) {
     grabCrab()
   } else if (reachedBeach.value !== null) {
     // 網袋滿了不甩竿（#243 AC 5）；沒有餌不甩竿（#241 AC 7）；有魚上鉤時是拉竿（#241 AC 10）
