@@ -203,7 +203,7 @@ it('#232 圖鑑只有自己角色的；沒收集過是空的', function () {
 
 // AC 9、11：家人說的話依部落、魚編號給
 
-it('#232 fish_speech：每個部落每條魚的家人說的話與有沒有說法，和地點清單的那一筆相同', function () {
+it('#232 fish_speech：每個部落每條魚有沒有說法（#285 起不帶家人說的話）', function () {
     $fish = Fish::factory()->create(['id' => 1, 'name' => '魚A']);
     FishTribeResponse::create(['user_id' => User::factory()->create()->id, 'fish_id' => 1, 'tribe' => 'iratay', 'food_category' => 'oyod', 'processing_method' => '去魚鱗']);
     Fish::factory()->create(['id' => 2])->delete();
@@ -212,14 +212,8 @@ it('#232 fish_speech：每個部落每條魚的家人說的話與有沒有說法
 
     expect(array_keys($speech))->toEqualCanonicalizing(config('fish_options.tribes'))
         ->and(array_keys($speech['iratay']))->toBe([1])
-        ->and($speech['iratay'][1])->toBe([
-            'speech' => '這是 魚A。我們 iratay 多數人說它是 oyod；多數人說抓回來去魚鱗吃。',
-            'has_detail' => true,
-        ])
-        ->and($speech['yayo'][1])->toBe([
-            'speech' => '這是 魚A。我們 yayo 還沒有分類的答案；怎麼處理還沒有答案。',
-            'has_detail' => false,
-        ]);
+        ->and($speech['iratay'][1])->toBe(['has_detail' => true])
+        ->and($speech['yayo'][1])->toBe(['has_detail' => false]);
 });
 
 // AC 5：記錄視窗的三題（延後載入）
