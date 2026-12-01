@@ -239,4 +239,23 @@ describe('魚島角色設定頁', () => {
     expect(removedHandlers).toEqual(['invalid'])
     expect(vi.getTimerCount()).toBe(0)
   })
+
+  describe('#290 換角後標題取得焦點', () => {
+    it('帶 just_left：標題可聚焦（tabindex=-1）且實際取得焦點', () => {
+      const wrapper = mount(Character, {
+        attachTo: document.body,
+        props: { tribes: ['yayo', 'iraraley'], name_max_length: 20, just_left: true },
+      })
+
+      const heading = wrapper.get('h1')
+      expect(heading.attributes('tabindex')).toBe('-1')
+      expect(document.activeElement).toBe(heading.element)
+    })
+
+    it('其他入口（第一次進魚島、被導來）不移動焦點', () => {
+      mountPage()
+
+      expect(document.activeElement).toBe(document.body)
+    })
+  })
 })

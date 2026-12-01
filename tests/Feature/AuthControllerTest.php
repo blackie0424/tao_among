@@ -63,3 +63,14 @@ it('帳號不存在時回傳錯誤訊息', function () {
     $response->assertSessionHasErrors('email');
     $this->assertGuest();
 });
+
+it('登出後不再是登入狀態並回首頁，記住登入的 token 換新', function () {
+    $user = User::factory()->admin()->create();
+    $user->setRememberToken('old-remember-token');
+    $user->save();
+
+    $this->actingAs($user)->post('/logout')->assertRedirect('/');
+
+    $this->assertGuest();
+    expect($user->fresh()->getRememberToken())->not->toBe('old-remember-token');
+});
