@@ -142,7 +142,7 @@
                   <tr>
                     <th scope="col"><span class="sr-only">題目</span></th>
                     <th scope="col" class="text-left text-island-muted">你記的</th>
-                    <th scope="col" class="text-left text-island-muted">這裡多數說</th>
+                    <th scope="col" class="text-left text-island-muted">我們部落說</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -210,7 +210,7 @@
                   :class="actionButton"
                   @click="detailOpen = true"
                 >
-                  誰說的？
+                  大家怎麼說
                 </button>
                 <button
                   v-if="answer?.recordLabel"

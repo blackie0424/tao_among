@@ -8,6 +8,10 @@ const TRIBE_CHINESE_NAMES = {
   iranmeilek: '東清',
 }
 
+// #283 使用聲明（建角色頁與「？」說明視窗共用，chung 於 #282 確認原文）
+export const ISLAND_USAGE_NOTICE =
+  '魚島裡的魚類知識屬於各部落，只供認識與學習，請勿用於研究、出版或商業用途。'
+
 // #238 地圖右下一直顯示的來源小字（OpenStreetMap 授權要求地圖上看得到來源；完整來源在「？」）
 export const OSM_CREDIT = '© OpenStreetMap contributors'
 

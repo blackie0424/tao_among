@@ -304,7 +304,6 @@ class FishTribeResponse extends Model
     public static function islandQuestions(int $fishId, string $tribe, string $fishName, int $viewerId): array
     {
         $rows = self::where(['fish_id' => $fishId, 'tribe' => $tribe])->orderBy('created_at')->orderBy('id')->get();
-        $responders = self::islandResponders($rows);
         $mine = $rows->firstWhere('user_id', $viewerId);
         $fixedOptions = [
             'food_category' => self::islandFoodCategories(),
@@ -313,8 +312,8 @@ class FishTribeResponse extends Model
 
         $formalName = $fishName === self::UNNAMED_FISH_NAME ? [] : [$fishName];
 
-        return array_map(function (string $question) use ($rows, $responders, $mine, $fixedOptions, $formalName, $tribe, $fishName) {
-            $result = self::islandResult($rows, $responders, $question, $fixedOptions[$question] ?? $formalName, $tribe);
+        return array_map(function (string $question) use ($rows, $mine, $fixedOptions, $formalName, $tribe, $fishName) {
+            $result = self::islandResult($rows, $question, $fixedOptions[$question] ?? $formalName, $tribe);
             $options = $fixedOptions[$question] ?? self::islandNameOptions($fishName, array_column($result['choices'], 'value'));
 
             return ['key' => $question, 'options' => $options, 'my_answer' => $mine?->{$question}, 'result' => $result];
@@ -335,25 +334,25 @@ class FishTribeResponse extends Model
     }
 
     /**
-     * 一題的結果：選項人數（含訪客、別部落與沒有魚島角色的人）、其中本部落人數、多數與回答者清單。
+     * 一題的結果：選項人數（含訪客、別部落與沒有魚島角色的人）、其中本部落人數、多數（不帶回答者個人資料）。
      * $options 先列出（0 人也列）：固定選項的題目是全部選項，叫法是正式魚名；叫法另列有人答的寫法，人數多者在前。
      * 叫法「我不知道」不是一種寫法（among 魚頁可能送出），不列、不算人數。
      */
-    private static function islandResult($rows, array $responders, string $question, array $options, string $tribe): array
+    private static function islandResult($rows, string $question, array $options, string $tribe): array
     {
         $answered = $rows->filter(fn (self $row) => trim((string) $row->{$question}) !== ''
             && ($question !== 'name' || ! self::sameSpelling($row->name, self::UNNAMED_FISH_NAME)));
         $keyOf = fn (string $value) => $question === 'name' ? self::spellingKey($value) : $value;
         $groups = [];
         foreach ($options as $option) {
-            $groups[$keyOf($option)] = ['value' => $option, 'responders' => []];
+            $groups[$keyOf($option)] = ['value' => $option, 'count' => 0];
         }
         foreach ($answered as $row) {
             $key = $keyOf($row->{$question});
-            $groups[$key] ??= ['value' => trim($row->{$question}), 'responders' => []];
-            $groups[$key]['responders'][] = $responders[$row->id];
+            $groups[$key] ??= ['value' => trim($row->{$question}), 'count' => 0];
+            $groups[$key]['count']++;
         }
-        $choices = array_map(fn (array $group) => [...$group, 'count' => count($group['responders'])], array_values($groups));
+        $choices = array_values($groups);
         if ($question === 'name') {
             // usort 是穩定排序，同人數時保留先出現（最早回答）的順序
             usort($choices, fn ($a, $b) => $b['count'] <=> $a['count']);
@@ -376,25 +375,6 @@ class FishTribeResponse extends Model
         $ranked = collect($choices)->sortByDesc('count')->values();
 
         return $ranked[0]['count'] > ($ranked[1]['count'] ?? 0) ? $ranked[0]['value'] : null;
-    }
-
-    /**
-     * 每一筆回答的回答者：名字取目前的魚島角色（沒有角色為 null，不用 users.name），
-     * 部落取這一筆送出時記下的回答者部落（沒有為 null）。
-     *
-     * @return array<int, array{name: string|null, tribe: string|null, is_guest: bool}> 以回答編號為鍵
-     */
-    private static function islandResponders($rows): array
-    {
-        $userIds = $rows->pluck('user_id')->unique();
-        $characters = IslandCharacter::whereIn('user_id', $userIds)->pluck('name', 'user_id');
-        $guests = User::whereIn('id', $userIds)->where('source', IslandCharacter::GUEST_SOURCE)->pluck('id')->flip();
-
-        return $rows->mapWithKeys(fn (self $row) => [$row->id => [
-            'name' => $characters[$row->user_id] ?? null,
-            'tribe' => $row->respondent_tribe,
-            'is_guest' => isset($guests[$row->user_id]),
-        ]])->all();
     }
 
     /** @return array{food_category: list<string>, processing_method: list<string>} 魚卡結果兩題各自計算的選項（依設定順序） */

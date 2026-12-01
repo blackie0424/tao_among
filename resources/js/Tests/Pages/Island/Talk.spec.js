@@ -104,7 +104,7 @@ describe('Island/Talk NPC 對話（#189）', () => {
     expect(byTestId(mountPage(), 'answer-here').exists()).toBe(false)
   })
 
-  it('至少一題有結果時有「誰說的？」，點了開細節視窗；都沒結果時不顯示', async () => {
+  it('至少一題有結果時有「大家怎麼說」，點了開細節視窗；都沒結果時不顯示', async () => {
     const wrapper = mountPage()
 
     await byTestId(wrapper, 'who-said').trigger('click')
