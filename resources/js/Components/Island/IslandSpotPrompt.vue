@@ -738,6 +738,11 @@ function next() {
     return
   }
   if (nextLineInStep()) return
+  if (step.value === STEPS.write) {
+    // #284 這一步沒有「下一步」：點空白處、按空白鍵＝按主要按鈕，不關掉對話框；檢查中與記錄視窗開著時不做事
+    if (props.writeStatus !== 'checking' && props.writeStatus !== 'writing') emit('write')
+    return
+  }
   const following = stepAfter(step.value)
   if (!following) {
     emit('activate')

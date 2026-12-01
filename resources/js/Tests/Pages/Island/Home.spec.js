@@ -4321,6 +4321,60 @@ describe('Island/Home 地圖頁', () => {
         }
       )
 
+      it('這一步點對話框空白處或按空白鍵＝按「說說看」，不關掉對話框；字還在跑時先整句顯示', async () => {
+        const wrapper = await askPartly()
+
+        await clickDialog(wrapper)
+        expect(dialog(wrapper).exists()).toBe(true)
+        expect(lastReload().data).toEqual({ record_fish: 2 })
+
+        await reloadReturns(wrapper, MISSING_CATEGORY)
+        expect(panelOf(wrapper).exists()).toBe(true)
+        await closePanel(wrapper)
+        await reloadReturns(wrapper, MISSING_CATEGORY)
+        await finishTyping()
+        expect(npcLine(wrapper)).toBe(WRITE_LINE)
+
+        inertia.reload.mockClear()
+        // 焦點在按鈕上時空白鍵是按鈕自己的（瀏覽器原本的行為）；焦點不在對話框裡才由頁面處理
+        document.activeElement?.blur?.()
+        await pressSpace()
+        expect(dialog(wrapper).exists()).toBe(true)
+        expect(inertia.reload).toHaveBeenCalledTimes(1)
+        expect(deletes()).toHaveLength(0)
+      })
+
+      it('這一步檢查中、記錄視窗開著時點空白處或按空白鍵：不做事、不再取、不關掉對話框', async () => {
+        const wrapper = await askPartly()
+        await writeButton(wrapper).trigger('click')
+        expect(inertia.reload).toHaveBeenCalledTimes(1)
+
+        await clickDialog(wrapper)
+        await pressSpace()
+        expect(inertia.reload).toHaveBeenCalledTimes(1)
+        expect(dialog(wrapper).exists()).toBe(true)
+
+        await reloadReturns(wrapper, MISSING_CATEGORY)
+        await pressSpace()
+        expect(inertia.reload).toHaveBeenCalledTimes(1)
+        expect(panelOf(wrapper).exists()).toBe(true)
+        expect(dialog(wrapper).exists()).toBe(true)
+      })
+
+      it('這一步讀不到記錄時點空白處＝「再試一次」', async () => {
+        const wrapper = await askPartly()
+        await writeButton(wrapper).trigger('click')
+        lastReload().onFinish()
+        await flushPromises()
+        await finishTyping()
+        expect(npcLine(wrapper)).toBe('讀不到你的記錄。')
+
+        await clickDialog(wrapper)
+
+        expect(inertia.reload).toHaveBeenCalledTimes(2)
+        expect(dialog(wrapper).exists()).toBe(true)
+      })
+
       it('AC 4 報讀軟體念這句與小字，「說說看」是按鈕；沒補齊關窗後焦點回到「說說看」', async () => {
         const wrapper = await mountAsking({ collection: PARTLY_WRITTEN })
         await openPhotos('yayo')
