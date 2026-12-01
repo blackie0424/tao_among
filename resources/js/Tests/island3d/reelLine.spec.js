@@ -35,8 +35,7 @@ function run(reel, frames) {
 }
 const repeat = (count, frame) => Array.from({ length: count }, () => frame)
 /** 一按一放（每幀 0.1 秒）：收線 +4、放開 -3，力道慢慢往上、停在綠色裡 */
-const alternate = (count) =>
-  Array.from({ length: count }, (_, i) => ({ holding: i % 2 === 0 }))
+const alternate = (count) => Array.from({ length: count }, (_, i) => ({ holding: i % 2 === 0 }))
 
 describe('island3d/reelLine 拉線的力道', () => {
   it('數值：綠色 25～70、釣到 3 秒、線斷 1 秒、脫鉤 2 秒、一幀最多 0.1 秒', () => {
