@@ -1,62 +1,30 @@
-// #232 拿著魚問家人：家人回哪一種（AC 9）、「你記的／這裡多數說」並排（AC 10）。
-// 「有說法」用後端算好的 fish_speech[部落][魚].has_detail（同 #216 的「誰說的？」）；
-// 多數的規則同後端 IslandNpcSpeech::leaders：筆數最多、平手全列（保留傳入順序），處理方式不算「我不知道」
-import { islandTribeLabel } from '@/constants/island'
-
+// #232 拿著魚問家人：「你記的／我們部落說」並排（AC 10）。
+// #285 起家人說的話與右欄的值由後端 family 給（田調→玩家多數→回家問老人家），這裡只負責並排與「改成…」的判斷
 /** 自己沒記的那一題 */
 export const NOT_RECORDED = '還沒記'
-/** 這個部落這一題沒有有效回答 */
+/** 這一題沒有田調也沒有玩家說法 */
 export const NOBODY_SAID = '還沒有人說'
+/** 右欄的值是玩家說的（不是田調）時加在後面的標示 */
+export const FROM_PLAYERS = '（玩家說的）'
 
-const NOWHERE_LINE = '這條魚，全島還沒有人說過它是哪一類、怎麼處理。'
-const COMPARED_QUESTIONS = ['food_category', 'processing_method']
-
-const hasDetail = (fishSpeech, tribe, fishId) => fishSpeech[tribe]?.[fishId]?.has_detail === true
-
-/**
- * 家人的回答：{ kind: known（這個部落有說法）| elsewhere（別的部落有）| nowhere（全島都沒有）, line 家人說的話 }。
- * tribes 是部落設定的順序（列出可以去問的部落時照這個排）
- */
-export function familyAnswer({ fishId, tribe, tribes, fishSpeech }) {
-  if (hasDetail(fishSpeech, tribe, fishId)) {
-    return { kind: 'known', line: fishSpeech[tribe][fishId].speech }
-  }
-  const others = tribes.filter((other) => hasDetail(fishSpeech, other, fishId))
-  if (others.length === 0) {
-    return { kind: 'nowhere', line: NOWHERE_LINE }
-  }
-  return {
-    kind: 'elsewhere',
-    line: `我不知道這條魚。你去問 ${others.map(islandTribeLabel).join('、')}的人看看。`,
-  }
-}
-
-/** 這個部落這一題的多數（筆數最多、平手全列）；處理方式不算「我不知道」 */
-function leadersOf(choices, question, unknown) {
-  const counted = (choices ?? []).filter(
-    (choice) => !(question === 'processing_method' && choice.value === unknown)
-  )
-  if (counted.length === 0) {
-    return []
-  }
-  const top = Math.max(...counted.map((choice) => choice.count))
-  return counted.filter((choice) => choice.count === top).map((choice) => choice.value)
-}
+/** 家人的回答載入中與讀取失敗時家人說的話（#285 AC 6） */
+export const FAMILY_LOADING = '嗯……我想一下。'
+export const FAMILY_FAILED = '我現在想不起來，等一下再問我。'
 
 /**
- * 並排的兩列（分類、處理方式）：{ question, mine 自己記的（沒記為 null）, leaders 這裡的多數（沒有有效回答為空）,
- * differs 自己有記、這裡有多數、而且自己的選擇不在多數裡 }。
- * results 是 island_fish 那條魚的 results（題目 → 部落 → [{ value, count }]）
+ * 並排的兩列（分類、處理方式）：{ question, mine 自己記的（沒記為 null）, values 家人講的值（沒有為空）,
+ * source field 田調｜players 玩家說的｜none 都沒有, differs 自己有記、家人有講、而且自己的選擇不在家人講的值裡 }。
+ * rows 是後端 family 回的 rows
  */
-export function comparisonRows({ my, results, tribe, unknown }) {
-  return COMPARED_QUESTIONS.map((question) => {
+export function comparisonRows({ my, rows }) {
+  return rows.map(({ question, values, source }) => {
     const mine = my?.[question] || null
-    const leaders = leadersOf(results?.[question]?.[tribe], question, unknown)
     return {
       question,
       mine,
-      leaders,
-      differs: mine !== null && leaders.length > 0 && !leaders.includes(mine),
+      values,
+      source,
+      differs: mine !== null && values.length > 0 && !values.includes(mine),
     }
   })
 }

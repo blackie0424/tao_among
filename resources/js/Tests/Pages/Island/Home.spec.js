@@ -96,32 +96,37 @@ const ISLAND_FISH = [
     results: { food_category: {}, processing_method: {} },
   },
 ]
-const SPEECH_A_IRATAY = '這是 魚A。我們 iratay 多數人說它是 oyod；怎麼處理還沒有答案。'
-const SPEECH_UNNAMED_IRATAY =
-  '這是 這條還沒有名字的魚。我們 iratay 還沒有分類的答案；怎麼處理還沒有答案。'
-const SPEECH_A_IVALINO = '這是 魚A。我們 ivalino 還沒有分類的答案；怎麼處理還沒有答案。'
-// #232：家人說的話依部落、魚編號給（fish_speech）；#216 的對話改成問玩家自己的魚（手上＋圖鑑）
-const NOWHERE_LINE = '這條魚，全島還沒有人說過它是哪一類、怎麼處理。'
+const SPEECH_A_IRATAY = '這是 魚A。我們 iratay 的記錄，它是 oyod；怎麼處理我也不清楚。'
+// #285：家人說的話與右欄的值由後端 family 給（依部落、魚編號）；沒列的魚＝都沒有（請回家問老人家）
+const NOBODY_LINE = '這是 魚A。這條魚我不太清楚，你回家問問老人家，再回來告訴我。'
+const row = (question, values, source = 'field') => ({ question, values, source })
+const NONE_ROWS = [row('food_category', [], 'none'), row('processing_method', [], 'none')]
+const YAYO_SPEECH = '這是 魚A。我們 yayo 的記錄，它是 oyod；處理方式的記錄是 剝皮。'
+const familyResponses = {
+  'iratay/2': {
+    line: SPEECH_A_IRATAY,
+    rows: [row('food_category', ['oyod']), row('processing_method', [], 'none')],
+  },
+  'yayo/1': {
+    line: '魚K 在 yayo 的話',
+    rows: [row('food_category', ['oyod']), row('processing_method', [], 'none')],
+  },
+  'yayo/2': {
+    line: YAYO_SPEECH,
+    rows: [row('food_category', ['oyod']), row('processing_method', ['剝皮'])],
+  },
+}
+/** 問家人的假後端：依網址的部落與魚編號給 familyResponses，沒有的就是都沒有 */
+const familyGet = vi.fn((url) => {
+  const [, tribe, id] = url.match(/tribes\/(\w+)\/fish\/(\d+)\/family/)
+  return Promise.resolve({
+    data: familyResponses[`${tribe}/${id}`] ?? { line: NOBODY_LINE, rows: NONE_ROWS },
+  })
+})
+// has_detail：這個部落有沒有說法（給「誰說的？」）；家人說的話不在頁面資料裡
 const FISH_SPEECH = {
-  iratay: {
-    1: {
-      speech: '這是 魚K。我們 iratay 還沒有分類的答案；怎麼處理還沒有答案。',
-      has_detail: false,
-    },
-    2: { speech: SPEECH_A_IRATAY, has_detail: true },
-    14: { speech: SPEECH_UNNAMED_IRATAY, has_detail: false },
-  },
-  ivalino: {
-    1: {
-      speech: '這是 魚K。我們 ivalino 還沒有分類的答案；怎麼處理還沒有答案。',
-      has_detail: false,
-    },
-    2: { speech: SPEECH_A_IVALINO, has_detail: false },
-    14: {
-      speech: '這是 這條還沒有名字的魚。我們 ivalino 還沒有分類的答案；怎麼處理還沒有答案。',
-      has_detail: false,
-    },
-  },
+  iratay: { 1: { has_detail: false }, 2: { has_detail: true }, 14: { has_detail: false } },
+  ivalino: { 1: { has_detail: false }, 2: { has_detail: false }, 14: { has_detail: false } },
 }
 /** 圖鑑裡有魚A（編號 2）、沒有名字的魚（編號 14） */
 // #284 問家人要自己部落三題都有答才直接回答：這兩條都寫好了
@@ -223,7 +228,7 @@ const stubLocationRequests = () => {
         requests.push({ resolve: () => resolve({ status: 204 }), reject })
       })
   )
-  vi.stubGlobal('axios', { post })
+  vi.stubGlobal('axios', { post, get: familyGet })
   return { post, requests }
 }
 
@@ -274,6 +279,8 @@ describe('Island/Home 地圖頁', () => {
     inertia.handlers.length = 0
     window.localStorage.clear()
     window.history.replaceState({}, '', '/island')
+    familyGet.mockClear()
+    vi.stubGlobal('axios', { post: vi.fn(), get: familyGet })
   })
 
   afterEach(() => {
@@ -806,7 +813,7 @@ describe('Island/Home 地圖頁', () => {
       expect(photos(wrapper)).toHaveLength(0)
 
       await clickDialog(wrapper)
-      expect(npcLine(wrapper)).toBe(NOWHERE_LINE)
+      expect(npcLine(wrapper)).toBe(NOBODY_LINE)
       expect(dialog(wrapper).get('[data-testid="asked-photo"]').attributes('src')).toBe('/b.jpg')
       expect(playerLine(wrapper).exists()).toBe(false)
     })
@@ -1031,7 +1038,7 @@ describe('Island/Home 地圖頁', () => {
 
       await pick(wrapper, 1)
 
-      expect(npcLine(wrapper)).toBe(NOWHERE_LINE)
+      expect(npcLine(wrapper)).toBe(NOBODY_LINE)
       expect(whoSaid(wrapper).exists()).toBe(false)
     })
 
@@ -1101,8 +1108,8 @@ describe('Island/Home 地圖頁', () => {
       expect(photos(wrapper)).toHaveLength(2)
       expect(photos(wrapper)[0].text()).not.toContain('聽過了')
       await pick(wrapper, 0)
-      // #232：ivalino 沒有說法、iratay 有 → 家人說不知道，指引去問 iratay
-      expect(npcLine(wrapper)).toBe('我不知道這條魚。你去問 iratay（漁人）的人看看。')
+      // #285：ivalino 沒有田調也沒有玩家說法 → 請回家問老人家，不指引去別的部落
+      expect(npcLine(wrapper)).toBe(NOBODY_LINE)
       expect(whoSaid(wrapper).exists()).toBe(false)
     })
 
@@ -3433,7 +3440,6 @@ describe('Island/Home 地圖頁', () => {
     })
   })
   describe('#232 拿著魚問家人', () => {
-    const YAYO_SPEECH = '這是 魚A。我們 yayo 多數人說它是 oyod；多數人說抓回來剝皮吃。'
     // 魚A 在 yayo（角色自己的部落）有說法：分類 oyod 3 人、處理方式剝皮 2 人
     const FISH_WITH_YAYO = ISLAND_FISH.map((fish) =>
       fish.id === 2
@@ -3454,9 +3460,9 @@ describe('Island/Home 地圖頁', () => {
     const SPEECH = {
       ...FISH_SPEECH,
       yayo: {
-        1: { speech: '魚K 的話', has_detail: false },
-        2: { speech: YAYO_SPEECH, has_detail: true },
-        14: { speech: '無名的話', has_detail: false },
+        1: { has_detail: false },
+        2: { has_detail: true },
+        14: { has_detail: false },
       },
     }
     const mountAsking = (overrides = {}) =>
@@ -3589,10 +3595,122 @@ describe('Island/Home 地圖頁', () => {
       expect(photos(wrapper)[1].get('[data-testid="net-tag"]').text()).toBe('網袋')
     })
 
+    describe('#285 家人的回答：載入、失敗與取出網袋（AC 6）、玩家說的標示（AC 2）', () => {
+      const deletes = () => inertia.delete.mock.calls
+      /** 這一次問答的回答由測試決定何時回來 */
+      const pendingFamily = () => {
+        let settle
+        familyGet.mockImplementationOnce(
+          () =>
+            new Promise((resolve, reject) => {
+              settle = { resolve: (data) => resolve({ data }), reject }
+            })
+        )
+        return { settle: (kind, data) => settle[kind](data) }
+      }
+      const ANSWER = { line: '回來的話', rows: NONE_ROWS }
+
+      it('回答還沒回來：家人說「嗯……我想一下。」，沒有並排、不從網袋拿出；回來後才顯示並拿出一格', async () => {
+        const wrapper = await mountAsking({ net: [2] })
+        const pending = pendingFamily()
+        await openPhotos('iratay')
+        await askFish(wrapper, 0)
+        await finishTyping()
+
+        expect(npcLine(wrapper)).toBe('嗯……我想一下。')
+        expect(dialog(wrapper).find('[data-testid="comparison"]').exists()).toBe(false)
+        expect(deletes()).toHaveLength(0)
+
+        pending.settle('resolve', ANSWER)
+        await flushPromises()
+        await finishTyping()
+
+        expect(npcLine(wrapper)).toBe('回來的話')
+        expect(deletes().map((call) => call[0])).toEqual(['/island/net/2'])
+      })
+
+      it('讀取失敗：家人說想不起來並給「再試一次」，不拿魚；再試成功才拿出一格（只一次）', async () => {
+        const wrapper = await mountAsking({ net: [2] })
+        const pending = pendingFamily()
+        await openPhotos('iratay')
+        await askFish(wrapper, 0)
+        pending.settle('reject', new Error('network'))
+        await flushPromises()
+        await finishTyping()
+
+        expect(npcLine(wrapper)).toBe('我現在想不起來，等一下再問我。')
+        expect(deletes()).toHaveLength(0)
+        expect(dialog(wrapper).find('[data-testid="comparison"]').exists()).toBe(false)
+
+        await dialogButton(wrapper, '再試一次').trigger('click')
+        await flushPromises()
+        await finishTyping()
+
+        expect(npcLine(wrapper)).toBe(SPEECH_A_IRATAY)
+        expect(dialogButton(wrapper, '再試一次')).toBeUndefined()
+        expect(deletes().map((call) => call[0])).toEqual(['/island/net/2'])
+      })
+
+      it('關掉對話框後舊的回答才回來：不顯示、不拿魚', async () => {
+        const wrapper = await mountAsking({ net: [2] })
+        const pending = pendingFamily()
+        await openPhotos('iratay')
+        await askFish(wrapper, 0)
+        await finishTyping()
+        await dialogButton(wrapper, '好').trigger('click')
+        await flushPromises()
+
+        pending.settle('resolve', ANSWER)
+        await flushPromises()
+
+        expect(dialog(wrapper).exists()).toBe(false)
+        expect(deletes()).toHaveLength(0)
+      })
+
+      it('換問別條魚後前一條的回答才回來：忽略，只拿被問的那一條', async () => {
+        const wrapper = await mountAsking({ net: [2, 14] })
+        const pending = pendingFamily()
+        await openPhotos('iratay')
+        await askFish(wrapper, 0)
+        await finishTyping()
+        await dialogButton(wrapper, '問別條').trigger('click')
+        await finishTyping()
+        await askFish(wrapper, 1)
+        await finishTyping()
+        expect(deletes().map((call) => call[0])).toEqual(['/island/net/14'])
+
+        pending.settle('resolve', ANSWER)
+        await flushPromises()
+
+        expect(npcLine(wrapper)).toBe(NOBODY_LINE)
+        expect(deletes().map((call) => call[0])).toEqual(['/island/net/14'])
+      })
+
+      it('右欄是玩家說的：值後面標「（玩家說的）」，田調的不標；「改成…」改成家人講的值', async () => {
+        const wrapper = await mountAsking()
+        familyGet.mockResolvedValueOnce({
+          data: {
+            line: '這是 魚A。我好像聽人說它是 rahet；處理方式的記錄是 剝皮。',
+            rows: [row('food_category', ['rahet'], 'players'), row('processing_method', ['剝皮'])],
+          },
+        })
+        await openPhotos('yayo')
+        await askFish(wrapper, 0)
+        await finishTyping()
+
+        expect(cells(wrapper, 'food_category')).toEqual(['oyod', 'rahet（玩家說的）'])
+        expect(cells(wrapper, 'processing_method')).toEqual(['剝皮', '剝皮'])
+        expect(dialogButton(wrapper, '改成 rahet')).toBeTruthy()
+        expect(dialog(wrapper).find('[data-testid="change-processing_method"]').exists()).toBe(
+          false
+        )
+      })
+    })
+
     describe('#247 問網袋裡的魚：家人的回答出現時拿出一格（AC 8）', () => {
       const deletes = () => inertia.delete.mock.calls
       // 魚A 在 ivalino 沒有說法、iratay 與 yayo 有
-      const A_IVALINO_LINE = '我不知道這條魚。你去問 iratay（漁人）、yayo（椰油）的人看看。'
+      const A_IVALINO_LINE = NOBODY_LINE
       const familyNetNotice = (wrapper) => dialog(wrapper).find('[data-testid="family-net-notice"]')
       /** 在 ivalino（不是自己的部落）問照片列第 index 條 */
       const askInIvalino = async (wrapper, index) => {
@@ -3608,7 +3726,7 @@ describe('Island/Home 地圖頁', () => {
         expect(deletes()).toHaveLength(0)
         await pressSpace()
 
-        expect(npcLine(wrapper)).toBe(NOWHERE_LINE)
+        expect(npcLine(wrapper)).toBe(NOBODY_LINE)
         expect(deletes()).toHaveLength(1)
         expect(deletes()[0][0]).toBe('/island/net/14')
         expect(deletes()[0][1].only).toEqual(['net', 'collection'])
@@ -3939,6 +4057,12 @@ describe('Island/Home 地圖頁', () => {
         ],
       })
 
+      familyGet.mockResolvedValueOnce({
+        data: {
+          line: '這是 魚A。我好像聽人說它是 oyod；怎麼處理我也不清楚。不清楚的，你回家問問老人家，再回來告訴我。',
+          rows: [row('food_category', ['oyod'], 'players'), row('processing_method', [], 'none')],
+        },
+      })
       await openPhotos('yayo')
       await askFish(wrapper, 0)
 
@@ -4072,7 +4196,7 @@ describe('Island/Home 地圖頁', () => {
     const KNOWN_K = {
       fish_speech: {
         ...SPEECH,
-        yayo: { ...SPEECH.yayo, 1: { speech: '魚K 在 yayo 的話', has_detail: true } },
+        yayo: { ...SPEECH.yayo, 1: { has_detail: true } },
       },
       island_fish: FISH_WITH_YAYO.map((fish) =>
         fish.id === 1
@@ -4167,7 +4291,7 @@ describe('Island/Home 地圖頁', () => {
         await finishTyping()
 
         expect(panelOf(wrapper).exists()).toBe(false)
-        expect(npcLine(wrapper)).toContain('我不知道這條魚')
+        expect(npcLine(wrapper)).toBe(NOBODY_LINE)
         expect(deletes()).toHaveLength(1)
         expect(deletes()[0][0]).toBe('/island/net/2')
       })
@@ -4495,14 +4619,16 @@ describe('Island/Home 地圖頁', () => {
       expect(dialog(wrapper).find('[data-testid="change-food_category"]').exists()).toBe(false)
     })
 
-    it('這個部落沒有、別的部落有：說不知道並指引那些部落；不出現並排', async () => {
+    it('這個部落沒有、別的部落有：照樣請回家問老人家，不指引去別的部落；兩題都寫「還沒有人說」', async () => {
       const wrapper = await mountAsking()
 
       await openPhotos('ivalino')
       await askFish(wrapper, 0)
 
-      expect(npcLine(wrapper)).toBe('我不知道這條魚。你去問 iratay（漁人）、yayo（椰油）的人看看。')
-      expect(dialog(wrapper).find('[data-testid="comparison"]').exists()).toBe(false)
+      expect(npcLine(wrapper)).toBe(NOBODY_LINE)
+      expect(npcLine(wrapper)).not.toContain('iratay')
+      expect(cells(wrapper, 'food_category')).toEqual(['oyod', '還沒有人說'])
+      expect(cells(wrapper, 'processing_method')).toEqual(['剝皮', '還沒有人說'])
     })
 
     it('全島都沒有：說全島還沒有人說過', async () => {
@@ -4511,7 +4637,7 @@ describe('Island/Home 地圖頁', () => {
       await openPhotos('yayo')
       await askFish(wrapper, 1)
 
-      expect(npcLine(wrapper)).toBe(NOWHERE_LINE)
+      expect(npcLine(wrapper)).toBe(NOBODY_LINE)
     })
 
     it('「好」關掉對話框', async () => {
@@ -5890,7 +6016,8 @@ describe('Island/Home 地圖頁', () => {
       await flushPromises()
       return event
     }
-    const leavePosts = () => inertia.post.mock.calls.filter(([url]) => url === '/island/character/leave')
+    const leavePosts = () =>
+      inertia.post.mock.calls.filter(([url]) => url === '/island/character/leave')
 
     it('AC 1 訪客在說明視窗看得到入口；非訪客與沒帶 is_guest 看不到', async () => {
       const guest = await guestPage()
@@ -5898,7 +6025,9 @@ describe('Island/Home 地圖頁', () => {
       expect(guest.get('[data-testid="leave-open"]').text()).toBe('換個角色重來')
       expect(guest.find('[data-testid="leave-confirm"]').exists()).toBe(false)
 
-      const member = await mountPage({ character: { name: '阿海', tribe: 'yayo', is_guest: false } })
+      const member = await mountPage({
+        character: { name: '阿海', tribe: 'yayo', is_guest: false },
+      })
       await openHelp(member)
       expect(member.find('[data-testid="leave-open"]').exists()).toBe(false)
     })
@@ -5994,22 +6123,25 @@ describe('Island/Home 地圖頁', () => {
     it.each([
       ['5xx 回應', 'invalid', { response: { status: 503, headers: {} } }],
       ['網路中斷', 'exception', { exception: new Error('Network Error') }],
-    ])('AC 6 結果不明（%s）：提示重新確認、不自動重送，按下重新載入 /island', async (_label, name, detail) => {
-      const wrapper = await guestPage()
-      await ask(wrapper)
-      await wrapper.get('[data-testid="leave-submit"]').trigger('click')
+    ])(
+      'AC 6 結果不明（%s）：提示重新確認、不自動重送，按下重新載入 /island',
+      async (_label, name, detail) => {
+        const wrapper = await guestPage()
+        await ask(wrapper)
+        await wrapper.get('[data-testid="leave-submit"]').trigger('click')
 
-      await fire(name, detail)
+        await fire(name, detail)
 
-      expect(wrapper.get('[data-testid="leave-confirm"] [role="alert"]').text()).toBe(UNKNOWN)
-      expect(wrapper.find('[data-testid="leave-submit"]').exists()).toBe(false)
-      expect(document.activeElement).toBe(wrapper.get('[data-testid="leave-recheck"]').element)
-      expect(leavePosts()).toHaveLength(1)
+        expect(wrapper.get('[data-testid="leave-confirm"] [role="alert"]').text()).toBe(UNKNOWN)
+        expect(wrapper.find('[data-testid="leave-submit"]').exists()).toBe(false)
+        expect(document.activeElement).toBe(wrapper.get('[data-testid="leave-recheck"]').element)
+        expect(leavePosts()).toHaveLength(1)
 
-      await wrapper.get('[data-testid="leave-recheck"]').trigger('click')
-      expect(inertia.visit).toHaveBeenCalledWith('/island')
-      expect(leavePosts()).toHaveLength(1)
-    })
+        await wrapper.get('[data-testid="leave-recheck"]').trigger('click')
+        expect(inertia.visit).toHaveBeenCalledWith('/island')
+        expect(leavePosts()).toHaveLength(1)
+      }
+    )
 
     it('沒在送出時收到的錯誤回應不影響換角畫面', async () => {
       const wrapper = await guestPage()

@@ -72,7 +72,8 @@
         @reel-end="onReelEnd"
         @reel-zone="announce"
         @ask="markHeard"
-        @answered="takeAfterAnswer"
+        @answered="askFamily"
+        @retry-family="askFamily(askedId)"
         @beach-action="onBeachAction"
         @change="changeToMajority"
         @record="showRecord(askedId)"
@@ -155,7 +156,7 @@ import IslandHud from '@/Components/Island/IslandHud.vue'
 import IslandNetPanel from '@/Components/Island/IslandNetPanel.vue'
 import { OSM_CREDIT } from '@/constants/island'
 import { pickFish } from '@/island3d/heldFish'
-import { comparisonRows, familyAnswer } from '@/island3d/fishTalk'
+import { comparisonRows, FAMILY_FAILED, FAMILY_LOADING } from '@/island3d/fishTalk'
 import { isRecordComplete } from '@/Components/Island/IslandPuzzlePhoto.vue'
 import { useRateLimitCountdown } from '@/composables/useRateLimitCountdown'
 
@@ -257,6 +258,7 @@ function markHeard(id) {
   writeStatus.value = null
   forgetChangeError()
   askRound += 1
+  family.value = null
   // 每次問答重新開始：只有這次拿出確定成功、網袋空了才接「網袋空了」（#247 AC 8）
   netEmptied.value = false
   const tribe = reachedSpot.value.tribe
@@ -884,6 +886,7 @@ watch(dialogOpen, (open) => {
     writeStatus.value = null
     forgetChangeError()
     askRound += 1
+    family.value = null
   }
 })
 
@@ -925,31 +928,41 @@ function takeAfterAnswer(id) {
   })
 }
 
+// ── #285 家人的回答：進入回答步驟時向後端要這一條魚的回答（田調→玩家多數→回家問老人家）──
+// family { id, status: loading｜failed｜done, data }；換問別條或關掉對話框就清掉，晚回來的回答以 askRound 判斷後丟掉。
+// 成功才從網袋拿出一格（一次問答只拿一次）；載入中與失敗不拿，失敗後「再試一次」成功才拿
+const family = ref(null)
+function askFamily(id) {
+  const tribe = reachedSpot.value?.tribe
+  if (id === null || !tribe) return
+  const round = askRound
+  const stale = () => round !== askRound || family.value?.id !== id
+  family.value = { id, status: 'loading', data: null }
+  window.axios.get(`/island/tribes/${tribe}/fish/${id}/family`).then(
+    ({ data }) => {
+      if (stale()) return
+      family.value = { id, status: 'done', data }
+      takeAfterAnswer(id)
+    },
+    () => {
+      if (!stale()) family.value = { id, status: 'failed', data: null }
+    }
+  )
+}
+
 const answer = computed(() => {
   const id = askedId.value
   const tribe = reachedSpot.value?.tribe
   if (id === null || !tribe) return null
-  const { kind, line } = familyAnswer({
-    fishId: id,
-    tribe,
-    tribes: props.tribes,
-    fishSpeech: props.fish_speech,
-  })
-  const ownTribe = tribe === props.character.tribe
+  const entry = family.value?.id === id ? family.value : null
+  const done = entry?.status === 'done'
   return {
-    line,
-    ownTribe,
+    line: done ? entry.data.line : entry?.status === 'failed' ? FAMILY_FAILED : FAMILY_LOADING,
+    failed: entry?.status === 'failed',
+    ownTribe: tribe === props.character.tribe,
     busy: changing.value || waitSeconds.value > 0,
     notice: changeNotice.value,
-    rows:
-      kind === 'known'
-        ? comparisonRows({
-            my: myRecordOf(id),
-            results: fishById.value.get(id)?.results,
-            tribe,
-            unknown: props.unknown_processing_method,
-          })
-        : null,
+    rows: done ? comparisonRows({ my: myRecordOf(id), rows: entry.data.rows }) : null,
     recordLabel: isCollected(id) ? RECORD_FROM_ANSWER : null,
     netNotice: familyNetNotice.value,
   }
