@@ -6,6 +6,7 @@ const inertia = vi.hoisted(() => ({
   reload: vi.fn(),
   post: vi.fn(),
   delete: vi.fn(),
+  visit: vi.fn(),
   formPosts: [],
   handlers: [],
 }))
@@ -16,6 +17,7 @@ vi.mock('@inertiajs/vue3', async () => {
       reload: inertia.reload,
       post: inertia.post,
       delete: inertia.delete,
+      visit: inertia.visit,
       // 限流倒數（useRateLimitCountdown）聽 invalid 事件：記下來，由測試觸發
       on: (name, handler) => {
         inertia.handlers.push({ name, handler })
@@ -266,6 +268,7 @@ describe('Island/Home 地圖頁', () => {
     scene.grabCrab.mockReset().mockReturnValue(true)
     inertia.reload.mockReset()
     inertia.post.mockReset()
+    inertia.visit.mockReset()
     inertia.delete.mockReset()
     inertia.formPosts.length = 0
     inertia.handlers.length = 0
@@ -5857,6 +5860,171 @@ describe('Island/Home 地圖頁', () => {
       expect(wrapper.find('[data-testid="prompt-dock"] [data-testid="osm-credit"]').exists()).toBe(
         true
       )
+    })
+  })
+
+  describe('#290 換個角色重來', () => {
+    const CONFIRM = '舊角色會留在島上，但你回不來了。確定要換嗎？'
+    const FAILED = '沒換成功，你還是原來的角色。可以再試一次，或先不要。'
+    const UNKNOWN = '不確定有沒有換成功。請按『重新確認』看目前是哪個角色。'
+    const guestPage = (overrides = {}) =>
+      mountPage({ character: { name: '阿海', tribe: 'yayo', is_guest: true }, ...overrides })
+    const openHelp = async (wrapper) => {
+      await wrapper.get('[data-testid="open-help"]').trigger('click')
+      await flushPromises()
+    }
+    const pressEsc = async (wrapper) => {
+      document.activeElement.dispatchEvent(
+        new KeyboardEvent('keydown', { key: 'Escape', bubbles: true })
+      )
+      await flushPromises()
+    }
+    const ask = async (wrapper) => {
+      await openHelp(wrapper)
+      await wrapper.get('[data-testid="leave-open"]').trigger('click')
+      await flushPromises()
+    }
+    const fire = async (name, detail) => {
+      const event = { detail, preventDefault: vi.fn() }
+      inertia.handlers.filter((h) => h.name === name).forEach((h) => h.handler(event))
+      await flushPromises()
+      return event
+    }
+    const leavePosts = () => inertia.post.mock.calls.filter(([url]) => url === '/island/character/leave')
+
+    it('AC 1 訪客在說明視窗看得到入口；非訪客與沒帶 is_guest 看不到', async () => {
+      const guest = await guestPage()
+      await openHelp(guest)
+      expect(guest.get('[data-testid="leave-open"]').text()).toBe('換個角色重來')
+      expect(guest.find('[data-testid="leave-confirm"]').exists()).toBe(false)
+
+      const member = await mountPage({ character: { name: '阿海', tribe: 'yayo', is_guest: false } })
+      await openHelp(member)
+      expect(member.find('[data-testid="leave-open"]').exists()).toBe(false)
+    })
+
+    it('AC 2、5 按入口只出現確認區、不送請求，焦點在「先不要」，文字用 alert', async () => {
+      const wrapper = await guestPage()
+      await ask(wrapper)
+
+      const alert = wrapper.get('[data-testid="leave-confirm"] [role="alert"]')
+      expect(alert.text()).toBe(CONFIRM)
+      expect(wrapper.get('[data-testid="leave-submit"]').text()).toBe('確定換')
+      expect(document.activeElement).toBe(wrapper.get('[data-testid="leave-cancel"]').element)
+      expect(leavePosts()).toHaveLength(0)
+    })
+
+    it('AC 2 「先不要」收起確認區、焦點回入口、不送請求', async () => {
+      const wrapper = await guestPage()
+      await ask(wrapper)
+
+      await wrapper.get('[data-testid="leave-cancel"]').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('[data-testid="leave-confirm"]').exists()).toBe(false)
+      expect(document.activeElement).toBe(wrapper.get('[data-testid="leave-open"]').element)
+      expect(wrapper.find('[data-testid="help-dialog"]').exists()).toBe(true)
+      expect(leavePosts()).toHaveLength(0)
+    })
+
+    it('AC 2 確認中按 Esc 只收起確認區、說明視窗不關；沒開確認區時 Esc 關說明視窗', async () => {
+      const wrapper = await guestPage()
+      await ask(wrapper)
+
+      await pressEsc(wrapper)
+
+      expect(wrapper.find('[data-testid="leave-confirm"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="help-dialog"]').exists()).toBe(true)
+      expect(document.activeElement).toBe(wrapper.get('[data-testid="leave-open"]').element)
+
+      await pressEsc(wrapper)
+      expect(wrapper.find('[data-testid="help-dialog"]').exists()).toBe(false)
+    })
+
+    it('AC 2 確認區開著、焦點在區外（說明視窗的「關閉」）按 Esc：只收起確認區、焦點回入口', async () => {
+      const wrapper = await guestPage()
+      await ask(wrapper)
+      wrapper.get('[data-testid="help-dialog"] button').element.focus()
+
+      await pressEsc(wrapper)
+
+      expect(wrapper.find('[data-testid="leave-confirm"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="help-dialog"]').exists()).toBe(true)
+      expect(document.activeElement).toBe(wrapper.get('[data-testid="leave-open"]').element)
+    })
+
+    it('AC 3 「確定換」送出目前角色的編號，送出中不能再按', async () => {
+      const wrapper = await guestPage()
+      await ask(wrapper)
+
+      await wrapper.get('[data-testid="leave-submit"]').trigger('click')
+      await wrapper.get('[data-testid="leave-submit"]').trigger('click')
+
+      expect(leavePosts()).toHaveLength(1)
+      expect(leavePosts()[0][1]).toEqual({ character_id: 7 })
+      expect(wrapper.get('[data-testid="leave-submit"]').attributes('disabled')).toBeDefined()
+    })
+
+    it('AC 6 確定失敗（驗證失敗）：確認區保留、顯示原角色提示、焦點回「確定換」，可再試', async () => {
+      const wrapper = await guestPage()
+      await ask(wrapper)
+      await wrapper.get('[data-testid="leave-submit"]').trigger('click')
+
+      leavePosts()[0][2].onError({ character_id: 'x' })
+      await flushPromises()
+
+      expect(wrapper.get('[data-testid="leave-confirm"] [role="alert"]').text()).toBe(FAILED)
+      expect(document.activeElement).toBe(wrapper.get('[data-testid="leave-submit"]').element)
+      await wrapper.get('[data-testid="leave-submit"]').trigger('click')
+      expect(leavePosts()).toHaveLength(2)
+    })
+
+    it('AC 6 確定失敗（419 過期）：攔下回應、顯示同樣提示', async () => {
+      const wrapper = await guestPage()
+      await ask(wrapper)
+      await wrapper.get('[data-testid="leave-submit"]').trigger('click')
+
+      const event = await fire('invalid', { response: { status: 419, headers: {} } })
+
+      expect(event.preventDefault).toHaveBeenCalled()
+      expect(wrapper.get('[data-testid="leave-confirm"] [role="alert"]').text()).toBe(FAILED)
+      expect(document.activeElement).toBe(wrapper.get('[data-testid="leave-submit"]').element)
+    })
+
+    it.each([
+      ['5xx 回應', 'invalid', { response: { status: 503, headers: {} } }],
+      ['網路中斷', 'exception', { exception: new Error('Network Error') }],
+    ])('AC 6 結果不明（%s）：提示重新確認、不自動重送，按下重新載入 /island', async (_label, name, detail) => {
+      const wrapper = await guestPage()
+      await ask(wrapper)
+      await wrapper.get('[data-testid="leave-submit"]').trigger('click')
+
+      await fire(name, detail)
+
+      expect(wrapper.get('[data-testid="leave-confirm"] [role="alert"]').text()).toBe(UNKNOWN)
+      expect(wrapper.find('[data-testid="leave-submit"]').exists()).toBe(false)
+      expect(document.activeElement).toBe(wrapper.get('[data-testid="leave-recheck"]').element)
+      expect(leavePosts()).toHaveLength(1)
+
+      await wrapper.get('[data-testid="leave-recheck"]').trigger('click')
+      expect(inertia.visit).toHaveBeenCalledWith('/island')
+      expect(leavePosts()).toHaveLength(1)
+    })
+
+    it('沒在送出時收到的錯誤回應不影響換角畫面', async () => {
+      const wrapper = await guestPage()
+      await ask(wrapper)
+
+      await fire('invalid', { response: { status: 503, headers: {} } })
+
+      expect(wrapper.get('[data-testid="leave-confirm"] [role="alert"]').text()).toBe(CONFIRM)
+    })
+
+    it('導回 /island 時顯示「角色已經換過了」', async () => {
+      const wrapper = await guestPage({ flash: { info: '角色已經換過了' } })
+
+      expect(wrapper.get('[data-testid="flash-info"]').text()).toBe('角色已經換過了')
+      expect((await mountPage()).find('[data-testid="flash-info"]').exists()).toBe(false)
     })
   })
 })

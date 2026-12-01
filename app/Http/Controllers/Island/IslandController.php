@@ -9,6 +9,7 @@ use App\Models\FishTribeResponse;
 use App\Models\IslandCharacter;
 use App\Support\IslandNpcSpeech;
 use App\Support\IslandSpot;
+use App\Support\SessionLogout;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
@@ -26,6 +27,9 @@ class IslandController extends Controller
 
     /** session 裡記住的所在部落：['character_id' => 角色編號, 'tribe' => 部落代碼] */
     private const LOCATION_SESSION_KEY = 'island.location';
+
+    /** 換角導到建角色頁的一次性旗標 */
+    private const JUST_LEFT_SESSION_KEY = 'island.just_left';
 
     public function home(Request $request): Response
     {
@@ -336,6 +340,8 @@ class IslandController extends Controller
         return Inertia::render('Island/Character', [
             'tribes' => config('fish_options.tribes'),
             'name_max_length' => IslandCharacter::NAME_MAX_LENGTH,
+            // 剛按「換個角色重來」導來的那一次（一次性），畫面把焦點移到標題
+            'just_left' => (bool) $request->session()->pull(self::JUST_LEFT_SESSION_KEY, false),
         ]);
     }
 
@@ -363,6 +369,32 @@ class IslandController extends Controller
         return redirect()->route('island.home');
     }
 
+    /**
+     * 訪客換個角色重來（#290）：核對畫面上的角色就是目前登入的訪客角色才登出，不刪任何資料。
+     * 不套 EnsureIslandCharacter：沒角色的人導建角色頁、非訪客導回 /island，都不登出。
+     */
+    public function leaveCharacter(Request $request): RedirectResponse
+    {
+        $user = $request->user();
+        $character = IslandCharacter::of($user);
+        if ($character === null) {
+            return redirect()->route('island.character');
+        }
+        if ($user->source !== IslandCharacter::GUEST_SOURCE) {
+            return redirect()->route('island.home');
+        }
+
+        $characterId = $request->validate(['character_id' => ['required', 'integer']])['character_id'];
+        if ((int) $characterId !== $character->id) {
+            return redirect()->route('island.home')->with('info', '角色已經換過了');
+        }
+
+        SessionLogout::end($request);
+        $request->session()->put(self::JUST_LEFT_SESSION_KEY, true);
+
+        return redirect()->route('island.character');
+    }
+
     private function characterOf(Request $request): IslandCharacter
     {
         return $request->attributes->get(EnsureIslandCharacter::ATTRIBUTE);
@@ -370,7 +402,11 @@ class IslandController extends Controller
 
     private function characterProps(IslandCharacter $character): array
     {
-        return ['name' => $character->name, 'tribe' => $character->tribe];
+        return [
+            'name' => $character->name,
+            'tribe' => $character->tribe,
+            'is_guest' => $character->user->source === IslandCharacter::GUEST_SOURCE,
+        ];
     }
 
     /** session 記的所在部落屬於目前這個角色才用；沒有或屬於別的角色（換帳號）時回到角色自己的部落。 */

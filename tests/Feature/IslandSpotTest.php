@@ -179,7 +179,7 @@ it('地點清單帶選項清單、部落清單與「我不知道」，給畫面�
         ->and($props['tribes'])->toBe(config('fish_options.tribes'))
         ->and($props['result_options'])->toBe(FishTribeResponse::islandResultOptions())
         ->and($props['unknown_processing_method'])->toBe('我不知道')
-        ->and($props['character'])->toBe(['name' => '阿海', 'tribe' => 'yayo']);
+        ->and($props['character'])->toBe(['name' => '阿海', 'tribe' => 'yayo', 'is_guest' => false]);
 });
 
 it('這個地點沒有魚時不論頁碼都是 no_fish（其他地點有魚也一樣）', function () {

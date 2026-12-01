@@ -111,7 +111,7 @@
     aria-modal="true"
     aria-labelledby="island-help-title"
     class="fixed inset-0 z-30 flex items-end justify-center bg-black/40 p-3 min-[801px]:items-center"
-    @keydown.esc="emit('close-help')"
+    @keydown.esc="onHelpEscape"
   >
     <div class="max-h-full w-full max-w-xl overflow-y-auto rounded-island bg-island-sea p-4">
       <div class="flex items-center justify-between gap-3">
@@ -134,14 +134,84 @@
         地圖資料 © OpenStreetMap contributors；地形資料：U.S. Geological
         Survey（SRTM、GMTED2010）、NOAA（ETOPO1）
       </p>
+      <!-- #290 只有魚島訪客帳號看得到：登出目前的訪客，回建角色頁建新角色（舊角色與資料都留著，但訪客取不回來）。
+           確認區開著時 Esc 只收起確認區，不關說明視窗 -->
+      <div
+        v-if="isGuest"
+        data-testid="leave-area"
+        class="mt-4 border-t-2 border-island-line pt-3"
+      >
+        <button
+          ref="leaveOpen"
+          type="button"
+          data-testid="leave-open"
+          class="flex min-h-touch-primary items-center justify-center rounded-island border-2 border-island-line bg-white px-4 text-elder-body font-bold"
+          @click="askLeave"
+        >
+          換個角色重來
+        </button>
+        <div v-if="leaveStep !== 'idle'" data-testid="leave-confirm" class="mt-3 space-y-3">
+          <p v-if="leaveStep === 'confirm' || leaveStep === 'sending'" role="alert" class="text-elder-body font-bold">
+            {{ LEAVE_CONFIRM_TEXT }}
+          </p>
+          <p v-else-if="leaveStep === 'failed'" role="alert" class="text-elder-body font-bold text-red-700">
+            {{ LEAVE_FAILED_TEXT }}
+          </p>
+          <p v-else role="alert" class="text-elder-body font-bold text-red-700">
+            {{ LEAVE_UNKNOWN_TEXT }}
+          </p>
+          <div class="flex gap-3">
+            <button
+              v-if="leaveStep === 'unknown'"
+              ref="leaveRecheck"
+              type="button"
+              data-testid="leave-recheck"
+              class="flex min-h-touch-primary items-center justify-center rounded-island border-2 border-island-line bg-white px-4 text-elder-body font-bold"
+              @click="recheckLeave"
+            >
+              重新確認
+            </button>
+            <template v-else>
+              <button
+                ref="leaveSubmit"
+                type="button"
+                data-testid="leave-submit"
+                :disabled="leaveStep === 'sending'"
+                class="flex min-h-touch-primary items-center justify-center rounded-island border-2 border-island-line bg-white px-4 text-elder-body font-bold disabled:opacity-50"
+                @click="confirmLeave"
+              >
+                確定換
+              </button>
+              <button
+                ref="leaveCancel"
+                type="button"
+                data-testid="leave-cancel"
+                :disabled="leaveStep === 'sending'"
+                class="flex min-h-touch-primary items-center justify-center rounded-island border-2 border-island-line bg-white px-4 text-elder-body font-bold disabled:opacity-50"
+                @click="cancelLeave"
+              >
+                先不要
+              </button>
+            </template>
+          </div>
+        </div>
+      </div>
     </div>
   </div>
 </template>
 
 <script setup>
-import { nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { router } from '@inertiajs/vue3'
+import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import IslandNetIcon from '@/Components/Island/IslandNetIcon.vue'
-import { ISLAND_USAGE_NOTICE, OSM_CREDIT } from '@/constants/island'
+import {
+  ISLAND_USAGE_NOTICE,
+  LEAVE_CONFIRM_TEXT,
+  LEAVE_FAILED_TEXT,
+  LEAVE_UNKNOWN_TEXT,
+  LEAVE_URL,
+  OSM_CREDIT,
+} from '@/constants/island'
 
 const props = defineProps({
   // 網袋格數；null＝讀不到網袋（不畫魚、不寫數字）
@@ -153,6 +223,9 @@ const props = defineProps({
   helpOpen: { type: Boolean, required: true },
   // 帶回去確定放進的那一次：{ key, src（魚的照片）, from（起點 { x, y }，畫面座標）}；沒有時為 null
   flight: { type: Object, default: null },
+  // #290 目前角色是魚島訪客帳號才有「換個角色重來」；characterId 是畫面上目前的角色，送給伺服器核對
+  isGuest: { type: Boolean, default: false },
+  characterId: { type: Number, default: null },
 })
 const emit = defineEmits(['open-net', 'open-collection', 'open-help', 'close-help', 'flight-end'])
 
@@ -229,6 +302,58 @@ const iconButton =
   'relative flex h-14 w-14 items-center justify-center rounded-island bg-white shadow'
 const badge =
   'absolute -right-1.5 -top-1.5 rounded-full px-1.5 text-elder-aux font-extrabold leading-snug text-white'
+
+// #290 換個角色重來：idle 沒開確認 → confirm 確認中 → sending 送出中；
+// 確定失敗（failed，還是原來的角色）與結果不明（unknown，不知道登出了沒）分開處理
+const HTTP_SERVER_ERROR = 500
+const leaveStep = ref('idle')
+const leaveOpen = ref(null)
+const leaveSubmit = ref(null)
+const leaveCancel = ref(null)
+const leaveRecheck = ref(null)
+
+async function goLeaveStep(step, target) {
+  leaveStep.value = step
+  await nextTick()
+  target.value?.focus()
+}
+const askLeave = () => goLeaveStep('confirm', leaveCancel)
+const cancelLeave = () => goLeaveStep('idle', leaveOpen)
+// 說明視窗裡按 Esc（焦點在視窗內哪裡都算）：確認區開著只收起確認區，送出中不動；沒開時關說明視窗
+function onHelpEscape() {
+  if (leaveStep.value === 'idle') emit('close-help')
+  else if (leaveStep.value !== 'sending') cancelLeave()
+}
+function confirmLeave() {
+  if (leaveStep.value === 'sending') return
+  leaveStep.value = 'sending'
+  router.post(
+    LEAVE_URL,
+    { character_id: props.characterId },
+    { onError: () => goLeaveStep('failed', leaveSubmit) }
+  )
+}
+// 不自動重送；重新載入 /island：已登出會被導到建角色頁，沒登出就留在原角色
+const recheckLeave = () => router.visit('/island')
+
+// 送出中收到不是頁面的回應或連線失敗：4xx（含 419 過期、429 限流）確定沒換成；5xx 與連線失敗不知道
+const leaveListeners = []
+onMounted(() => {
+  leaveListeners.push(
+    router.on('invalid', (event) => {
+      if (leaveStep.value !== 'sending') return
+      event.preventDefault()
+      const unknown = event.detail.response.status >= HTTP_SERVER_ERROR
+      goLeaveStep(unknown ? 'unknown' : 'failed', unknown ? leaveRecheck : leaveSubmit)
+    }),
+    router.on('exception', (event) => {
+      if (leaveStep.value !== 'sending') return
+      event.preventDefault()
+      goLeaveStep('unknown', leaveRecheck)
+    })
+  )
+})
+onBeforeUnmount(() => leaveListeners.forEach((stop) => stop()))
 
 // 說明視窗打開時焦點移到「關閉」（同圖鑑）
 const helpClose = ref(null)
