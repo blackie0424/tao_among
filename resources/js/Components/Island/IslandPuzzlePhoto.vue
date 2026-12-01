@@ -30,6 +30,8 @@
 export const PUZZLE_KEYS = ['name', 'food_category', 'processing_method']
 // 有寫＝這一題有選或有填（選「我不知道」也算；null、空字串當成沒寫）
 export const hasAnswer = (answers, key) => Boolean(answers?.[key])
+// 三題都有答（#254 完成、#284 先寫才能問家人）
+export const isRecordComplete = (answers) => PUZZLE_KEYS.every((key) => hasAnswer(answers, key))
 </script>
 
 <script setup>

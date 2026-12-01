@@ -201,6 +201,27 @@
                   </button>
                 </div>
               </div>
+              <div v-if="step === STEPS.write" class="mt-3 flex flex-wrap gap-2">
+                <button
+                  ref="writeButton"
+                  type="button"
+                  data-testid="write-first"
+                  :disabled="writeStatus === 'checking' || writeStatus === 'writing'"
+                  :class="[actionButton, 'disabled:opacity-50']"
+                  @click="emit('write')"
+                >
+                  {{ writeStatus === 'failed' ? '再試一次' : '寫寫看' }}
+                </button>
+                <button
+                  v-if="fish.length > 0"
+                  type="button"
+                  data-testid="ask-another"
+                  :class="actionButton"
+                  @click="step = STEPS.pick"
+                >
+                  問別條
+                </button>
+              </div>
               <div v-if="step === STEPS.answer && askedFish" class="mt-3 flex flex-wrap gap-2">
                 <button
                   v-if="askedFish.has_detail"
@@ -409,6 +430,10 @@ const props = defineProps({
   answer: { type: Object, default: null },
   // #243 問完家人後網袋變空了（#247 拿出確定成功、取回的網袋是空的）
   netEmptied: { type: Boolean, default: false },
+  // #284 被問的魚在自己部落三題都有答（不是的話家人先請玩家寫）；writeStatus 是「先寫」那一步的狀態：
+  // checking 重新取記錄中、writing 記錄視窗開著、incomplete 沒補齊、failed 讀不到記錄、null 還沒按
+  askedWritten: { type: Boolean, default: true },
+  writeStatus: { type: String, default: null },
   // #243 在叔叔旁邊（不在水邊）；uncleTalk 叔叔說的幾句 { key, lines }（沒在跟叔叔說話為 null）
   uncleNear: { type: Boolean, default: false },
   uncleTalk: { type: Object, default: null },
@@ -423,6 +448,7 @@ const emit = defineEmits([
   'beach-action',
   'change',
   'record',
+  'write',
   'grab',
   'hook',
   'reel-end',
@@ -431,6 +457,9 @@ const emit = defineEmits([
 
 // 玩家問「這是什麼？」的族語
 const ASK = 'ikongo o ya?'
+// #284 自己部落這條魚三題沒有都答：家人先請玩家寫，寫完才回答
+const WRITE_FIRST = '你先寫寫看你知道的。'
+const WRITE_UNREADABLE = '讀不到你的記錄。'
 // #243 家人打完招呼的閒聊（原 #237）：③ 家人問、④ 玩家依網袋與圖鑑回答、⑤ 家人接話
 const CHAT = '今天海很平靜，你去過海邊了嗎？'
 const REPLY = {
@@ -482,6 +511,7 @@ const STEPS = {
   netEmptied: 'netEmptied',
   pick: 'pick',
   ask: 'ask',
+  write: 'write',
   answer: 'answer',
   found: 'found',
   empty: 'empty',
@@ -532,7 +562,9 @@ const askedFish = computed(() =>
   askedId.value !== null && props.asked?.id === askedId.value ? props.asked : null
 )
 const showsAskedPhoto = computed(
-  () => askedFish.value !== null && (step.value === STEPS.ask || step.value === STEPS.answer)
+  () =>
+    askedFish.value !== null &&
+    (step.value === STEPS.ask || step.value === STEPS.write || step.value === STEPS.answer)
 )
 const detailOpen = ref(false)
 // 「維持我的」收起來的題目（換一條魚問就重來）
@@ -577,6 +609,8 @@ const line = computed(() => {
       return NET_EMPTIED
     case STEPS.ask:
       return ASK
+    case STEPS.write:
+      return props.writeStatus === 'failed' ? WRITE_UNREADABLE : WRITE_FIRST
     case STEPS.answer:
       return props.answer?.line ?? ''
     case STEPS.result:
@@ -656,6 +690,7 @@ const NEXT_STEP = {
 // #247 回答之後網袋空了（拿出確定成功）：家人接著說網袋空了，再按一下才關掉
 function stepAfter(current) {
   if (current === STEPS.reply) return props.fish.length ? STEPS.pick : STEPS.noFish
+  if (current === STEPS.ask && !props.askedWritten) return STEPS.write
   if (current === STEPS.answer && props.netEmptied) return STEPS.netEmptied
   return NEXT_STEP[current] ?? null
 }
@@ -701,7 +736,24 @@ const hookButton = ref(null)
 function focusHook() {
   hookButton.value?.focus()
 }
-defineExpose({ next, focusCast, focusHook })
+
+// #284 Home 確認三題都有答了：接到家人的回答（已按「問別條」離開這一步就不接）（同 next() 從 ④ 換到 ⑤，發一次 answered）
+function goAnswer() {
+  if (step.value !== STEPS.write) return
+  step.value = STEPS.answer
+  emit('answered', askedId.value)
+}
+const writeButton = ref(null)
+// 關掉記錄視窗後沒補齊、或讀不到：焦點回到按鈕
+watch(
+  () => props.writeStatus,
+  async (status) => {
+    if (status !== 'incomplete' && status !== 'failed') return
+    await nextTick()
+    writeButton.value?.focus()
+  }
+)
+defineExpose({ next, focusCast, focusHook, goAnswer })
 
 // 關掉對話框或換到別的地方：下次從 ① 重新開始。
 // 各值分開比對：caught 會跟著網袋、圖鑑重新算出新的物件，只有 key 換了才是換內容（#243）
