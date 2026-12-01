@@ -48,7 +48,7 @@
             alt=""
             width="170"
             height="128"
-            class="aspect-[4/3] w-full rounded-island bg-island-line object-cover min-[801px]:w-[170px]"
+            class="aspect-[4/3] w-full rounded-island bg-island-line object-contain min-[801px]:w-[170px]"
           />
           <div class="flex-1">
             <p
@@ -84,7 +84,7 @@
                 alt=""
                 width="170"
                 height="128"
-                class="mt-2 aspect-[4/3] w-full rounded-island bg-island-line object-cover min-[801px]:w-[170px]"
+                class="mt-2 aspect-[4/3] w-full rounded-island bg-island-line object-contain min-[801px]:w-[170px]"
               />
               <p
                 v-if="catchNotice"

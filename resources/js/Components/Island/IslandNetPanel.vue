@@ -43,7 +43,7 @@
               :alt="`網袋第 ${index + 1} 格的魚`"
               width="96"
               height="72"
-              class="aspect-[4/3] w-full rounded-island bg-island-line object-cover"
+              class="aspect-[4/3] w-full rounded-island bg-island-line object-contain"
             />
             <button
               v-if="canRelease"
