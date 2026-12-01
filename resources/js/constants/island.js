@@ -50,3 +50,9 @@ const SPOT_COLORS = {
 export function islandSpotColor(code) {
   return SPOT_COLORS[code] ?? '#8fd19e'
 }
+
+// #290 換個角色重來
+export const LEAVE_URL = '/island/character/leave'
+export const LEAVE_CONFIRM_TEXT = '舊角色會留在島上，但你回不來了。確定要換嗎？'
+export const LEAVE_FAILED_TEXT = '沒換成功，你還是原來的角色。可以再試一次，或先不要。'
+export const LEAVE_UNKNOWN_TEXT = '不確定有沒有換成功。請按『重新確認』看目前是哪個角色。'

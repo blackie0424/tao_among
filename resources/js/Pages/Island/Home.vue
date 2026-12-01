@@ -25,6 +25,15 @@
       />
       <!-- #241 報讀軟體念的短提示（抓到寄居蟹等）；一直都在，內容改變才會念 -->
       <p data-testid="island-announcer" class="sr-only" aria-live="polite">{{ announcement }}</p>
+      <!-- #290 離開角色時發現已經換過了（另一個分頁換的）：導回來後告知 -->
+      <p
+        v-if="flash?.info"
+        role="status"
+        data-testid="flash-info"
+        class="absolute left-3 top-3 z-10 max-w-[60%] rounded-island bg-white p-3 text-elder-body font-bold shadow"
+      >
+        {{ flash.info }}
+      </p>
       <IslandSpotPrompt
         ref="spotPrompt"
         :spot="currentSpot"
@@ -82,6 +91,8 @@
         :prompting="prompting"
         :help-open="overlay === 'help'"
         :flight="flight"
+        :is-guest="character.is_guest"
+        :character-id="character_id"
         @open-net="overlay = 'net'"
         @open-collection="openCollection(null)"
         @open-help="overlay = 'help'"
@@ -145,6 +156,8 @@ import { useRateLimitCountdown } from '@/composables/useRateLimitCountdown'
 
 const props = defineProps({
   character: { type: Object, required: true },
+  // 共用的一次性提示（HandleInertiaRequests）
+  flash: { type: Object, default: () => ({}) },
   tribes: { type: Array, required: true },
   current_tribe: { type: String, required: true },
   // 每個部落 12 個地點（3 戶 × 4 件）的名稱、稱呼、問好語（#201）

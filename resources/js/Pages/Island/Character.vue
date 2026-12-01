@@ -3,7 +3,7 @@
 
   <IslandLayout>
     <div class="px-1 pb-4 pt-4 text-center">
-      <h1 class="text-elder-title font-extrabold">歡迎來到魚島</h1>
+      <h1 ref="heading" tabindex="-1" class="text-elder-title font-extrabold">歡迎來到魚島</h1>
       <p class="mt-1 text-elder-body text-island-muted">不用登入，取個名字就能開始</p>
     </div>
 
@@ -103,14 +103,21 @@
 
 <script setup>
 import { Head, useForm } from '@inertiajs/vue3'
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import IslandLayout from '@/Layouts/IslandLayout.vue'
 import { useRateLimitCountdown } from '@/composables/useRateLimitCountdown'
 import { ISLAND_USAGE_NOTICE } from '@/constants/island'
 
-defineProps({
+const props = defineProps({
   tribes: { type: Array, required: true },
   name_max_length: { type: Number, required: true },
+  // #290 剛按「換個角色重來」導來的那一次：標題取得焦點，其他入口維持原樣
+  just_left: { type: Boolean, default: false },
+})
+
+const heading = ref(null)
+onMounted(() => {
+  if (props.just_left) heading.value?.focus()
 })
 
 const form = useForm({ name: '', tribe: '' })
