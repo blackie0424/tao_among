@@ -18,10 +18,26 @@
         <svg viewBox="0 0 48 48" aria-hidden="true" class="h-10 w-10" fill="none">
           <path d="M10 19 H17 L26 11 V37 L17 29 H10 Z" fill="currentColor" />
           <template v-if="soundOn">
-            <path d="M31 18 Q35 24 31 30" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
-            <path d="M35 13 Q42 24 35 35" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
+            <path
+              d="M31 18 Q35 24 31 30"
+              stroke="currentColor"
+              stroke-width="3"
+              stroke-linecap="round"
+            />
+            <path
+              d="M35 13 Q42 24 35 35"
+              stroke="currentColor"
+              stroke-width="3"
+              stroke-linecap="round"
+            />
           </template>
-          <path v-else d="M31 17 L41 31 M41 17 L31 31" stroke="currentColor" stroke-width="3" stroke-linecap="round" />
+          <path
+            v-else
+            d="M31 17 L41 31 M41 17 L31 31"
+            stroke="currentColor"
+            stroke-width="3"
+            stroke-linecap="round"
+          />
         </svg>
       </button>
       <button
@@ -155,11 +171,7 @@
       </p>
       <!-- #290 只有魚島訪客帳號看得到：登出目前的訪客，回建角色頁建新角色（舊角色與資料都留著，但訪客取不回來）。
            確認區開著時 Esc 只收起確認區，不關說明視窗 -->
-      <div
-        v-if="isGuest"
-        data-testid="leave-area"
-        class="mt-4 border-t-2 border-island-line pt-3"
-      >
+      <div v-if="isGuest" data-testid="leave-area" class="mt-4 border-t-2 border-island-line pt-3">
         <button
           ref="leaveOpen"
           type="button"
@@ -170,10 +182,18 @@
           換個角色重來
         </button>
         <div v-if="leaveStep !== 'idle'" data-testid="leave-confirm" class="mt-3 space-y-3">
-          <p v-if="leaveStep === 'confirm' || leaveStep === 'sending'" role="alert" class="text-elder-body font-bold">
+          <p
+            v-if="leaveStep === 'confirm' || leaveStep === 'sending'"
+            role="alert"
+            class="text-elder-body font-bold"
+          >
             {{ LEAVE_CONFIRM_TEXT }}
           </p>
-          <p v-else-if="leaveStep === 'failed'" role="alert" class="text-elder-body font-bold text-red-700">
+          <p
+            v-else-if="leaveStep === 'failed'"
+            role="alert"
+            class="text-elder-body font-bold text-red-700"
+          >
             {{ LEAVE_FAILED_TEXT }}
           </p>
           <p v-else role="alert" class="text-elder-body font-bold text-red-700">

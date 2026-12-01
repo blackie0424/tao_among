@@ -5890,7 +5890,8 @@ describe('Island/Home 地圖頁', () => {
       await flushPromises()
       return event
     }
-    const leavePosts = () => inertia.post.mock.calls.filter(([url]) => url === '/island/character/leave')
+    const leavePosts = () =>
+      inertia.post.mock.calls.filter(([url]) => url === '/island/character/leave')
 
     it('AC 1 訪客在說明視窗看得到入口；非訪客與沒帶 is_guest 看不到', async () => {
       const guest = await guestPage()
@@ -5898,7 +5899,9 @@ describe('Island/Home 地圖頁', () => {
       expect(guest.get('[data-testid="leave-open"]').text()).toBe('換個角色重來')
       expect(guest.find('[data-testid="leave-confirm"]').exists()).toBe(false)
 
-      const member = await mountPage({ character: { name: '阿海', tribe: 'yayo', is_guest: false } })
+      const member = await mountPage({
+        character: { name: '阿海', tribe: 'yayo', is_guest: false },
+      })
       await openHelp(member)
       expect(member.find('[data-testid="leave-open"]').exists()).toBe(false)
     })
@@ -5994,22 +5997,25 @@ describe('Island/Home 地圖頁', () => {
     it.each([
       ['5xx 回應', 'invalid', { response: { status: 503, headers: {} } }],
       ['網路中斷', 'exception', { exception: new Error('Network Error') }],
-    ])('AC 6 結果不明（%s）：提示重新確認、不自動重送，按下重新載入 /island', async (_label, name, detail) => {
-      const wrapper = await guestPage()
-      await ask(wrapper)
-      await wrapper.get('[data-testid="leave-submit"]').trigger('click')
+    ])(
+      'AC 6 結果不明（%s）：提示重新確認、不自動重送，按下重新載入 /island',
+      async (_label, name, detail) => {
+        const wrapper = await guestPage()
+        await ask(wrapper)
+        await wrapper.get('[data-testid="leave-submit"]').trigger('click')
 
-      await fire(name, detail)
+        await fire(name, detail)
 
-      expect(wrapper.get('[data-testid="leave-confirm"] [role="alert"]').text()).toBe(UNKNOWN)
-      expect(wrapper.find('[data-testid="leave-submit"]').exists()).toBe(false)
-      expect(document.activeElement).toBe(wrapper.get('[data-testid="leave-recheck"]').element)
-      expect(leavePosts()).toHaveLength(1)
+        expect(wrapper.get('[data-testid="leave-confirm"] [role="alert"]').text()).toBe(UNKNOWN)
+        expect(wrapper.find('[data-testid="leave-submit"]').exists()).toBe(false)
+        expect(document.activeElement).toBe(wrapper.get('[data-testid="leave-recheck"]').element)
+        expect(leavePosts()).toHaveLength(1)
 
-      await wrapper.get('[data-testid="leave-recheck"]').trigger('click')
-      expect(inertia.visit).toHaveBeenCalledWith('/island')
-      expect(leavePosts()).toHaveLength(1)
-    })
+        await wrapper.get('[data-testid="leave-recheck"]').trigger('click')
+        expect(inertia.visit).toHaveBeenCalledWith('/island')
+        expect(leavePosts()).toHaveLength(1)
+      }
+    )
 
     it('沒在送出時收到的錯誤回應不影響換角畫面', async () => {
       const wrapper = await guestPage()
@@ -6389,7 +6395,13 @@ describe('Island/Home 地圖頁', () => {
         const license = readFileSync(`${dir}/License.txt`, 'utf8')
         const files = readdirSync(dir).filter((name) => name.endsWith('.mp3'))
 
-        expect(files.sort()).toEqual(['bite.mp3', 'cast.mp3', 'caught.mp3', 'note.mp3', 'waves.mp3'])
+        expect(files.sort()).toEqual([
+          'bite.mp3',
+          'cast.mp3',
+          'caught.mp3',
+          'note.mp3',
+          'waves.mp3',
+        ])
         expect(license).toContain('CC0')
         files.forEach((name) => {
           const entry = license.split('\n- ').find((part) => part.startsWith(name))
@@ -6440,5 +6452,4 @@ describe('Island/Home 地圖頁', () => {
       })
     })
   })
-
 })
