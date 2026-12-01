@@ -345,9 +345,21 @@
           class="block h-2 w-full overflow-hidden rounded-island bg-island-line"
         >
           <span
+            v-if="!hookReduced"
             class="island-hook-countdown block h-full bg-red-600"
             :style="{ animationDuration: `${HOOK_WINDOW_SECONDS}s` }"
           />
+          <!-- #279 減少動態效果：不跑連續動畫，分 3 格、每 0.5 秒少一格 -->
+          <span v-else class="flex h-full gap-1">
+            <span
+              v-for="cell in HOOK_CELLS"
+              :key="cell"
+              data-testid="hook-countdown-cell"
+              :data-filled="cell <= hookCellsLeft"
+              class="h-full flex-1"
+              :class="cell <= hookCellsLeft ? 'bg-red-600' : 'bg-transparent'"
+            />
+          </span>
         </span>
       </div>
       <!-- #233 釣點的水邊：橫條是「釣點」＋說明＋「釣魚」按鈕（按了發出 activate，由上層叫 3D 畫面甩竿）；
@@ -515,6 +527,7 @@ const GRAB_LABEL = '抓寄居蟹'
 const BITE_NOTICE = '有魚上鉤了！'
 const HOOK_HINT = '快按拉竿'
 const HOOK_LABEL = '拉竿'
+const HOOK_CELLS = 3
 // #243 網袋滿時水邊橫條的提示（AC 5）
 const NET_FULL_HINT = '網袋滿了，先回部落'
 // #232 找到魚的對話；#247 釣魚的叔叔問要不要帶回去
@@ -707,6 +720,37 @@ function startTyping() {
 
 watch([line, () => props.open], startTyping, { immediate: true })
 onBeforeUnmount(stopTyping)
+
+// #279 拉竿倒數條在「減少動態效果」時改成分格：每格是拉竿窗口的 1/3（0.5 秒），到點少一格
+const hookReduced = ref(false)
+const hookCellsLeft = ref(HOOK_CELLS)
+let hookCellTimer = null
+
+function stopHookCells() {
+  clearInterval(hookCellTimer)
+  hookCellTimer = null
+}
+
+function startHookCells() {
+  stopHookCells()
+  hookCellsLeft.value = HOOK_CELLS
+  hookReduced.value = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+  if (!hookReduced.value) return
+  hookCellTimer = setInterval(
+    () => {
+      hookCellsLeft.value -= 1
+      if (hookCellsLeft.value <= 0) stopHookCells()
+    },
+    (HOOK_WINDOW_SECONDS * 1000) / HOOK_CELLS
+  )
+}
+
+watch(
+  () => props.beach && props.bite,
+  (inWindow) => (inWindow ? startHookCells() : stopHookCells()),
+  { immediate: true }
+)
+onBeforeUnmount(stopHookCells)
 
 function ask(id) {
   askedId.value = id
