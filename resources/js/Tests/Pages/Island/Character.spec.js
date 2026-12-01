@@ -85,13 +85,30 @@ describe('魚島角色設定頁', () => {
     expect(button.attributes('disabled')).toBeDefined()
   })
 
-  it('部落選項先寫族語、中文用括號附在後面', () => {
+  it('#283 部落選項只寫族語，不附中文', () => {
     const wrapper = mountPage()
 
     expect(wrapper.findAll('fieldset label').map((label) => label.text())).toEqual([
-      'yayo（椰油）',
-      'iraraley（朗島）',
+      'yayo',
+      'iraraley',
     ])
+  })
+
+  it('#283 送出中部落選項與名字欄停用，失敗回到可編輯；倒數期間（沒有送出）仍可更動', async () => {
+    const wrapper = mountPage()
+    const locked = () =>
+      [...wrapper.findAll('input[type="radio"]'), wrapper.find('#island-name')].map(
+        (input) => input.attributes('disabled') !== undefined
+      )
+    expect(locked()).toEqual([false, false, false])
+
+    lastForm.processing = true
+    await wrapper.vm.$nextTick()
+    expect(locked()).toEqual([true, true, true])
+
+    lastForm.processing = false
+    await wrapper.vm.$nextTick()
+    expect(locked()).toEqual([false, false, false])
   })
 
   it('送出後名字有錯，焦點移到名字欄位', async () => {
