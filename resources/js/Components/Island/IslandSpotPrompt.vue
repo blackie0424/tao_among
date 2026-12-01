@@ -148,6 +148,17 @@
                 :heard="heard"
                 @pick="ask"
               />
+              <!-- #284 網袋在選魚時變空：沒有照片可選，點空白處與空白鍵又不動作，用這顆按鈕結束對話 -->
+              <div v-if="step === STEPS.pick && fish.length === 0" class="mt-3">
+                <button
+                  type="button"
+                  data-testid="pick-empty-done"
+                  :class="actionButton"
+                  @click="emit('activate')"
+                >
+                  好
+                </button>
+              </div>
               <table
                 v-if="step === STEPS.answer && answer?.rows"
                 data-testid="comparison"

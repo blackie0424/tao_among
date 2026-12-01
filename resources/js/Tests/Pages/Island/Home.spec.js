@@ -3842,6 +3842,23 @@ describe('Island/Home 地圖頁', () => {
         expect(photos(wrapper)).toHaveLength(0)
       })
 
+      it('#284 網袋在選魚時變空：點空白處、按空白鍵不關對話框，按「好」才結束', async () => {
+        const wrapper = await mountAsking({ net: [2] })
+        await askInIvalino(wrapper, 0)
+        await dialogButton(wrapper, '問別條').trigger('click')
+        await finishTyping()
+        await wrapper.setProps({ net: [] })
+        await finishTyping()
+
+        await clickDialog(wrapper)
+        document.activeElement?.blur?.()
+        await pressSpace()
+        expect(dialog(wrapper).exists()).toBe(true)
+
+        await dialog(wrapper).get('[data-testid="pick-empty-done"]').trigger('click')
+        expect(dialog(wrapper).exists()).toBe(false)
+      })
+
       it('拿出結果不知道、重新取也失敗：回答下方「讀不到網袋，請稍後再試」', async () => {
         const wrapper = await mountAsking({ net: [2] })
         await askInIvalino(wrapper, 0)
