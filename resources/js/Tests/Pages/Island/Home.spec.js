@@ -52,6 +52,7 @@ const scene = vi.hoisted(() => ({
   dispose: vi.fn(),
   cast: vi.fn(),
   showUncleLine: vi.fn(),
+  grabCrab: vi.fn(),
 }))
 vi.mock('@/island3d/scene', () => ({ createIslandScene: scene.createIslandScene }))
 
@@ -237,10 +238,12 @@ describe('Island/Home 地圖頁', () => {
       dispose: scene.dispose,
       cast: scene.cast,
       showUncleLine: scene.showUncleLine,
+      grabCrab: scene.grabCrab,
     })
     scene.dispose.mockReset()
     scene.cast.mockReset()
     scene.showUncleLine.mockReset()
+    scene.grabCrab.mockReset().mockReturnValue(true)
     inertia.reload.mockReset()
     inertia.post.mockReset()
     inertia.delete.mockReset()
@@ -502,8 +505,17 @@ describe('Island/Home 地圖頁', () => {
     await flushPromises()
     await finishTyping()
   }
-  /** 在水邊按空白鍵甩竿，甩完找到魚（#233） */
+  /** #241 先抓一隻寄居蟹當餌：3D 畫面回報走到寄居蟹旁邊、按空白鍵抓、走開（對話框要關著） */
+  const holdBait = async () => {
+    sceneOptions().onCrabChange(true)
+    await flushPromises()
+    await pressSpace()
+    sceneOptions().onCrabChange(false)
+    await flushPromises()
+  }
+  /** 在水邊先抓寄居蟹當餌（#241），按空白鍵甩竿，甩完找到魚（#233） */
   const castAndCatch = async () => {
+    await holdBait()
     await pressSpace()
     await castDone()
   }
@@ -1191,8 +1203,9 @@ describe('Island/Home 地圖頁', () => {
 
     afterEach(() => vi.restoreAllMocks())
 
-    it('走到釣點的水邊出現「釣點」＋「按『釣魚』朝海裡甩竿」＋「釣魚」按鈕，離開水邊消失（#233 驗收條件 6）', async () => {
+    it('走到釣點的水邊出現「釣點」＋「按『釣魚』朝海裡甩竿」＋「釣魚」按鈕，離開水邊消失（#233 驗收條件 6；#241 手上有餌時）', async () => {
       const wrapper = await mountPage()
+      await holdBait()
 
       await reachBeach('iratay')
       expect(prompt(wrapper).text()).toContain('釣點')
@@ -1211,9 +1224,10 @@ describe('Island/Home 地圖頁', () => {
       expect(prompt(wrapper).text()).not.toContain('釣點')
     })
 
-    it('觸控裝置也寫「按『釣魚』朝海裡甩竿」（#233 驗收條件 6）', async () => {
+    it('觸控裝置也寫「按『釣魚』朝海裡甩竿」（#233 驗收條件 6；#241 手上有餌時）', async () => {
       mockTouch(true)
       const wrapper = await mountPage()
+      await holdBait()
 
       await reachBeach('iratay')
 
@@ -1224,6 +1238,7 @@ describe('Island/Home 地圖頁', () => {
       fixRandom(0)
       const wrapper = await mountPage()
       await reachBeach('iratay')
+      await holdBait()
 
       await pressSpace()
       expect(scene.cast).toHaveBeenCalledTimes(1)
@@ -1238,6 +1253,7 @@ describe('Island/Home 地圖頁', () => {
       fixRandom(0)
       const wrapper = await mountPage()
       await reachBeach('iratay')
+      await holdBait()
       await pressSpace()
       expect(prompt(wrapper).text()).not.toContain('有魚上鉤了！')
 
@@ -1254,7 +1270,9 @@ describe('Island/Home 地圖頁', () => {
     it('上鉤後被取消或離開水邊：「有魚上鉤了！」消失（規格修訂 3）', async () => {
       const wrapper = await mountPage()
       await reachBeach('iratay')
+      await holdBait()
       await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(1)
       sceneOptions().onCastBite()
       await flushPromises()
 
@@ -1263,6 +1281,7 @@ describe('Island/Home 地圖頁', () => {
       expect(wrapper.find('[data-testid="bite-notice"]').exists()).toBe(false)
 
       await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(2)
       sceneOptions().onCastBite()
       await reachBeach(null)
       await reachBeach('iratay')
@@ -1272,16 +1291,20 @@ describe('Island/Home 地圖頁', () => {
     it('甩竿中再按空白鍵：不開對話框（3D 畫面不重新甩）', async () => {
       const wrapper = await mountPage()
       await reachBeach('iratay')
+      await holdBait()
 
       await pressSpace()
       await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(2)
       expect(dialog(wrapper).exists()).toBe(false)
     })
 
     it('甩竿被取消（cast-cancel）後，晚到的 cast-done 也不開對話框', async () => {
       const wrapper = await mountPage()
       await reachBeach('iratay')
+      await holdBait()
       await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(1)
 
       sceneOptions().onCastCancel()
       await castDone()
@@ -1291,7 +1314,9 @@ describe('Island/Home 地圖頁', () => {
     it('甩竿中離開水邊：不開對話框', async () => {
       const wrapper = await mountPage()
       await reachBeach('iratay')
+      await holdBait()
       await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(1)
 
       await reachBeach(null)
       await castDone()
@@ -1301,7 +1326,9 @@ describe('Island/Home 地圖頁', () => {
     it('甩竿中分頁切到背景（visibilitychange）：取消，回來後的 cast-done 不開對話框', async () => {
       const wrapper = await mountPage()
       await reachBeach('iratay')
+      await holdBait()
       await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(1)
 
       Object.defineProperty(document, 'hidden', { configurable: true, value: true })
       document.dispatchEvent(new Event('visibilitychange'))
@@ -1313,7 +1340,9 @@ describe('Island/Home 地圖頁', () => {
     it('甩竿中離開頁面（卸載）：之後的 cast-done 不出錯', async () => {
       const wrapper = await mountPage()
       await reachBeach('iratay')
+      await holdBait()
       await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(1)
       const { onCastDone } = sceneOptions()
 
       wrapper.unmount()
@@ -2040,6 +2069,7 @@ describe('Island/Home 地圖頁', () => {
 
       await pressSpace()
       expect(dialog(wrapper).exists()).toBe(false)
+      await holdBait()
       expect(
         prompt(wrapper).get('[data-testid="cast-button"]').attributes('disabled')
       ).toBeUndefined()
@@ -4286,6 +4316,7 @@ describe('Island/Home 地圖頁', () => {
       await nearUncle(0)
       sceneOptions().onBeachChange({ tribe: 'iratay', name: '釣點' })
       await flushPromises()
+      await holdBait()
 
       expect(prompt(wrapper).text()).toContain('釣點')
       expect(prompt(wrapper).text()).not.toContain('釣魚的叔叔')
@@ -4320,6 +4351,7 @@ describe('Island/Home 地圖頁', () => {
       await nearUncle(0)
       sceneOptions().onBeachChange({ tribe: 'iratay', name: '釣點' })
       await flushPromises()
+      await holdBait()
       await pressSpace()
       expect(scene.cast).toHaveBeenCalledTimes(1)
 
@@ -4346,10 +4378,259 @@ describe('Island/Home 地圖頁', () => {
       await flushPromises()
       expect(dialog(wrapper).exists()).toBe(false)
 
+      await holdBait()
       await pressSpace()
       expect(scene.cast).toHaveBeenCalledTimes(1)
     })
   })
+  describe('#241 寄居蟹與餌（步驟 1）', () => {
+    const TAUGHT_KEY = 'island.uncleTaught.7'
+    const reachBeach = async (on = true) => {
+      sceneOptions().onBeachChange(on ? { tribe: 'iratay', name: '釣點' } : null)
+      await flushPromises()
+    }
+    const nearCrab = async (near) => {
+      sceneOptions().onCrabChange(near)
+      await flushPromises()
+    }
+    const enterSpot = async (index) => {
+      sceneOptions().onFishingSpotChange(index)
+      await flushPromises()
+    }
+    const castButton = (wrapper) => prompt(wrapper).get('[data-testid="cast-button"]')
+    const announced = (wrapper) => wrapper.get('[data-testid="island-announcer"]').text()
+
+    beforeEach(() => {
+      window.localStorage.setItem(TAUGHT_KEY, '1')
+      scene.grabCrab.mockReturnValue(true)
+    })
+    afterEach(() => vi.restoreAllMocks())
+
+    it('走到寄居蟹旁邊：橫條是「寄居蟹」＋「傳統的魚餌」＋「抓寄居蟹」；按了那一隻被抓走、手上有餌（AC 5）', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await nearCrab(true)
+
+      expect(prompt(wrapper).text()).toContain('寄居蟹')
+      expect(prompt(wrapper).text()).toContain('傳統的魚餌')
+      await prompt(wrapper).get('[data-testid="grab-crab"]').trigger('click')
+
+      expect(scene.grabCrab).toHaveBeenCalledTimes(1)
+      await nearCrab(false)
+      await reachBeach()
+      expect(prompt(wrapper).text()).toContain('手上有一隻寄居蟹。按『釣魚』朝海裡甩竿')
+    })
+
+    it('在寄居蟹旁邊按空白鍵也是抓（AC 5）；擋掉網頁捲動', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await nearCrab(true)
+
+      const event = await pressSpace()
+
+      expect(event.defaultPrevented).toBe(true)
+      expect(scene.grabCrab).toHaveBeenCalledTimes(1)
+      expect(prompt(wrapper).text()).toContain('手上已經有一隻了')
+    })
+
+    it('點寄居蟹（3D 畫面回報）：沒有餌時抓，有餌時不算點到（照點地面走過去）（AC 6 優先序）', async () => {
+      await mountPage()
+      await enterSpot(0)
+      await nearCrab(true)
+      expect(sceneOptions().crabTappable()).toBe(true)
+
+      sceneOptions().onCrabTap()
+      await flushPromises()
+
+      expect(scene.grabCrab).toHaveBeenCalledTimes(1)
+      expect(sceneOptions().crabTappable()).toBe(false)
+    })
+
+    it('不在寄居蟹旁邊時點不到寄居蟹', async () => {
+      await mountPage()
+      await enterSpot(0)
+
+      expect(sceneOptions().crabTappable()).toBe(false)
+    })
+
+    it('3D 畫面說那一隻已經不在（剛好重新分配）：手上沒有餌', async () => {
+      scene.grabCrab.mockReturnValue(false)
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await nearCrab(true)
+
+      await pressSpace()
+
+      expect(prompt(wrapper).text()).toContain('傳統的魚餌')
+      expect(prompt(wrapper).find('[data-testid="grab-crab"]').exists()).toBe(true)
+    })
+
+    it('手上已經有一隻時走到別隻旁邊：「寄居蟹」＋「手上已經有一隻了」，沒有抓的按鈕，空白鍵不做事（AC 6）', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await nearCrab(true)
+      await pressSpace()
+      await nearCrab(false)
+      await nearCrab(true)
+
+      expect(prompt(wrapper).text()).toContain('寄居蟹')
+      expect(prompt(wrapper).text()).toContain('手上已經有一隻了')
+      expect(prompt(wrapper).find('[data-testid="grab-crab"]').exists()).toBe(false)
+      await pressSpace()
+      expect(scene.grabCrab).toHaveBeenCalledTimes(1)
+    })
+
+    it('水邊沒有餌：說明「先在這裡的海邊抓一隻寄居蟹當餌」、按鈕「先抓寄居蟹當餌」不能按，空白鍵不甩竿（AC 7）', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await reachBeach()
+
+      expect(prompt(wrapper).text()).toContain('先在這裡的海邊抓一隻寄居蟹當餌')
+      expect(castButton(wrapper).text()).toBe('先抓寄居蟹當餌')
+      expect(castButton(wrapper).attributes('disabled')).toBeDefined()
+      await pressSpace()
+      expect(scene.cast).not.toHaveBeenCalled()
+    })
+
+    it('水邊旁邊有寄居蟹、沒有餌：先顯示寄居蟹橫條；抓到後換成水邊橫條，再按空白鍵就甩竿（AC 6 優先序）', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await reachBeach()
+      await nearCrab(true)
+      expect(prompt(wrapper).text()).toContain('傳統的魚餌')
+
+      await pressSpace()
+      expect(scene.cast).not.toHaveBeenCalled()
+      expect(prompt(wrapper).text()).toContain('手上有一隻寄居蟹。按『釣魚』朝海裡甩竿')
+      expect(prompt(wrapper).text()).not.toContain('手上已經有一隻了')
+      expect(castButton(wrapper).text()).toBe('釣魚')
+      expect(castButton(wrapper).attributes('disabled')).toBeUndefined()
+
+      await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(1)
+    })
+
+    it('抓到寄居蟹：在水邊時焦點移到「釣魚」，報讀念「抓到一隻寄居蟹」（AC 15）', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await reachBeach()
+      await nearCrab(true)
+
+      await pressSpace()
+
+      expect(document.activeElement).toBe(castButton(wrapper).element)
+      expect(announced(wrapper)).toBe('抓到一隻寄居蟹')
+    })
+
+    it('抓到寄居蟹時不在水邊：焦點留在原處，報讀照樣念（AC 15）', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await nearCrab(true)
+      const before = document.activeElement
+
+      await pressSpace()
+
+      expect(document.activeElement).toBe(before)
+      expect(announced(wrapper)).toBe('抓到一隻寄居蟹')
+    })
+
+    it('網袋滿了：有餌也顯示「網袋滿了，先回部落」、不能甩竿（AC 7）', async () => {
+      const wrapper = await mountPage({ net: [1, 2, 14] })
+      await enterSpot(0)
+      await nearCrab(true)
+      await pressSpace()
+      await nearCrab(false)
+      await reachBeach()
+
+      expect(prompt(wrapper).text()).toContain('網袋滿了，先回部落')
+      expect(castButton(wrapper).attributes('disabled')).toBeDefined()
+      await pressSpace()
+      expect(scene.cast).not.toHaveBeenCalled()
+    })
+
+    it('走出這個釣點格，手上的寄居蟹就沒了；走回來要重新抓（AC 8）', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await nearCrab(true)
+      await pressSpace()
+      await nearCrab(false)
+
+      await enterSpot(null)
+      await enterSpot(0)
+      await reachBeach()
+
+      expect(prompt(wrapper).text()).toContain('先在這裡的海邊抓一隻寄居蟹當餌')
+    })
+
+    it('從一個釣點格直接走進另一格也沒了（AC 8）', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await nearCrab(true)
+      await pressSpace()
+      await nearCrab(false)
+
+      await enterSpot(1)
+      await reachBeach()
+
+      expect(prompt(wrapper).text()).toContain('先在這裡的海邊抓一隻寄居蟹當餌')
+    })
+
+    it('甩竿釣到魚：餌用掉，關掉對話後水邊要再抓一隻（步驟 1 一定釣到）', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0)
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await reachBeach()
+      await nearCrab(true)
+      await pressSpace()
+      await nearCrab(false)
+      await pressSpace()
+      await castDone()
+      expect(dialog(wrapper).exists()).toBe(true)
+
+      await pressSpace()
+      await pressSpace()
+      await pressSpace()
+      sceneOptions().onBeachChange(null)
+      await reachBeach()
+
+      expect(dialog(wrapper).exists()).toBe(false)
+      expect(prompt(wrapper).text()).toContain('先在這裡的海邊抓一隻寄居蟹當餌')
+    })
+
+    it('甩竿中：不顯示寄居蟹橫條（AC 6 優先序）', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await reachBeach()
+      await nearCrab(true)
+      await pressSpace()
+      await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(1)
+
+      await nearCrab(false)
+      await nearCrab(true)
+
+      expect(prompt(wrapper).text()).not.toContain('手上已經有一隻了')
+      expect(prompt(wrapper).text()).not.toContain('傳統的魚餌')
+      expect(castButton(wrapper).exists()).toBe(true)
+    })
+
+    it('沒有餌時寄居蟹旁邊優先於叔叔旁邊；有餌時是「手上已經有一隻了」，走開寄居蟹後回到叔叔（AC 6 優先序）', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      sceneOptions().onUncleChange(0)
+      await nearCrab(true)
+      await flushPromises()
+
+      expect(prompt(wrapper).text()).toContain('傳統的魚餌')
+      expect(prompt(wrapper).text()).not.toContain('釣魚的叔叔')
+      await pressSpace()
+      expect(prompt(wrapper).text()).toContain('手上已經有一隻了')
+
+      await nearCrab(false)
+      expect(prompt(wrapper).text()).toContain('釣魚的叔叔')
+    })
+  })
+
   describe('#238 全視窗：畫面上的圖示', () => {
     const netIcon = (wrapper) => wrapper.get('[data-testid="open-net"]')
     const bookIcon = (wrapper) => wrapper.get('[data-testid="open-collection"]')

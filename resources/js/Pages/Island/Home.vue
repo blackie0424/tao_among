@@ -8,6 +8,7 @@
         ref="world"
         :tribe="currentTribe"
         :spots="spots"
+        :crab-tappable="crabTappable"
         @tribe-change="enterTribe"
         @spot-change="reachSpot"
         @member-tap="toggleDialog"
@@ -18,7 +19,11 @@
         @fishing-spot-change="enterFishingSpot"
         @uncle-change="reachUncle"
         @uncle-tap="talkToUncle"
+        @crab-change="reachCrab"
+        @crab-tap="grabCrab"
       />
+      <!-- #241 報讀軟體念的短提示（抓到寄居蟹等）；一直都在，內容改變才會念 -->
+      <p data-testid="island-announcer" class="sr-only" aria-live="polite">{{ announcement }}</p>
       <IslandSpotPrompt
         ref="spotPrompt"
         :spot="currentSpot"
@@ -45,7 +50,10 @@
         :net-emptied="netEmptied"
         :uncle-near="uncleNear !== null"
         :uncle-talk="uncleTalk"
+        :crab="showsCrab"
+        :bait="bait"
         @activate="toggleDialog"
+        @grab="grabCrab"
         @ask="markHeard"
         @answered="takeAfterAnswer"
         @beach-action="onBeachAction"
@@ -115,7 +123,7 @@
 </template>
 
 <script setup>
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { Head, router } from '@inertiajs/vue3'
 import IslandLayout from '@/Layouts/IslandLayout.vue'
 import IslandWorld from '@/Components/Island/IslandWorld.vue'
@@ -397,9 +405,11 @@ function startCast() {
   world.value?.cast()
 }
 // #243 甩竿中點叔叔聊天的話，上鉤結束時換成找到魚的對話（找到魚優先）
+// #241 釣到的那一刻餌用掉
 function onCastDone() {
   if (!casting.value || reachedBeach.value === null || currentSpot.value) return
   stopCast()
+  bait.value = false
   uncleTalk.value = null
   openBeach()
   dialogOpen.value = true
@@ -612,9 +622,11 @@ function closeUncleTalk() {
 
 // 走進釣點格（第幾格）或離開（null）：第一次自動打開的那一刻就記下已教過（中途關掉或走開也算）
 // #238 規格修訂 1：人在港灣的釣點格裡（網袋視窗的「放回海裡」只在這裡出現）
+// #241 AC 8：走出這個釣點格（或直接走進另一格），手上的寄居蟹就沒了
 const atFishingSpot = ref(false)
 function enterFishingSpot(index) {
   atFishingSpot.value = index !== null
+  bait.value = false
   if (index === null) {
     world.value?.showUncleLine(null)
     closeUncleTalk()
@@ -645,6 +657,45 @@ function talkToUncle() {
 watch(dialogOpen, (open) => {
   if (!open) uncleTalk.value = null
 })
+
+// ── #241 寄居蟹與餌 ──
+// 手上有沒有一隻寄居蟹當餌：只在這一頁的記憶體裡（不存伺服器、不存瀏覽器），重新整理、換角色就沒了（AC 7）
+const bait = ref(false)
+// 3D 畫面回報走到釣點格寄居蟹旁邊（2 以內）
+const crabNear = ref(false)
+const GRABBED = '抓到一隻寄居蟹'
+const announcement = ref('')
+
+// 寄居蟹橫條的優先序（AC 6）：甩竿中不顯示；沒有餌時優先於水邊與叔叔；有餌時水邊優先
+const showsCrab = computed(
+  () =>
+    crabNear.value &&
+    !currentSpot.value &&
+    !casting.value &&
+    !(bait.value && reachedBeach.value !== null)
+)
+// 點寄居蟹只有在它是旁邊那一隻、沒有餌、橫條是寄居蟹、對話框沒開時才抓
+const crabTappable = computed(() => showsCrab.value && !bait.value && !dialogOpen.value)
+
+function reachCrab(near) {
+  crabNear.value = near
+}
+
+// 報讀：先清空再換上，同一句連續兩次也會念
+async function announce(text) {
+  announcement.value = ''
+  await nextTick()
+  announcement.value = text
+}
+
+// 抓旁邊那一隻：3D 畫面抓得到才有餌（剛好重新分配不見了就沒有）；在水邊時焦點移到「釣魚」（AC 15）
+async function grabCrab() {
+  if (bait.value || !world.value?.grabCrab()) return
+  bait.value = true
+  announce(GRABBED)
+  await nextTick()
+  if (reachedBeach.value !== null) spotPrompt.value?.focusCast()
+}
 
 // ── 記錄視窗與圖鑑（#232）──
 // 寫入記錄後重新拿的資料：對話框、細節視窗、圖鑑都用新的（#247 記錄不再動網袋）
@@ -810,18 +861,19 @@ function changeToMajority({ question, value }) {
   )
 }
 
+// 空白鍵做目前橫條的主要按鈕（#241 AC 6）：寄居蟹橫條是抓（有餌時沒有按鈕、不做事）
 function toggleDialog() {
   if (uncleTalk.value !== null) {
     dialogOpen.value = false
   } else if (currentSpot.value) {
     dialogOpen.value = !dialogOpen.value
+  } else if (dialogOpen.value && (showsCrab.value || reachedBeach.value !== null)) {
+    dialogOpen.value = false
+  } else if (showsCrab.value) {
+    grabCrab()
   } else if (reachedBeach.value !== null) {
-    if (dialogOpen.value) {
-      dialogOpen.value = false
-    } else if (!netFull.value) {
-      // 網袋滿了不甩竿（AC 5）
-      startCast()
-    }
+    // 網袋滿了不甩竿（#243 AC 5）；沒有餌不甩竿（#241 AC 7）
+    if (!netFull.value && bait.value) startCast()
   } else if (uncleNear.value !== null) {
     talkToUncle()
   }
@@ -838,6 +890,7 @@ function focusInDialog() {
 const prompting = computed(
   () =>
     Boolean(currentSpot.value) ||
+    showsCrab.value ||
     reachedBeach.value !== null ||
     uncleNear.value !== null ||
     uncleTalk.value !== null

@@ -254,7 +254,25 @@
         <span class="text-elder-body font-extrabold">{{ spot.npc }}</span>
         <span class="text-elder-aux font-bold text-island-accent">{{ hint }}</span>
       </button>
-      <!-- #233 釣點的水邊：橫條是「釣點」＋說明＋「釣魚」按鈕（按了發出 activate，由上層叫 3D 畫面甩竿） -->
+      <!-- #241 釣點格的寄居蟹旁邊：「寄居蟹」＋「傳統的魚餌」＋「抓寄居蟹」（發出 grab）；
+           手上已經有一隻時是「手上已經有一隻了」、沒有按鈕 -->
+      <div v-else-if="crab" data-testid="spot-prompt" :class="bannerClass">
+        <span class="text-elder-body font-extrabold">{{ CRAB }}</span>
+        <span class="text-elder-aux font-bold text-island-accent">
+          {{ bait ? CRAB_HELD_HINT : CRAB_HINT }}
+        </span>
+        <button
+          v-if="!bait"
+          type="button"
+          data-testid="grab-crab"
+          :class="actionButton"
+          @click="emit('grab')"
+        >
+          {{ GRAB_LABEL }}
+        </button>
+      </div>
+      <!-- #233 釣點的水邊：橫條是「釣點」＋說明＋「釣魚」按鈕（按了發出 activate，由上層叫 3D 畫面甩竿）；
+           #241 沒有餌時說明叫你先抓寄居蟹、按鈕不能按 -->
       <div v-else-if="beach" data-testid="spot-prompt" :class="bannerClass">
         <span class="text-elder-body font-extrabold">{{ beachName }}</span>
         <span
@@ -266,16 +284,17 @@
           {{ BITE_NOTICE }}
         </span>
         <span v-else class="text-elder-aux font-bold text-island-accent">
-          {{ netFull ? NET_FULL_HINT : FISHING_HINT }}
+          {{ beachHint }}
         </span>
         <button
+          ref="castButton"
           type="button"
           data-testid="cast-button"
-          :disabled="netFull"
+          :disabled="netFull || !bait"
           :class="[actionButton, 'disabled:opacity-50']"
           @click="emit('activate')"
         >
-          {{ CAST_LABEL }}
+          {{ netFull || bait ? CAST_LABEL : NO_BAIT_LABEL }}
         </button>
       </div>
       <!-- #243 在叔叔旁邊（不在水邊）：橫條是「釣魚的叔叔」＋操作說明，點了發出 activate -->
@@ -340,6 +359,9 @@ const props = defineProps({
   // #247 照片下一行：釣起時記進圖鑑的結果（「記進圖鑑了（第 N 條）」等；不顯示為 null）
   catchNotice: { type: String, default: null },
   netFull: { type: Boolean, default: false },
+  // #241 在釣點格寄居蟹旁邊（橫條由上層依優先序決定，見 Home 的 showsCrab）；bait 手上有一隻寄居蟹當餌
+  crab: { type: Boolean, default: false },
+  bait: { type: Boolean, default: false },
   // #232 ⑤ 家人的回答：{ line 家人說的話, rows 並排（這個部落有說法時；否則 null）, ownTribe 是不是玩家自己的部落,
   // recordLabel 回答下方的記錄按鈕「打開圖鑑寫」（#247 那條魚在圖鑑時；否則 null）,
   // busy 正在改記錄或被限流, notice 改記錄的錯誤或倒數,
@@ -353,7 +375,8 @@ const props = defineProps({
 })
 // change：在自己的部落把那一題改成多數 { question, value }；record：打開那條魚的記錄視窗；
 // answered：家人的回答出現了（魚編號，#247 一次問答只發一次）
-const emit = defineEmits(['activate', 'answered', 'ask', 'beach-action', 'change', 'record'])
+// grab：抓寄居蟹（#241）
+const emit = defineEmits(['activate', 'answered', 'ask', 'beach-action', 'change', 'record', 'grab'])
 
 // 玩家問「這是什麼？」的族語
 const ASK = 'ikongo o ya?'
@@ -369,8 +392,16 @@ const GO_TO_BEACH = '去海邊看看吧，找到了拿來給我看。'
 const NET_EMPTIED = '網袋空了，再去海邊看看吧。'
 const QUESTION_LABELS = { food_category: '分類', processing_method: '處理' }
 // #233 釣點的水邊（取代 #232 公路上的海邊）
-const FISHING_HINT = '按『釣魚』朝海裡甩竿'
+// #241 起甩竿要先有寄居蟹當餌
+const FISHING_HINT = '手上有一隻寄居蟹。按『釣魚』朝海裡甩竿'
+const NO_BAIT_HINT = '先在這裡的海邊抓一隻寄居蟹當餌'
 const CAST_LABEL = '釣魚'
+const NO_BAIT_LABEL = '先抓寄居蟹當餌'
+// #241 寄居蟹的橫條
+const CRAB = '寄居蟹'
+const CRAB_HINT = '傳統的魚餌'
+const CRAB_HELD_HINT = '手上已經有一隻了'
+const GRAB_LABEL = '抓寄居蟹'
 // 規格修訂 3：上鉤時橫條的提示
 const BITE_NOTICE = '有魚上鉤了！'
 // #243 網袋滿時水邊橫條的提示（AC 5）
@@ -410,10 +441,20 @@ const bannerClass =
 const actionButton =
   'flex min-h-touch-primary items-center justify-center rounded-island border-2 border-island-line bg-white px-4 text-elder-body font-bold'
 
-// 有家人的地點、釣點的水邊、叔叔旁邊才有提示（同時只會有一個）；跟叔叔說話時也有對話框
+// 有家人的地點、寄居蟹旁邊、釣點的水邊、叔叔旁邊才有提示（同時只會有一個）；跟叔叔說話時也有對話框
 const active = computed(
-  () => Boolean(props.spot) || props.beach || props.uncleNear || props.uncleTalk !== null
+  () =>
+    Boolean(props.spot) ||
+    props.crab ||
+    props.beach ||
+    props.uncleNear ||
+    props.uncleTalk !== null
 )
+// 水邊的說明：網袋滿了優先，其次看手上有沒有餌（#241 AC 7）
+const beachHint = computed(() => {
+  if (props.netFull) return NET_FULL_HINT
+  return props.bait ? FISHING_HINT : NO_BAIT_HINT
+})
 // 家人的橫條：電腦按空白鍵；觸控裝置點那位家人
 const hint = computed(() => (props.touch ? '點一下對方' : '按空白鍵'))
 // 玩家帶了什麼：網袋有魚、網袋空但圖鑑有魚、都沒有（軟刪除的魚不算；fish 只有網袋的魚）
@@ -597,7 +638,12 @@ function next() {
   // 只在從 ④ 換到 ⑤ 時發一次：之後整句顯示、重繪、看並排都不會再換到這一步（#247 AC 8）
   if (following === STEPS.answer) emit('answered', askedId.value)
 }
-defineExpose({ next })
+// #241 抓到寄居蟹後焦點移到水邊橫條的「釣魚」（不在水邊、按鈕不在時不動）
+const castButton = ref(null)
+function focusCast() {
+  castButton.value?.focus()
+}
+defineExpose({ next, focusCast })
 
 // 關掉對話框或換到別的地方：下次從 ① 重新開始。
 // 各值分開比對：caught 會跟著網袋、圖鑑重新算出新的物件，只有 key 換了才是換內容（#243）

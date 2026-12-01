@@ -51,6 +51,8 @@ const props = defineProps({
   tribe: { type: String, required: true },
   // 後端給的地點清單（部落 → 12 個地點）：四件上方招牌的名稱用它（#201）
   spots: { type: Object, required: true },
+  // #241 點到旁邊那隻寄居蟹時算不算抓（沒有餌時才算；不算就照點地面走過去）
+  crabTappable: { type: Boolean, default: false },
 })
 const tribeChinese = computed(() => islandTribeChinese(props.tribe))
 // tribe-change：角色走進另一個部落的格子，帶那個部落的代碼（左上角第一行族語、第二行中文，#238）；
@@ -59,7 +61,8 @@ const tribeChinese = computed(() => islandTribeChinese(props.tribe))
 // beach-change：角色走到釣點的水邊帶那個釣點的 { tribe, name }，離開帶 null（#233，取代 #232 的海邊）；
 // cast-bite：上鉤（規格修訂 3）；cast-done：上鉤結束；cast-cancel：甩竿中被取消（離開水邊、切到背景）（#233）；
 // fishing-spot-change：走進釣點格帶第幾格、離開帶 null；uncle-change：走到叔叔旁邊帶第幾格、離開帶 null；
-// uncle-tap：在叔叔旁邊點到叔叔（#243）
+// uncle-tap：在叔叔旁邊點到叔叔（#243）；
+// crab-change：走到釣點格寄居蟹旁邊帶 true、離開帶 false；crab-tap：點到旁邊那隻寄居蟹（crabTappable 時）（#241）
 const emit = defineEmits([
   'tribe-change',
   'spot-change',
@@ -71,6 +74,8 @@ const emit = defineEmits([
   'fishing-spot-change',
   'uncle-change',
   'uncle-tap',
+  'crab-change',
+  'crab-tap',
 ])
 
 const QUALITY_NAMES = { high: '高', medium: '中', low: '低' }
@@ -107,6 +112,9 @@ onMounted(async () => {
       onFishingSpotChange: (index) => emit('fishing-spot-change', index),
       onUncleChange: (index) => emit('uncle-change', index),
       onUncleTap: () => emit('uncle-tap'),
+      onCrabChange: (near) => emit('crab-change', near),
+      crabTappable: () => props.crabTappable,
+      onCrabTap: () => emit('crab-tap'),
       spots: props.spots,
       onStats: (next) => (stats.value = next),
     })
@@ -125,7 +133,11 @@ function cast() {
 function showUncleLine(index) {
   world?.showUncleLine(index)
 }
-defineExpose({ cast, showUncleLine })
+// 抓走旁邊那隻寄居蟹（#241）；抓得到回傳 true（3D 畫面還沒好、旁邊沒有、剛好重新分配不見了都是 false）
+function grabCrab() {
+  return world?.grabCrab() ?? false
+}
+defineExpose({ cast, showUncleLine, grabCrab })
 
 onBeforeUnmount(() => {
   unmounted = true
