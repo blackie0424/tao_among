@@ -111,7 +111,7 @@
     aria-modal="true"
     aria-labelledby="island-help-title"
     class="fixed inset-0 z-30 flex items-end justify-center bg-black/40 p-3 min-[801px]:items-center"
-    @keydown.esc="emit('close-help')"
+    @keydown.esc="onHelpEscape"
   >
     <div class="max-h-full w-full max-w-xl overflow-y-auto rounded-island bg-island-sea p-4">
       <div class="flex items-center justify-between gap-3">
@@ -140,7 +140,6 @@
         v-if="isGuest"
         data-testid="leave-area"
         class="mt-4 border-t-2 border-island-line pt-3"
-        @keydown.esc="onLeaveEscape"
       >
         <button
           ref="leaveOpen"
@@ -320,11 +319,10 @@ async function goLeaveStep(step, target) {
 }
 const askLeave = () => goLeaveStep('confirm', leaveCancel)
 const cancelLeave = () => goLeaveStep('idle', leaveOpen)
-// 確認區開著按 Esc：只收起確認區（不再往上傳，說明視窗不關）；送出中不動；沒開時照原樣關說明視窗
-function onLeaveEscape(event) {
-  if (leaveStep.value === 'idle') return
-  event.stopPropagation()
-  if (leaveStep.value !== 'sending') cancelLeave()
+// 說明視窗裡按 Esc（焦點在視窗內哪裡都算）：確認區開著只收起確認區，送出中不動；沒開時關說明視窗
+function onHelpEscape() {
+  if (leaveStep.value === 'idle') emit('close-help')
+  else if (leaveStep.value !== 'sending') cancelLeave()
 }
 function confirmLeave() {
   if (leaveStep.value === 'sending') return

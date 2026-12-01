@@ -140,3 +140,11 @@ it('舊頁後續送出的請求不再以舊角色執行', function () {
 
     $this->post('/island/location', ['tribe' => 'yayo'])->assertRedirect('/island/character');
 });
+
+it('換角請求不佔建角色的限流額度', function () {
+    foreach (range(1, 10) as $_) {
+        $this->post('/island/character/leave', ['character_id' => 1])->assertRedirect('/island/character');
+    }
+
+    $this->post('/island/character', ['name' => '阿海', 'tribe' => 'yayo'])->assertRedirect('/island');
+});

@@ -5567,6 +5567,18 @@ describe('Island/Home 地圖頁', () => {
       expect(wrapper.find('[data-testid="help-dialog"]').exists()).toBe(false)
     })
 
+    it('AC 2 確認區開著、焦點在區外（說明視窗的「關閉」）按 Esc：只收起確認區、焦點回入口', async () => {
+      const wrapper = await guestPage()
+      await ask(wrapper)
+      wrapper.get('[data-testid="help-dialog"] button').element.focus()
+
+      await pressEsc(wrapper)
+
+      expect(wrapper.find('[data-testid="leave-confirm"]').exists()).toBe(false)
+      expect(wrapper.find('[data-testid="help-dialog"]').exists()).toBe(true)
+      expect(document.activeElement).toBe(wrapper.get('[data-testid="leave-open"]').element)
+    })
+
     it('AC 3 「確定換」送出目前角色的編號，送出中不能再按', async () => {
       const wrapper = await guestPage()
       await ask(wrapper)
