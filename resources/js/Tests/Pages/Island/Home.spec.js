@@ -4136,9 +4136,14 @@ describe('Island/Home 地圖頁', () => {
   })
   describe('#243 釣魚的叔叔', () => {
     const TAUGHT_KEY = 'island.uncleTaught.7'
-    // #247 AC 12：叔叔的說明句改成網袋只管帶回去、資料在圖鑑寫
-    const RULES = '想留的魚帶回去，不要的放回海裡。帶回去的魚，打開圖鑑寫下你知道的。'
-    const INTRO = ['你來啦。今天海很平靜。', RULES, '去水邊按『釣魚』試試看。']
+    // #241 AC 14：第一次教四段釣法；再聊說四段的重點（一段）
+    const RULES = '先抓寄居蟹當餌，到水邊按『釣魚』；浮標沉下快按『拉竿』，拉線時讓黑線停在綠色。'
+    const INTRO = [
+      '釣魚要先有餌。沙灘上在爬的小影子是寄居蟹，抓一隻來。',
+      '有餌了，走到水邊按『釣魚』把線甩出去。',
+      '浮標沉下去就快按『拉竿』，慢了魚就跑了。',
+      '拉線時讓黑線停在綠色，太緊線會斷，太鬆魚會跑。',
+    ]
     const NET_FULL = '網袋滿了，帶回部落問問看吧。'
     /** 角色走進或離開釣點格（3D 畫面回報第幾格或 null） */
     const enterFishingSpot = async (index) => {
@@ -4158,19 +4163,21 @@ describe('Island/Home 地圖頁', () => {
 
     afterEach(() => vi.restoreAllMocks())
 
-    it('第一次走進釣點格：對話框自動打開，釣魚的叔叔依序說三句，按完關掉（AC 11）', async () => {
+    it('第一次走進釣點格：對話框自動打開，釣魚的叔叔依序說四段釣法，按完關掉（#241 AC 14）', async () => {
       const wrapper = await mountPage()
 
       await enterFishingSpot(3)
       expect(dialog(wrapper).exists()).toBe(true)
       expect(npcName(wrapper)).toBe('釣魚的叔叔')
-      expect(npcLine(wrapper)).toBe(INTRO[0])
+      expect(npcLine(wrapper)).toBe('釣魚要先有餌。沙灘上在爬的小影子是寄居蟹，抓一隻來。')
       expect(wrapper.get('[data-testid="line-for-reader"]').text()).toBe(INTRO[0])
 
       await pressSpace()
-      expect(npcLine(wrapper)).toBe(INTRO[1])
+      expect(npcLine(wrapper)).toBe('有餌了，走到水邊按『釣魚』把線甩出去。')
       await pressSpace()
-      expect(npcLine(wrapper)).toBe(INTRO[2])
+      expect(npcLine(wrapper)).toBe('浮標沉下去就快按『拉竿』，慢了魚就跑了。')
+      await pressSpace()
+      expect(npcLine(wrapper)).toBe('拉線時讓黑線停在綠色，太緊線會斷，太鬆魚會跑。')
       expect(npcName(wrapper)).toBe('釣魚的叔叔')
 
       await pressSpace()
@@ -4194,6 +4201,7 @@ describe('Island/Home 地圖頁', () => {
       await enterFishingSpot(3)
       expect(window.localStorage.getItem(TAUGHT_KEY)).not.toBeNull()
       expect(lastUncleLine()).not.toBe(3)
+      await pressSpace()
       await pressSpace()
       await pressSpace()
       await pressSpace()
