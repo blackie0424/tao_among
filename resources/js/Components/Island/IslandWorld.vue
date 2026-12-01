@@ -59,7 +59,8 @@ const tribeChinese = computed(() => islandTribeChinese(props.tribe))
 // spot-change：角色走進某一件的範圍帶 { tribe, hex, slot }，離開帶 null；
 // member-tap：點到目前範圍那一件的家人（規格修訂 2）；
 // beach-change：角色走到釣點的水邊帶那個釣點的 { tribe, name }，離開帶 null（#233，取代 #232 的海邊）；
-// cast-bite：上鉤（規格修訂 3）；cast-done：上鉤結束；cast-cancel：甩竿中被取消（離開水邊、切到背景）（#233）；
+// cast-bite：浮標沉下、有魚來咬（規格修訂 3）；cast-cancel：甩竿中被取消（離開水邊、切到背景）（#233）；
+// cast-no-bite：沒有魚來咬；cast-late：沒在 1.5 秒內拉竿、魚跑掉（#241）；
 // fishing-spot-change：走進釣點格帶第幾格、離開帶 null；uncle-change：走到叔叔旁邊帶第幾格、離開帶 null；
 // uncle-tap：在叔叔旁邊點到叔叔（#243）；
 // crab-change：走到釣點格寄居蟹旁邊帶 true、離開帶 false；crab-tap：點到旁邊那隻寄居蟹（crabTappable 時）（#241）
@@ -69,7 +70,8 @@ const emit = defineEmits([
   'member-tap',
   'beach-change',
   'cast-bite',
-  'cast-done',
+  'cast-no-bite',
+  'cast-late',
   'cast-cancel',
   'fishing-spot-change',
   'uncle-change',
@@ -107,7 +109,8 @@ onMounted(async () => {
       onMemberTap: () => emit('member-tap'),
       onBeachChange: (beach) => emit('beach-change', beach),
       onCastBite: () => emit('cast-bite'),
-      onCastDone: () => emit('cast-done'),
+      onCastNoBite: () => emit('cast-no-bite'),
+      onCastLate: () => emit('cast-late'),
       onCastCancel: () => emit('cast-cancel'),
       onFishingSpotChange: (index) => emit('fishing-spot-change', index),
       onUncleChange: (index) => emit('uncle-change', index),
@@ -129,6 +132,14 @@ onMounted(async () => {
 function cast() {
   world?.cast()
 }
+// #241 拉竿：上鉤進入拉線回傳 true（太早、太慢、3D 畫面還沒好都是 false）
+function hook() {
+  return world?.hook() ?? false
+}
+// #241 拉線結束（釣到或失敗）收線
+function endCast() {
+  world?.endCast()
+}
 // 讓第 index 格的叔叔頭上顯示短話（null 是都不顯示）（#243）
 function showUncleLine(index) {
   world?.showUncleLine(index)
@@ -137,7 +148,7 @@ function showUncleLine(index) {
 function grabCrab() {
   return world?.grabCrab() ?? false
 }
-defineExpose({ cast, showUncleLine, grabCrab })
+defineExpose({ cast, hook, endCast, showUncleLine, grabCrab })
 
 onBeforeUnmount(() => {
   unmounted = true

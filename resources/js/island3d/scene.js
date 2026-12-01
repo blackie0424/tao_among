@@ -44,7 +44,14 @@ import {
   uncleNearby,
   waterEdgeAt,
 } from './fishingSpots'
-import { advanceCast, cancelCast, createCast, facingWhileCasting, startCast } from './fishingCast'
+import {
+  advanceCast,
+  cancelCast,
+  createCast,
+  facingWhileCasting,
+  hookCast,
+  startCast,
+} from './fishingCast'
 import { createFishingGear } from './fishingGear'
 import { createSeaLife } from './seaLifeMeshes'
 import { createHermitCrabs } from './hermitCrabMeshes'
@@ -292,7 +299,8 @@ function bindInput(state, renderer, camera, onLeaveView) {
   const onLeave = () => {
     state.input = clearInput()
     state.gesture = createGesture()
-    state.stopCasting() // 甩竿中切到背景就取消（#233 驗收條件 7）
+    // 甩竿中切到背景就取消（#233 驗收條件 7）；#241 只是視窗失去焦點不取消（拉線中算放開，AC 12）
+    if (document.hidden) state.stopCasting()
     onLeaveView()
   }
 
@@ -552,16 +560,21 @@ function startFishing(state) {
   state.cast = startCast(state.cast, state.elapsedSeconds)
 }
 
-/** 甩竿的時間往前走：進到上鉤時呼叫 onCastBite，上鉤結束呼叫 onCastDone 並回到沒在甩竿（規格修訂 3） */
-function advanceFishing(world, state, { reducedMotion, onCastBite, onCastDone }) {
+/**
+ * 甩竿的時間往前走：浮標沉下（有魚來咬）時呼叫 onCastBite（規格修訂 3）；
+ * #241 沒魚咬呼叫 onCastNoBite、沒在 1.5 秒內拉竿呼叫 onCastLate，都回到沒在甩竿
+ */
+function advanceFishing(world, state, { reducedMotion, onCastBite, onCastNoBite, onCastLate }) {
   const before = state.cast.stage
   state.cast = advanceCast(state.cast, state.elapsedSeconds)
   if (state.cast.stage === 'bite' && before !== 'bite') {
     onCastBite()
   }
-  if (state.cast.phase === 'done') {
+  if (state.cast.phase === 'missed') {
+    const { reason } = state.cast
     state.cast = createCast()
-    onCastDone()
+    if (reason === 'nobite') onCastNoBite()
+    else onCastLate()
   }
   world.gear.update({
     holding: fishingSpotAt(state.position, ISLAND_MAP) !== null,
@@ -597,6 +610,14 @@ function memberTapper(
     }
     return false
   }
+}
+
+/** #241 拉竿：浮標沉下後 1.5 秒內就上鉤、進入拉線並回傳 true；其他時候不理會、回傳 false */
+function hookFish(state) {
+  const next = hookCast(state.cast, state.elapsedSeconds)
+  const hooked = next !== state.cast
+  state.cast = next
+  return hooked
 }
 
 /** 每張畫面要更新的東西：玩家、家人、動物、船、釣點的白浪與魚影、鏡頭、標示與招牌、點地面的提示 */
@@ -735,7 +756,8 @@ function withDefaults(options) {
     onMemberTap: ignore,
     onBeachChange: ignore,
     onCastBite: ignore,
-    onCastDone: ignore,
+    onCastNoBite: ignore,
+    onCastLate: ignore,
     onCastCancel: ignore,
     onFishingSpotChange: ignore,
     onUncleChange: ignore,
@@ -767,7 +789,8 @@ function castStopper(state, onCastCancel) {
  *   onSpotChange({ tribe, hex, slot } 或 null) 角色走進或離開某一件的範圍時呼叫（#201）,
  *   onMemberTap() 點到目前範圍那一件的家人時呼叫（#201 規格修訂 2）,
  *   onBeachChange({ tribe, name } 或 null) 角色走到或離開釣點的水邊時呼叫（#233，取代 #232 的海邊；name 是那一格的名稱）,
- *   onCastBite() 上鉤時呼叫、onCastDone() 上鉤結束時呼叫（#233 規格修訂 3）,
+ *   onCastBite() 浮標沉下（有魚來咬）時呼叫（#233 規格修訂 3）,
+ *   onCastNoBite() 沒有魚來咬、onCastLate() 沒在 1.5 秒內拉竿時呼叫（#241）,
  *   onCastCancel() 甩竿中被取消時呼叫（離開水邊、切到背景）,
  *   onFishingSpotChange(第幾格或 null) 角色走進或離開釣點格時呼叫（#243）,
  *   onUncleChange(第幾格或 null) 角色走到或離開叔叔旁邊時呼叫、onUncleTap() 在叔叔旁邊點到叔叔時呼叫（#243）,
@@ -775,8 +798,9 @@ function castStopper(state, onCastCancel) {
  *   算的話點到時呼叫 onCrabTap()，不算就照點地面走過去（#241）,
  *   spots 後端給的地點清單（部落 → 12 個地點），四件上方招牌的名稱用它
  * }
- * 回傳 { dispose, cast, showUncleLine, grabCrab }：dispose 給離開頁面時停掉（甩竿中的直接清掉、不呼叫 onCastCancel）；
- * cast() 在水邊時開始甩竿（#233）；showUncleLine(第幾格或 null) 讓那一格的叔叔頭上顯示短話（#243）；
+ * 回傳 { dispose, cast, hook, endCast, showUncleLine, grabCrab }：dispose 給離開頁面時停掉（甩竿中的直接清掉、不呼叫 onCastCancel）；
+ * cast() 在水邊時開始甩竿（#233）；hook() 拉竿，上鉤進入拉線回傳 true；endCast() 拉線結束（釣到或失敗）收線，
+ * 不呼叫 onCastCancel（#241）；showUncleLine(第幾格或 null) 讓那一格的叔叔頭上顯示短話（#243）；
  * grabCrab() 抓走旁邊那隻寄居蟹，抓得到回傳 true（#241）。
  */
 export function createIslandScene(container, options) {
@@ -817,6 +841,8 @@ export function createIslandScene(container, options) {
 
   return {
     cast: () => startFishing(state),
+    hook: () => hookFish(state),
+    endCast: () => (state.cast = cancelCast()),
     showUncleLine: (index) => (state.uncleLine = index),
     grabCrab: () => grabNearCrab(world, state),
     dispose() {

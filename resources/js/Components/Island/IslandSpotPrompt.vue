@@ -271,8 +271,40 @@
           {{ GRAB_LABEL }}
         </button>
       </div>
+      <!-- #241 拉線中：水邊橫條的位置換成拉線面板（有結果發出 reel-end、換區間發出 reel-zone） -->
+      <IslandReelPanel
+        v-else-if="beach && reeling"
+        @end="emit('reel-end', $event)"
+        @zone-change="emit('reel-zone', $event)"
+      />
+      <!-- #241 有魚上鉤（拉竿窗口）：「有魚上鉤了！」＋「快按拉竿」＋「拉竿」（發出 hook）與 1.5 秒倒數條 -->
+      <div v-else-if="beach && bite" data-testid="spot-prompt" :class="bannerClass">
+        <span data-testid="bite-notice" class="text-elder-body font-extrabold text-island-accent">
+          {{ BITE_NOTICE }}
+        </span>
+        <span class="text-elder-aux font-bold text-island-accent">{{ HOOK_HINT }}</span>
+        <button
+          ref="hookButton"
+          type="button"
+          data-testid="hook-button"
+          :class="actionButton"
+          @click="emit('hook')"
+        >
+          {{ HOOK_LABEL }}
+        </button>
+        <span
+          data-testid="hook-countdown"
+          aria-hidden="true"
+          class="block h-2 w-full overflow-hidden rounded-island bg-island-line"
+        >
+          <span
+            class="island-hook-countdown block h-full bg-red-600"
+            :style="{ animationDuration: `${HOOK_WINDOW_SECONDS}s` }"
+          />
+        </span>
+      </div>
       <!-- #233 釣點的水邊：橫條是「釣點」＋說明＋「釣魚」按鈕（按了發出 activate，由上層叫 3D 畫面甩竿）；
-           #241 沒有餌時說明叫你先抓寄居蟹、按鈕不能按 -->
+           #241 沒有餌時說明叫你先抓寄居蟹、按鈕不能按；沒魚咬、魚跑掉的一次性提示（beachResult）取代名稱與說明 -->
       <div
         v-else-if="beach"
         ref="beachBanner"
@@ -280,17 +312,14 @@
         tabindex="-1"
         :class="bannerClass"
       >
-        <span class="text-elder-body font-extrabold">{{ beachName }}</span>
         <span
-          v-if="bite"
-          data-testid="bite-notice"
-          role="status"
-          class="text-elder-body font-extrabold text-island-accent"
+          :data-testid="beachResult ? 'beach-result' : null"
+          class="text-elder-body font-extrabold"
         >
-          {{ BITE_NOTICE }}
+          {{ beachResult?.title ?? beachName }}
         </span>
-        <span v-else class="text-elder-aux font-bold text-island-accent">
-          {{ beachHint }}
+        <span class="text-elder-aux font-bold text-island-accent">
+          {{ beachResult?.hint ?? beachHint }}
         </span>
         <button
           ref="castButton"
@@ -332,8 +361,10 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import IslandFishPicker from '@/Components/Island/IslandFishPicker.vue'
+import IslandReelPanel from '@/Components/Island/IslandReelPanel.vue'
 import ResultDetailDialog from '@/Components/Island/ResultDetailDialog.vue'
 import { NOBODY_SAID, NOT_RECORDED } from '@/island3d/fishTalk'
+import { HOOK_WINDOW_SECONDS } from '@/island3d/fishingCast'
 
 const props = defineProps({
   spot: { type: Object, default: null },
@@ -354,8 +385,11 @@ const props = defineProps({
   // { key, fish 那條魚（沒有任何魚為 null）, result 選了之後叔叔接著說的幾句（還沒選為 null）}（#243）；
   // beachActions「這條要帶回去嗎？」的按鈕 [{ key, label, disabled }]
   beach: { type: Boolean, default: false },
-  // #233 規格修訂 3：上鉤了（甩竿後等到魚，橫條顯示「有魚上鉤了！」）
+  // #233 規格修訂 3：上鉤了（甩竿後等到魚，橫條顯示「有魚上鉤了！」）；#241 起是拉竿窗口，有「拉竿」按鈕
   bite: { type: Boolean, default: false },
+  // #241 拉線中（水邊橫條換成拉線面板）；beachResult 沒魚咬、魚跑掉的一次性提示 { title, hint }（沒有為 null）
+  reeling: { type: Boolean, default: false },
+  beachResult: { type: Object, default: null },
   // #233 規格修訂 4：水邊橫條的名稱（那一格的招牌：vanwa 或「釣點」）
   beachName: { type: String, default: '釣點' },
   caught: { type: Object, default: null },
@@ -381,7 +415,7 @@ const props = defineProps({
 })
 // change：在自己的部落把那一題改成多數 { question, value }；record：打開那條魚的記錄視窗；
 // answered：家人的回答出現了（魚編號，#247 一次問答只發一次）
-// grab：抓寄居蟹（#241）
+// grab：抓寄居蟹；hook：拉竿；reel-end：拉線的結果；reel-zone：拉線力道換區間（報讀念的字）（#241）
 const emit = defineEmits([
   'activate',
   'answered',
@@ -390,6 +424,9 @@ const emit = defineEmits([
   'change',
   'record',
   'grab',
+  'hook',
+  'reel-end',
+  'reel-zone',
 ])
 
 // 玩家問「這是什麼？」的族語
@@ -416,8 +453,10 @@ const CRAB = '寄居蟹'
 const CRAB_HINT = '傳統的魚餌'
 const CRAB_HELD_HINT = '手上已經有一隻了'
 const GRAB_LABEL = '抓寄居蟹'
-// 規格修訂 3：上鉤時橫條的提示
+// 規格修訂 3：上鉤時橫條的提示；#241 拉竿
 const BITE_NOTICE = '有魚上鉤了！'
+const HOOK_HINT = '快按拉竿'
+const HOOK_LABEL = '拉竿'
 // #243 網袋滿時水邊橫條的提示（AC 5）
 const NET_FULL_HINT = '網袋滿了，先回部落'
 // #232 找到魚的對話；#247 釣魚的叔叔問要不要帶回去
@@ -650,13 +689,19 @@ function next() {
 }
 // #241 抓到寄居蟹後焦點移到水邊橫條的「釣魚」；「釣魚」不能按（網袋滿了）接不到焦點時移到水邊橫條（AC 15）。
 // 不在水邊（橫條不在）時不動
+// 沒魚咬、魚跑掉時也用它（按鈕不能按時移到橫條）
 const castButton = ref(null)
 const beachBanner = ref(null)
 function focusCast() {
   if (castButton.value && !castButton.value.disabled) castButton.value.focus()
   else beachBanner.value?.focus()
 }
-defineExpose({ next, focusCast })
+// #241 浮標沉下時焦點移到「拉竿」（AC 15）
+const hookButton = ref(null)
+function focusHook() {
+  hookButton.value?.focus()
+}
+defineExpose({ next, focusCast, focusHook })
 
 // 關掉對話框或換到別的地方：下次從 ① 重新開始。
 // 各值分開比對：caught 會跟著網袋、圖鑑重新算出新的物件，只有 key 換了才是換內容（#243）
@@ -691,3 +736,20 @@ async function closeDetail() {
   whoSaidButton.value?.focus()
 }
 </script>
+
+<style scoped>
+/* #241 拉竿的倒數條：從滿到空，時間是拉竿窗口（style 給的 animation-duration） */
+.island-hook-countdown {
+  animation-name: island-hook-countdown;
+  animation-timing-function: linear;
+  animation-fill-mode: forwards;
+}
+@keyframes island-hook-countdown {
+  from {
+    width: 100%;
+  }
+  to {
+    width: 0;
+  }
+}
+</style>

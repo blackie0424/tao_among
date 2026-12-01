@@ -13,9 +13,10 @@
         @spot-change="reachSpot"
         @member-tap="toggleDialog"
         @beach-change="reachBeach"
-        @cast-bite="biting = casting"
-        @cast-done="onCastDone"
-        @cast-cancel="stopCast"
+        @cast-bite="onCastBite"
+        @cast-no-bite="onCastNoBite"
+        @cast-late="onCastLate"
+        @cast-cancel="abandonCast"
         @fishing-spot-change="enterFishingSpot"
         @uncle-change="reachUncle"
         @uncle-tap="talkToUncle"
@@ -42,6 +43,8 @@
         :beach="reachedBeach !== null && !currentSpot"
         :beach-name="reachedBeach?.name"
         :bite="biting"
+        :reeling="reeling"
+        :beach-result="beachResult"
         :caught="caught"
         :beach-actions="beachActions"
         :beach-notice="beachNotice"
@@ -54,6 +57,9 @@
         :bait="bait"
         @activate="toggleDialog"
         @grab="grabCrab"
+        @hook="hook"
+        @reel-end="onReelEnd"
+        @reel-zone="announce"
         @ask="markHeard"
         @answered="takeAfterAnswer"
         @beach-action="onBeachAction"
@@ -380,42 +386,105 @@ const beachActions = computed(() => {
   ]
 })
 
-// spot：走到的釣點 { tribe, name }，離開水邊是 null（#233）
+// spot：走到的釣點 { tribe, name }，離開水邊是 null（#233）；#241 結果提示在離開水邊時消失
 function reachBeach(spot) {
   reachedBeach.value = spot
+  beachResult.value = null
   if (spot === null) {
-    stopCast()
+    abandonCast()
   }
   if (!currentSpot.value) {
     dialogOpen.value = false
   }
 }
 
-// #233 在釣點的水邊甩竿：叫 3D 畫面甩竿，上鉤（cast-bite）時橫條顯示「有魚上鉤了！」，
-// 上鉤結束（cast-done）才打開找到魚的對話框。被取消（cast-cancel）、離開水邊、分頁切到背景後就不打開
+// #233 在釣點的水邊甩竿：叫 3D 畫面甩竿。#241 起：浮標沉下（cast-bite）時橫條換成「有魚上鉤了！」＋「拉竿」，
+// 1.5 秒內拉竿進入拉線（reeling），拉線釣到才打開找到魚的對話框；沒魚咬（cast-no-bite）、
+// 太慢（cast-late）、拉線失敗顯示一次性的結果提示（beachResult）。
+// 被取消（cast-cancel）、離開水邊、分頁切到背景後就不打開（AC 13）
 const world = ref(null)
 const casting = ref(false)
 const biting = ref(false)
+const reeling = ref(false)
+const beachResult = ref(null)
+const EATEN = '寄居蟹被吃掉了，再抓一隻試試'
+const RESULTS = {
+  nobite: { title: '沒有魚來咬', hint: '寄居蟹還在，再甩一次' },
+  late: { title: '魚跑掉了', hint: EATEN },
+  snapped: { title: '線斷了，魚跑掉了', hint: EATEN },
+  slipped: { title: '魚脫鉤跑掉了', hint: EATEN },
+}
+const BITE_ANNOUNCE = '有魚上鉤了，按拉竿'
+const REEL_ANNOUNCE = '拉線，按住收線，讓力道停在剛好'
+
 function stopCast() {
   casting.value = false
   biting.value = false
+  reeling.value = false
 }
 function startCast() {
+  beachResult.value = null
   casting.value = true
   world.value?.cast()
 }
-// #243 甩竿中點叔叔聊天的話，上鉤結束時換成找到魚的對話（找到魚優先）
-// #241 釣到的那一刻餌用掉
-function onCastDone() {
-  if (!casting.value || reachedBeach.value === null || currentSpot.value) return
+// 甩竿中被取消（離開水邊、切到背景）：已經有魚咬（拉竿倒數或拉線中）時餌用掉、拉線中的收線；還沒有魚咬時餌留著
+function abandonCast() {
+  if (biting.value || reeling.value) bait.value = false
+  if (reeling.value) world.value?.endCast()
+  stopCast()
+}
+// 顯示結果提示：報讀念標題與說明，焦點移到按鈕（不能按時移到橫條）（AC 15）
+async function showResult(result) {
+  beachResult.value = result
+  announce(`${result.title}。${result.hint}`)
+  await nextTick()
+  spotPrompt.value?.focusCast()
+}
+// 浮標沉下：叔叔的對話框開著就關掉，讓「拉竿」看得到；焦點移到「拉竿」
+async function onCastBite() {
+  if (!casting.value) return
+  biting.value = true
+  if (uncleTalk.value !== null) dialogOpen.value = false
+  announce(BITE_ANNOUNCE)
+  await nextTick()
+  spotPrompt.value?.focusHook()
+}
+function onCastNoBite() {
+  if (!casting.value) return
+  stopCast()
+  showResult(RESULTS.nobite)
+}
+function onCastLate() {
+  if (!casting.value) return
   stopCast()
   bait.value = false
+  showResult(RESULTS.late)
+}
+// 拉竿：3D 畫面說拉得到（1.5 秒內）才進入拉線；焦點由拉線面板移到「按住收線」
+function hook() {
+  if (!biting.value || !world.value?.hook()) return
+  biting.value = false
+  reeling.value = true
+  announce(REEL_ANNOUNCE)
+}
+// 拉線結束：收線、餌用掉；釣到就打開找到魚的對話框，失敗顯示結果提示
+function onReelEnd(result) {
+  if (!reeling.value) return
+  world.value?.endCast()
+  stopCast()
+  bait.value = false
+  if (result === 'caught') catchFish()
+  else showResult(RESULTS[result])
+}
+// #243 甩竿中點叔叔聊天的話，釣到時換成找到魚的對話（找到魚優先）
+function catchFish() {
+  if (reachedBeach.value === null || currentSpot.value) return
   uncleTalk.value = null
   openBeach()
   dialogOpen.value = true
 }
 function stopCastWhenHidden() {
-  if (document.hidden) stopCast()
+  if (document.hidden) abandonCast()
 }
 
 // 載入這條魚自己部落的三題（記錄視窗用）；載入失敗（沒拿到這條魚的資料）時記下 recordFailedId
@@ -692,6 +761,7 @@ async function announce(text) {
 async function grabCrab() {
   if (bait.value || !world.value?.grabCrab()) return
   bait.value = true
+  beachResult.value = null
   announce(GRABBED)
   await nextTick()
   if (reachedBeach.value !== null) spotPrompt.value?.focusCast()
@@ -872,8 +942,9 @@ function toggleDialog() {
   } else if (showsCrab.value) {
     grabCrab()
   } else if (reachedBeach.value !== null) {
-    // 網袋滿了不甩竿（#243 AC 5）；沒有餌不甩竿（#241 AC 7）
-    if (!netFull.value && bait.value) startCast()
+    // 網袋滿了不甩竿（#243 AC 5）；沒有餌不甩竿（#241 AC 7）；有魚上鉤時是拉竿（#241 AC 10）
+    if (biting.value) hook()
+    else if (!netFull.value && bait.value) startCast()
   } else if (uncleNear.value !== null) {
     talkToUncle()
   }
@@ -898,8 +969,9 @@ const prompting = computed(
 
 // #243 記錄視窗開著時（蓋在家人對話框上）、#238 網袋視窗、圖鑑、說明視窗開著時，
 // 空白鍵不操作底下的對話，照瀏覽器原本的行為
+// #241 拉線中空白鍵由「按住收線」自己處理（按住、放開）
 function onKeydown(event) {
-  if (recordTarget.value !== null || overlay.value !== null) return
+  if (recordTarget.value !== null || overlay.value !== null || reeling.value) return
   if (event.key === ' ' && prompting.value && !focusInDialog()) {
     event.preventDefault()
     if (dialogOpen.value) {
