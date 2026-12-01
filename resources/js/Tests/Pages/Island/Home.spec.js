@@ -51,7 +51,10 @@ const scene = vi.hoisted(() => ({
   createIslandScene: vi.fn(),
   dispose: vi.fn(),
   cast: vi.fn(),
+  hook: vi.fn(),
+  endCast: vi.fn(),
   showUncleLine: vi.fn(),
+  grabCrab: vi.fn(),
 }))
 vi.mock('@/island3d/scene', () => ({ createIslandScene: scene.createIslandScene }))
 
@@ -236,11 +239,17 @@ describe('Island/Home 地圖頁', () => {
     scene.createIslandScene.mockReset().mockReturnValue({
       dispose: scene.dispose,
       cast: scene.cast,
+      hook: scene.hook,
+      endCast: scene.endCast,
       showUncleLine: scene.showUncleLine,
+      grabCrab: scene.grabCrab,
     })
     scene.dispose.mockReset()
     scene.cast.mockReset()
+    scene.hook.mockReset().mockReturnValue(true)
+    scene.endCast.mockReset()
     scene.showUncleLine.mockReset()
+    scene.grabCrab.mockReset().mockReturnValue(true)
     inertia.reload.mockReset()
     inertia.post.mockReset()
     inertia.delete.mockReset()
@@ -496,14 +505,32 @@ describe('Island/Home 地圖頁', () => {
     await flushPromises()
   }
   const prompt = (wrapper) => wrapper.find('[data-testid="spot-prompt"]')
-  /** 3D 畫面回報甩竿滿 2 秒（#233） */
+  /**
+   * 甩竿後釣起一條魚（#233）：#241 起是 3D 畫面回報浮標沉下 → 按「拉竿」→ 拉線釣到。
+   * 拉線本身的操作在「#241 拉竿與拉線」測，這裡直接讓拉線面板回報釣到；
+   * 不在拉竿的狀態（被取消、離開水邊）時沒有「拉竿」，就不會釣到
+   */
   const castDone = async () => {
-    sceneOptions().onCastDone()
+    sceneOptions().onCastBite()
+    await flushPromises()
+    document.querySelector('[data-testid="hook-button"]')?.click()
+    await flushPromises()
+    const reel = mounted.at(-1).findComponent({ name: 'IslandReelPanel' })
+    if (reel.exists()) reel.vm.$emit('end', 'caught')
     await flushPromises()
     await finishTyping()
   }
-  /** 在水邊按空白鍵甩竿，甩完找到魚（#233） */
+  /** #241 先抓一隻寄居蟹當餌：3D 畫面回報走到寄居蟹旁邊、按空白鍵抓、走開（對話框要關著） */
+  const holdBait = async () => {
+    sceneOptions().onCrabChange(true)
+    await flushPromises()
+    await pressSpace()
+    sceneOptions().onCrabChange(false)
+    await flushPromises()
+  }
+  /** 在水邊先抓寄居蟹當餌（#241），按空白鍵甩竿，甩完找到魚（#233） */
   const castAndCatch = async () => {
+    await holdBait()
     await pressSpace()
     await castDone()
   }
@@ -1191,8 +1218,9 @@ describe('Island/Home 地圖頁', () => {
 
     afterEach(() => vi.restoreAllMocks())
 
-    it('走到釣點的水邊出現「釣點」＋「按『釣魚』朝海裡甩竿」＋「釣魚」按鈕，離開水邊消失（#233 驗收條件 6）', async () => {
+    it('走到釣點的水邊出現「釣點」＋「按『釣魚』朝海裡甩竿」＋「釣魚」按鈕，離開水邊消失（#233 驗收條件 6；#241 手上有餌時）', async () => {
       const wrapper = await mountPage()
+      await holdBait()
 
       await reachBeach('iratay')
       expect(prompt(wrapper).text()).toContain('釣點')
@@ -1211,19 +1239,21 @@ describe('Island/Home 地圖頁', () => {
       expect(prompt(wrapper).text()).not.toContain('釣點')
     })
 
-    it('觸控裝置也寫「按『釣魚』朝海裡甩竿」（#233 驗收條件 6）', async () => {
+    it('觸控裝置也寫「按『釣魚』朝海裡甩竿」（#233 驗收條件 6；#241 手上有餌時）', async () => {
       mockTouch(true)
       const wrapper = await mountPage()
+      await holdBait()
 
       await reachBeach('iratay')
 
       expect(prompt(wrapper).text()).toContain('按『釣魚』朝海裡甩竿')
     })
 
-    it('在水邊按空白鍵：叫 3D 畫面甩竿，對話框還不開；甩完（cast-done）才打開找到魚（#233 驗收條件 7）', async () => {
+    it('在水邊按空白鍵：叫 3D 畫面甩竿，對話框還不開；釣到（#241 起拉線釣到）才打開找到魚（#233 驗收條件 7）', async () => {
       fixRandom(0)
       const wrapper = await mountPage()
       await reachBeach('iratay')
+      await holdBait()
 
       await pressSpace()
       expect(scene.cast).toHaveBeenCalledTimes(1)
@@ -1238,6 +1268,7 @@ describe('Island/Home 地圖頁', () => {
       fixRandom(0)
       const wrapper = await mountPage()
       await reachBeach('iratay')
+      await holdBait()
       await pressSpace()
       expect(prompt(wrapper).text()).not.toContain('有魚上鉤了！')
 
@@ -1254,7 +1285,9 @@ describe('Island/Home 地圖頁', () => {
     it('上鉤後被取消或離開水邊：「有魚上鉤了！」消失（規格修訂 3）', async () => {
       const wrapper = await mountPage()
       await reachBeach('iratay')
+      await holdBait()
       await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(1)
       sceneOptions().onCastBite()
       await flushPromises()
 
@@ -1262,7 +1295,10 @@ describe('Island/Home 地圖頁', () => {
       await flushPromises()
       expect(wrapper.find('[data-testid="bite-notice"]').exists()).toBe(false)
 
+      // #241 AC 13：已經有魚咬時取消，餌用掉，要再抓一隻才能甩
+      await holdBait()
       await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(2)
       sceneOptions().onCastBite()
       await reachBeach(null)
       await reachBeach('iratay')
@@ -1272,16 +1308,20 @@ describe('Island/Home 地圖頁', () => {
     it('甩竿中再按空白鍵：不開對話框（3D 畫面不重新甩）', async () => {
       const wrapper = await mountPage()
       await reachBeach('iratay')
+      await holdBait()
 
       await pressSpace()
       await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(2)
       expect(dialog(wrapper).exists()).toBe(false)
     })
 
-    it('甩竿被取消（cast-cancel）後，晚到的 cast-done 也不開對話框', async () => {
+    it('甩竿被取消（cast-cancel）後，晚到的上鉤也釣不到、不開對話框', async () => {
       const wrapper = await mountPage()
       await reachBeach('iratay')
+      await holdBait()
       await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(1)
 
       sceneOptions().onCastCancel()
       await castDone()
@@ -1291,17 +1331,21 @@ describe('Island/Home 地圖頁', () => {
     it('甩竿中離開水邊：不開對話框', async () => {
       const wrapper = await mountPage()
       await reachBeach('iratay')
+      await holdBait()
       await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(1)
 
       await reachBeach(null)
       await castDone()
       expect(dialog(wrapper).exists()).toBe(false)
     })
 
-    it('甩竿中分頁切到背景（visibilitychange）：取消，回來後的 cast-done 不開對話框', async () => {
+    it('甩竿中分頁切到背景（visibilitychange）：取消，回來後晚到的上鉤也釣不到、不開對話框', async () => {
       const wrapper = await mountPage()
       await reachBeach('iratay')
+      await holdBait()
       await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(1)
 
       Object.defineProperty(document, 'hidden', { configurable: true, value: true })
       document.dispatchEvent(new Event('visibilitychange'))
@@ -1310,14 +1354,18 @@ describe('Island/Home 地圖頁', () => {
       expect(dialog(wrapper).exists()).toBe(false)
     })
 
-    it('甩竿中離開頁面（卸載）：之後的 cast-done 不出錯', async () => {
+    it('甩竿中離開頁面（卸載）：之後 3D 畫面晚到的回報不出錯', async () => {
       const wrapper = await mountPage()
       await reachBeach('iratay')
+      await holdBait()
       await pressSpace()
-      const { onCastDone } = sceneOptions()
+      expect(scene.cast).toHaveBeenCalledTimes(1)
+      const { onCastBite, onCastNoBite, onCastLate } = sceneOptions()
 
       wrapper.unmount()
-      expect(() => onCastDone()).not.toThrow()
+      expect(() => onCastBite()).not.toThrow()
+      expect(() => onCastNoBite()).not.toThrow()
+      expect(() => onCastLate()).not.toThrow()
     })
 
     it('#247 釣起一條魚：①「你找到一條魚！」＋照片（不寫魚名）→ ② 自己說「這條要帶回去嗎？」，句子跑完才出現「帶回去」「放回海裡」（AC 5）', async () => {
@@ -2040,6 +2088,7 @@ describe('Island/Home 地圖頁', () => {
 
       await pressSpace()
       expect(dialog(wrapper).exists()).toBe(false)
+      await holdBait()
       expect(
         prompt(wrapper).get('[data-testid="cast-button"]').attributes('disabled')
       ).toBeUndefined()
@@ -4087,9 +4136,14 @@ describe('Island/Home 地圖頁', () => {
   })
   describe('#243 釣魚的叔叔', () => {
     const TAUGHT_KEY = 'island.uncleTaught.7'
-    // #247 AC 12：叔叔的說明句改成網袋只管帶回去、資料在圖鑑寫
-    const RULES = '想留的魚帶回去，不要的放回海裡。帶回去的魚，打開圖鑑寫下你知道的。'
-    const INTRO = ['你來啦。今天海很平靜。', RULES, '去水邊按『釣魚』試試看。']
+    // #241 AC 14：第一次教四段釣法；再聊說四段的重點（一段）
+    const RULES = '先抓寄居蟹當餌，到水邊按『釣魚』；浮標沉下快按『拉竿』，拉線時讓黑線停在綠色。'
+    const INTRO = [
+      '釣魚要先有餌。沙灘上在爬的小影子是寄居蟹，抓一隻來。',
+      '有餌了，走到水邊按『釣魚』把線甩出去。',
+      '浮標沉下去就快按『拉竿』，慢了魚就跑了。',
+      '拉線時讓黑線停在綠色，太緊線會斷，太鬆魚會跑。',
+    ]
     const NET_FULL = '網袋滿了，帶回部落問問看吧。'
     /** 角色走進或離開釣點格（3D 畫面回報第幾格或 null） */
     const enterFishingSpot = async (index) => {
@@ -4109,19 +4163,21 @@ describe('Island/Home 地圖頁', () => {
 
     afterEach(() => vi.restoreAllMocks())
 
-    it('第一次走進釣點格：對話框自動打開，釣魚的叔叔依序說三句，按完關掉（AC 11）', async () => {
+    it('第一次走進釣點格：對話框自動打開，釣魚的叔叔依序說四段釣法，按完關掉（#241 AC 14）', async () => {
       const wrapper = await mountPage()
 
       await enterFishingSpot(3)
       expect(dialog(wrapper).exists()).toBe(true)
       expect(npcName(wrapper)).toBe('釣魚的叔叔')
-      expect(npcLine(wrapper)).toBe(INTRO[0])
+      expect(npcLine(wrapper)).toBe('釣魚要先有餌。沙灘上在爬的小影子是寄居蟹，抓一隻來。')
       expect(wrapper.get('[data-testid="line-for-reader"]').text()).toBe(INTRO[0])
 
       await pressSpace()
-      expect(npcLine(wrapper)).toBe(INTRO[1])
+      expect(npcLine(wrapper)).toBe('有餌了，走到水邊按『釣魚』把線甩出去。')
       await pressSpace()
-      expect(npcLine(wrapper)).toBe(INTRO[2])
+      expect(npcLine(wrapper)).toBe('浮標沉下去就快按『拉竿』，慢了魚就跑了。')
+      await pressSpace()
+      expect(npcLine(wrapper)).toBe('拉線時讓黑線停在綠色，太緊線會斷，太鬆魚會跑。')
       expect(npcName(wrapper)).toBe('釣魚的叔叔')
 
       await pressSpace()
@@ -4145,6 +4201,7 @@ describe('Island/Home 地圖頁', () => {
       await enterFishingSpot(3)
       expect(window.localStorage.getItem(TAUGHT_KEY)).not.toBeNull()
       expect(lastUncleLine()).not.toBe(3)
+      await pressSpace()
       await pressSpace()
       await pressSpace()
       await pressSpace()
@@ -4286,6 +4343,7 @@ describe('Island/Home 地圖頁', () => {
       await nearUncle(0)
       sceneOptions().onBeachChange({ tribe: 'iratay', name: '釣點' })
       await flushPromises()
+      await holdBait()
 
       expect(prompt(wrapper).text()).toContain('釣點')
       expect(prompt(wrapper).text()).not.toContain('釣魚的叔叔')
@@ -4320,6 +4378,7 @@ describe('Island/Home 地圖頁', () => {
       await nearUncle(0)
       sceneOptions().onBeachChange({ tribe: 'iratay', name: '釣點' })
       await flushPromises()
+      await holdBait()
       await pressSpace()
       expect(scene.cast).toHaveBeenCalledTimes(1)
 
@@ -4346,10 +4405,806 @@ describe('Island/Home 地圖頁', () => {
       await flushPromises()
       expect(dialog(wrapper).exists()).toBe(false)
 
+      await holdBait()
       await pressSpace()
       expect(scene.cast).toHaveBeenCalledTimes(1)
     })
   })
+  describe('#241 寄居蟹與餌（步驟 1）', () => {
+    const TAUGHT_KEY = 'island.uncleTaught.7'
+    const reachBeach = async (on = true) => {
+      sceneOptions().onBeachChange(on ? { tribe: 'iratay', name: '釣點' } : null)
+      await flushPromises()
+    }
+    const nearCrab = async (near) => {
+      sceneOptions().onCrabChange(near)
+      await flushPromises()
+    }
+    const enterSpot = async (index) => {
+      sceneOptions().onFishingSpotChange(index)
+      await flushPromises()
+    }
+    const castButton = (wrapper) => prompt(wrapper).get('[data-testid="cast-button"]')
+    const announced = (wrapper) => wrapper.get('[data-testid="island-announcer"]').text()
+
+    beforeEach(() => {
+      window.localStorage.setItem(TAUGHT_KEY, '1')
+      scene.grabCrab.mockReturnValue(true)
+    })
+    afterEach(() => vi.restoreAllMocks())
+
+    it('走到寄居蟹旁邊：橫條是「寄居蟹」＋「傳統的魚餌」＋「抓寄居蟹」；按了那一隻被抓走、手上有餌（AC 5）', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await nearCrab(true)
+
+      expect(prompt(wrapper).text()).toContain('寄居蟹')
+      expect(prompt(wrapper).text()).toContain('傳統的魚餌')
+      await prompt(wrapper).get('[data-testid="grab-crab"]').trigger('click')
+
+      expect(scene.grabCrab).toHaveBeenCalledTimes(1)
+      await nearCrab(false)
+      await reachBeach()
+      expect(prompt(wrapper).text()).toContain('手上有一隻寄居蟹。按『釣魚』朝海裡甩竿')
+    })
+
+    it('在寄居蟹旁邊按空白鍵也是抓（AC 5）；擋掉網頁捲動', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await nearCrab(true)
+
+      const event = await pressSpace()
+
+      expect(event.defaultPrevented).toBe(true)
+      expect(scene.grabCrab).toHaveBeenCalledTimes(1)
+      expect(prompt(wrapper).text()).toContain('手上已經有一隻了')
+    })
+
+    it('點寄居蟹（3D 畫面回報）：沒有餌時抓，有餌時不算點到（照點地面走過去）（AC 6 優先序）', async () => {
+      await mountPage()
+      await enterSpot(0)
+      await nearCrab(true)
+      expect(sceneOptions().crabTappable()).toBe(true)
+
+      sceneOptions().onCrabTap()
+      await flushPromises()
+
+      expect(scene.grabCrab).toHaveBeenCalledTimes(1)
+      expect(sceneOptions().crabTappable()).toBe(false)
+    })
+
+    it('不在寄居蟹旁邊時點不到寄居蟹', async () => {
+      await mountPage()
+      await enterSpot(0)
+
+      expect(sceneOptions().crabTappable()).toBe(false)
+    })
+
+    it('3D 畫面說那一隻已經不在（剛好重新分配）：手上沒有餌', async () => {
+      scene.grabCrab.mockReturnValue(false)
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await nearCrab(true)
+
+      await pressSpace()
+
+      expect(prompt(wrapper).text()).toContain('傳統的魚餌')
+      expect(prompt(wrapper).find('[data-testid="grab-crab"]').exists()).toBe(true)
+    })
+
+    it('手上已經有一隻時走到別隻旁邊：「寄居蟹」＋「手上已經有一隻了」，沒有抓的按鈕，空白鍵不做事（AC 6）', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await nearCrab(true)
+      await pressSpace()
+      await nearCrab(false)
+      await nearCrab(true)
+
+      expect(prompt(wrapper).text()).toContain('寄居蟹')
+      expect(prompt(wrapper).text()).toContain('手上已經有一隻了')
+      expect(prompt(wrapper).find('[data-testid="grab-crab"]').exists()).toBe(false)
+      await pressSpace()
+      expect(scene.grabCrab).toHaveBeenCalledTimes(1)
+    })
+
+    it('水邊沒有餌：說明「先在這裡的海邊抓一隻寄居蟹當餌」、按鈕「先抓寄居蟹當餌」不能按，空白鍵不甩竿（AC 7）', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await reachBeach()
+
+      expect(prompt(wrapper).text()).toContain('先在這裡的海邊抓一隻寄居蟹當餌')
+      expect(castButton(wrapper).text()).toBe('先抓寄居蟹當餌')
+      expect(castButton(wrapper).attributes('disabled')).toBeDefined()
+      await pressSpace()
+      expect(scene.cast).not.toHaveBeenCalled()
+    })
+
+    it('水邊旁邊有寄居蟹、沒有餌：先顯示寄居蟹橫條；抓到後換成水邊橫條，再按空白鍵就甩竿（AC 6 優先序）', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await reachBeach()
+      await nearCrab(true)
+      expect(prompt(wrapper).text()).toContain('傳統的魚餌')
+
+      await pressSpace()
+      expect(scene.cast).not.toHaveBeenCalled()
+      expect(prompt(wrapper).text()).toContain('手上有一隻寄居蟹。按『釣魚』朝海裡甩竿')
+      expect(prompt(wrapper).text()).not.toContain('手上已經有一隻了')
+      expect(castButton(wrapper).text()).toBe('釣魚')
+      expect(castButton(wrapper).attributes('disabled')).toBeUndefined()
+
+      await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(1)
+    })
+
+    it('抓到寄居蟹：在水邊時焦點移到「釣魚」，報讀念「抓到一隻寄居蟹」（AC 15）', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await reachBeach()
+      await nearCrab(true)
+
+      await pressSpace()
+
+      expect(document.activeElement).toBe(castButton(wrapper).element)
+      expect(announced(wrapper)).toBe('抓到一隻寄居蟹')
+    })
+
+    it('抓到寄居蟹時不在水邊：焦點留在原處，報讀照樣念（AC 15）', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await nearCrab(true)
+      const before = document.activeElement
+
+      await pressSpace()
+
+      expect(document.activeElement).toBe(before)
+      expect(announced(wrapper)).toBe('抓到一隻寄居蟹')
+    })
+
+    it('網袋滿了：有餌也顯示「網袋滿了，先回部落」、不能甩竿（AC 7）', async () => {
+      const wrapper = await mountPage({ net: [1, 2, 14] })
+      await enterSpot(0)
+      await nearCrab(true)
+      await pressSpace()
+      await nearCrab(false)
+      await reachBeach()
+
+      expect(prompt(wrapper).text()).toContain('網袋滿了，先回部落')
+      expect(castButton(wrapper).attributes('disabled')).toBeDefined()
+      await pressSpace()
+      expect(scene.cast).not.toHaveBeenCalled()
+    })
+
+    it('網袋滿了在水邊抓到寄居蟹：可以抓、仍不能甩竿；焦點移到水邊橫條（「釣魚」不能按、接不到焦點），報讀照樣念（AC 7、15）', async () => {
+      const wrapper = await mountPage({ net: [1, 2, 14] })
+      await enterSpot(0)
+      await reachBeach()
+      await nearCrab(true)
+
+      await pressSpace()
+
+      expect(scene.grabCrab).toHaveBeenCalledTimes(1)
+      expect(castButton(wrapper).attributes('disabled')).toBeDefined()
+      expect(document.activeElement).toBe(prompt(wrapper).element)
+      expect(announced(wrapper)).toBe('抓到一隻寄居蟹')
+      await pressSpace()
+      expect(scene.cast).not.toHaveBeenCalled()
+    })
+
+    it('走出這個釣點格，手上的寄居蟹就沒了；走回來要重新抓（AC 8）', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await nearCrab(true)
+      await pressSpace()
+      await nearCrab(false)
+
+      await enterSpot(null)
+      await enterSpot(0)
+      await reachBeach()
+
+      expect(prompt(wrapper).text()).toContain('先在這裡的海邊抓一隻寄居蟹當餌')
+    })
+
+    it('從一個釣點格直接走進另一格也沒了（AC 8）', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await nearCrab(true)
+      await pressSpace()
+      await nearCrab(false)
+
+      await enterSpot(1)
+      await reachBeach()
+
+      expect(prompt(wrapper).text()).toContain('先在這裡的海邊抓一隻寄居蟹當餌')
+    })
+
+    it('甩竿釣到魚：餌用掉，關掉對話後水邊要再抓一隻（步驟 1 一定釣到）', async () => {
+      vi.spyOn(Math, 'random').mockReturnValue(0)
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await reachBeach()
+      await nearCrab(true)
+      await pressSpace()
+      await nearCrab(false)
+      await pressSpace()
+      await castDone()
+      expect(dialog(wrapper).exists()).toBe(true)
+
+      await pressSpace()
+      await pressSpace()
+      await pressSpace()
+      sceneOptions().onBeachChange(null)
+      await reachBeach()
+
+      expect(dialog(wrapper).exists()).toBe(false)
+      expect(prompt(wrapper).text()).toContain('先在這裡的海邊抓一隻寄居蟹當餌')
+    })
+
+    it('甩竿中：不顯示寄居蟹橫條（AC 6 優先序）', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      await reachBeach()
+      await nearCrab(true)
+      await pressSpace()
+      await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(1)
+
+      await nearCrab(false)
+      await nearCrab(true)
+
+      expect(prompt(wrapper).text()).not.toContain('手上已經有一隻了')
+      expect(prompt(wrapper).text()).not.toContain('傳統的魚餌')
+      expect(castButton(wrapper).exists()).toBe(true)
+    })
+
+    it('沒有餌時寄居蟹旁邊優先於叔叔旁邊；有餌時是「手上已經有一隻了」，走開寄居蟹後回到叔叔（AC 6 優先序）', async () => {
+      const wrapper = await mountPage()
+      await enterSpot(0)
+      sceneOptions().onUncleChange(0)
+      await nearCrab(true)
+      await flushPromises()
+
+      expect(prompt(wrapper).text()).toContain('傳統的魚餌')
+      expect(prompt(wrapper).text()).not.toContain('釣魚的叔叔')
+      await pressSpace()
+      expect(prompt(wrapper).text()).toContain('手上已經有一隻了')
+
+      await nearCrab(false)
+      expect(prompt(wrapper).text()).toContain('釣魚的叔叔')
+    })
+  })
+
+  describe('#241 拉竿與拉線（步驟 2）', () => {
+    const TAUGHT_KEY = 'island.uncleTaught.7'
+    const reachBeach = async (on = true) => {
+      sceneOptions().onBeachChange(on ? { tribe: 'iratay', name: '釣點' } : null)
+      await flushPromises()
+    }
+    const castButton = (wrapper) => prompt(wrapper).get('[data-testid="cast-button"]')
+    const hookButton = (wrapper) => prompt(wrapper).find('[data-testid="hook-button"]')
+    const reelPanel = (wrapper) => wrapper.find('[data-testid="reel-panel"]')
+    const reelButton = (wrapper) => reelPanel(wrapper).get('[data-testid="reel-button"]')
+    const announced = (wrapper) => wrapper.get('[data-testid="island-announcer"]').text()
+    const progressOf = (wrapper) =>
+      Number(reelPanel(wrapper).get('[data-testid="reel-progress"]').attributes('aria-valuenow'))
+    const lineAt = (wrapper) =>
+      parseFloat(
+        reelPanel(wrapper)
+          .get('[data-testid="reel-line"]')
+          .attributes('style')
+          .match(/left:\s*([\d.]+)%/)[1]
+      )
+    /** 拉線的時間往前走 ms 毫秒（requestAnimationFrame 換成假的，每 16 毫秒一張） */
+    const elapse = async (ms) => {
+      vi.advanceTimersByTime(ms)
+      await flushPromises()
+    }
+    /** 進釣點格、到水邊、抓一隻寄居蟹、甩竿（還沒有魚咬） */
+    const castWithBait = async () => {
+      sceneOptions().onFishingSpotChange(0)
+      await flushPromises()
+      await reachBeach()
+      await holdBait()
+      await pressSpace()
+      expect(scene.cast).toHaveBeenCalledTimes(1)
+    }
+    const bite = async () => {
+      sceneOptions().onCastBite()
+      await flushPromises()
+    }
+    /** 甩竿、浮標沉下、按空白鍵拉竿，進入拉線（只按一次，不等字跑完：等字會讓拉線的時間一起往前走） */
+    const startReeling = async (wrapper) => {
+      await castWithBait()
+      await bite()
+      await pressSpaceOnce()
+      expect(reelPanel(wrapper).exists()).toBe(true)
+    }
+    const press = async (wrapper) => {
+      await reelButton(wrapper).trigger('pointerdown', { pointerId: 1 })
+    }
+    const release = async (wrapper) => {
+      await reelButton(wrapper).trigger('pointerup', { pointerId: 1 })
+    }
+
+    beforeEach(() => {
+      // 外層已裝了只換 setInterval 的假時鐘：先拆掉，再連 requestAnimationFrame 一起換
+      vi.useRealTimers()
+      vi.useFakeTimers({
+        toFake: [
+          'setInterval',
+          'clearInterval',
+          'requestAnimationFrame',
+          'cancelAnimationFrame',
+          'performance',
+        ],
+      })
+      window.localStorage.setItem(TAUGHT_KEY, '1')
+      // 魚不猛拉、抽到第一條魚
+      vi.spyOn(Math, 'random').mockReturnValue(0.99)
+    })
+    afterEach(() => vi.restoreAllMocks())
+
+    describe('沒魚咬（AC 9）', () => {
+      it('橫條「沒有魚來咬」＋「寄居蟹還在，再甩一次」＋「釣魚」；餌留著，按空白鍵再甩一次、提示消失', async () => {
+        const wrapper = await mountPage()
+        await castWithBait()
+
+        sceneOptions().onCastNoBite()
+        await flushPromises()
+
+        expect(prompt(wrapper).text()).toContain('沒有魚來咬')
+        expect(prompt(wrapper).text()).toContain('寄居蟹還在，再甩一次')
+        expect(castButton(wrapper).text()).toBe('釣魚')
+        expect(castButton(wrapper).attributes('disabled')).toBeUndefined()
+        await pressSpace()
+        expect(scene.cast).toHaveBeenCalledTimes(2)
+        expect(prompt(wrapper).text()).not.toContain('沒有魚來咬')
+      })
+
+      it('焦點移到「釣魚」，報讀念標題與說明（AC 15）', async () => {
+        const wrapper = await mountPage()
+        await castWithBait()
+
+        sceneOptions().onCastNoBite()
+        await flushPromises()
+
+        expect(document.activeElement).toBe(castButton(wrapper).element)
+        expect(announced(wrapper)).toBe('沒有魚來咬。寄居蟹還在，再甩一次')
+      })
+    })
+
+    describe('有魚咬、拉竿（AC 10）', () => {
+      it('浮標沉下：「有魚上鉤了！」＋「快按拉竿」＋「拉竿」與倒數條；焦點到「拉竿」、報讀念「有魚上鉤了，按拉竿」（AC 15）', async () => {
+        const wrapper = await mountPage()
+        await castWithBait()
+
+        await bite()
+
+        expect(prompt(wrapper).get('[data-testid="bite-notice"]').text()).toBe('有魚上鉤了！')
+        expect(prompt(wrapper).text()).toContain('快按拉竿')
+        expect(hookButton(wrapper).text()).toBe('拉竿')
+        expect(prompt(wrapper).find('[data-testid="hook-countdown"]').exists()).toBe(true)
+        expect(prompt(wrapper).find('[data-testid="cast-button"]').exists()).toBe(false)
+        expect(document.activeElement).toBe(hookButton(wrapper).element)
+        expect(announced(wrapper)).toBe('有魚上鉤了，按拉竿')
+      })
+
+      it('浮標還沒沉下：沒有「拉竿」，按空白鍵不拉竿', async () => {
+        const wrapper = await mountPage()
+        await castWithBait()
+
+        await pressSpaceOnce()
+
+        expect(hookButton(wrapper).exists()).toBe(false)
+        expect(scene.hook).not.toHaveBeenCalled()
+      })
+
+      it('點「拉竿」：叫 3D 畫面拉竿，進入拉線', async () => {
+        const wrapper = await mountPage()
+        await castWithBait()
+        await bite()
+
+        await hookButton(wrapper).trigger('click')
+
+        expect(scene.hook).toHaveBeenCalledTimes(1)
+        expect(reelPanel(wrapper).exists()).toBe(true)
+      })
+
+      it('按空白鍵也是拉竿；進入拉線：「拉線：讓黑線停在綠色」、焦點到「按住收線」、報讀念（AC 11、15）', async () => {
+        const wrapper = await mountPage()
+        await startReeling(wrapper)
+
+        expect(scene.hook).toHaveBeenCalledTimes(1)
+        expect(reelPanel(wrapper).text()).toContain('拉線：讓黑線停在綠色')
+        expect(reelPanel(wrapper).text()).toContain('太鬆')
+        expect(reelPanel(wrapper).text()).toContain('剛好')
+        expect(reelPanel(wrapper).text()).toContain('太緊')
+        expect(reelButton(wrapper).text()).toBe('按住收線')
+        expect(document.activeElement).toBe(reelButton(wrapper).element)
+        expect(announced(wrapper)).toBe('拉線，按住收線，讓力道停在剛好')
+      })
+
+      it('3D 畫面說拉不到（剛好過了 1.5 秒）：不進入拉線', async () => {
+        scene.hook.mockReturnValue(false)
+        const wrapper = await mountPage()
+        await castWithBait()
+        await bite()
+
+        await hookButton(wrapper).trigger('click')
+
+        expect(reelPanel(wrapper).exists()).toBe(false)
+      })
+
+      it('1.5 秒內沒拉竿：「魚跑掉了」＋「寄居蟹被吃掉了，再抓一隻試試」，餌用掉、按鈕「先抓寄居蟹當餌」不能按', async () => {
+        const wrapper = await mountPage()
+        await castWithBait()
+        await bite()
+
+        sceneOptions().onCastLate()
+        await flushPromises()
+
+        expect(prompt(wrapper).text()).toContain('魚跑掉了')
+        expect(prompt(wrapper).text()).toContain('寄居蟹被吃掉了，再抓一隻試試')
+        expect(hookButton(wrapper).exists()).toBe(false)
+        expect(castButton(wrapper).text()).toBe('先抓寄居蟹當餌')
+        expect(castButton(wrapper).attributes('disabled')).toBeDefined()
+        await pressSpace()
+        expect(scene.cast).toHaveBeenCalledTimes(1)
+      })
+
+      it('魚跑掉：「先抓寄居蟹當餌」不能按，焦點移到橫條；報讀念標題與說明（AC 15）', async () => {
+        const wrapper = await mountPage()
+        await castWithBait()
+        await bite()
+
+        sceneOptions().onCastLate()
+        await flushPromises()
+
+        expect(document.activeElement).toBe(prompt(wrapper).element)
+        expect(announced(wrapper)).toBe('魚跑掉了。寄居蟹被吃掉了，再抓一隻試試')
+      })
+
+      it('結果提示在抓到寄居蟹時消失，可以再甩（AC 13 結果提示）', async () => {
+        const wrapper = await mountPage()
+        await castWithBait()
+        await bite()
+        sceneOptions().onCastLate()
+        await flushPromises()
+
+        // 結果橫條的按鈕不能按、空白鍵不做事（AC 6），去點旁邊那隻寄居蟹
+        sceneOptions().onCrabChange(true)
+        sceneOptions().onCrabTap()
+        sceneOptions().onCrabChange(false)
+        await flushPromises()
+
+        expect(prompt(wrapper).text()).not.toContain('魚跑掉了')
+        expect(prompt(wrapper).text()).toContain('手上有一隻寄居蟹')
+        await pressSpace()
+        expect(scene.cast).toHaveBeenCalledTimes(2)
+      })
+
+      it('結果提示在離開水邊時消失', async () => {
+        const wrapper = await mountPage()
+        await castWithBait()
+        sceneOptions().onCastNoBite()
+        await flushPromises()
+
+        await reachBeach(false)
+        await reachBeach()
+
+        expect(prompt(wrapper).text()).not.toContain('沒有魚來咬')
+        expect(prompt(wrapper).text()).toContain('手上有一隻寄居蟹')
+      })
+    })
+
+    describe('拉線（AC 11、12）', () => {
+      it('按住收線黑線往右（緊）、放開往左（鬆）', async () => {
+        const wrapper = await mountPage()
+        await startReeling(wrapper)
+        const start = lineAt(wrapper)
+
+        await press(wrapper)
+        await elapse(300)
+        const held = lineAt(wrapper)
+        await release(wrapper)
+        await elapse(300)
+
+        expect(held).toBeGreaterThan(start)
+        expect(lineAt(wrapper)).toBeLessThan(held)
+      })
+
+      it('一按一放讓黑線停在綠色：累積 3 秒釣到，餌用掉、收線、打開「你找到一條魚！」，只抽一條魚', async () => {
+        const wrapper = await mountPage()
+        await startReeling(wrapper)
+
+        // 按 0.25 秒（＋10）、放 0.35 秒（－10.5）：力道在 44～55 之間來回，一直在綠色
+        for (let i = 0; i < 8 && reelPanel(wrapper).exists(); i += 1) {
+          await press(wrapper)
+          await elapse(250)
+          if (!reelPanel(wrapper).exists()) break
+          if (i === 1) expect(progressOf(wrapper)).toBeGreaterThan(0)
+          await release(wrapper)
+          await elapse(350)
+        }
+
+        expect(reelPanel(wrapper).exists()).toBe(false)
+        expect(scene.endCast).toHaveBeenCalledTimes(1)
+        expect(dialog(wrapper).exists()).toBe(true)
+        await finishTyping()
+        expect(wrapper.get('[data-testid="npc-line"]').text()).toBe('你找到一條魚！')
+        expect(inertia.post).toHaveBeenCalledTimes(1)
+        await pressSpace()
+        await pressSpace()
+        await pressSpace()
+        await reachBeach(false)
+        await reachBeach()
+        expect(prompt(wrapper).text()).toContain('先在這裡的海邊抓一隻寄居蟹當餌')
+      })
+
+      it('一直按住：進入紅色時報讀念「太緊」，紅色連續 1 秒「線斷了，魚跑掉了」，餌用掉、收線、沒有釣到魚', async () => {
+        const wrapper = await mountPage()
+        await startReeling(wrapper)
+
+        // 按住每秒 +25：45 到 70 要 1 秒，再 1 秒線斷
+        await press(wrapper)
+        await elapse(1200)
+        expect(announced(wrapper)).toBe('太緊')
+        await elapse(1100)
+
+        expect(reelPanel(wrapper).exists()).toBe(false)
+        expect(scene.endCast).toHaveBeenCalledTimes(1)
+        expect(prompt(wrapper).text()).toContain('線斷了，魚跑掉了')
+        expect(prompt(wrapper).text()).toContain('寄居蟹被吃掉了，再抓一隻試試')
+        expect(castButton(wrapper).text()).toBe('先抓寄居蟹當餌')
+        expect(dialog(wrapper).exists()).toBe(false)
+        expect(inertia.post).not.toHaveBeenCalled()
+        expect(document.activeElement).toBe(prompt(wrapper).element)
+        expect(announced(wrapper)).toBe('線斷了，魚跑掉了。寄居蟹被吃掉了，再抓一隻試試')
+      })
+
+      it('一直不按：進入黃色時報讀念「太鬆」，黃色連續 2 秒「魚脫鉤跑掉了」，餌用掉', async () => {
+        const wrapper = await mountPage()
+        await startReeling(wrapper)
+
+        await elapse(800)
+        expect(announced(wrapper)).toBe('太鬆')
+        await elapse(2100)
+
+        expect(reelPanel(wrapper).exists()).toBe(false)
+        expect(prompt(wrapper).text()).toContain('魚脫鉤跑掉了')
+        expect(prompt(wrapper).text()).toContain('寄居蟹被吃掉了，再抓一隻試試')
+        expect(castButton(wrapper).attributes('disabled')).toBeDefined()
+      })
+
+      it('區間改變時才念（回到綠色念「剛好」），焦點不動（AC 15）', async () => {
+        const wrapper = await mountPage()
+        await startReeling(wrapper)
+
+        await elapse(800)
+        expect(announced(wrapper)).toBe('太鬆')
+        await press(wrapper)
+        await elapse(300)
+
+        expect(announced(wrapper)).toBe('剛好')
+        expect(document.activeElement).toBe(reelButton(wrapper).element)
+      })
+
+      it('進度條：還沒進綠色累積時是 0，離開綠色時停住不歸零', async () => {
+        const wrapper = await mountPage()
+        await startReeling(wrapper)
+        expect(progressOf(wrapper)).toBe(0)
+
+        await elapse(800)
+        const atSlack = progressOf(wrapper)
+        await elapse(500)
+
+        expect(atSlack).toBeGreaterThan(0)
+        expect(progressOf(wrapper)).toBe(atSlack)
+      })
+
+      it('鍵盤：在「按住收線」上按住空白鍵等於按住（連發不重算），放開等於放開；不觸發甩竿', async () => {
+        const wrapper = await mountPage()
+        await startReeling(wrapper)
+        const start = lineAt(wrapper)
+
+        await reelButton(wrapper).trigger('keydown', { key: ' ' })
+        await reelButton(wrapper).trigger('keydown', { key: ' ', repeat: true })
+        await elapse(300)
+        const held = lineAt(wrapper)
+        await reelButton(wrapper).trigger('keyup', { key: ' ' })
+        await elapse(300)
+
+        expect(held).toBeGreaterThan(start)
+        expect(lineAt(wrapper)).toBeLessThan(held)
+        expect(scene.cast).toHaveBeenCalledTimes(1)
+      })
+
+      it('鍵盤：Enter 也等於按住', async () => {
+        const wrapper = await mountPage()
+        await startReeling(wrapper)
+        const start = lineAt(wrapper)
+
+        await reelButton(wrapper).trigger('keydown', { key: 'Enter' })
+        await elapse(300)
+
+        expect(lineAt(wrapper)).toBeGreaterThan(start)
+      })
+
+      it('手指滑出按鈕仍算按住；指標被取消（pointercancel）算放開', async () => {
+        const wrapper = await mountPage()
+        await startReeling(wrapper)
+
+        await press(wrapper)
+        await reelButton(wrapper).trigger('pointerleave', { pointerId: 1 })
+        await elapse(200)
+        const held = lineAt(wrapper)
+        await reelButton(wrapper).trigger('pointercancel', { pointerId: 1 })
+        await elapse(200)
+
+        expect(held).toBeGreaterThan(45)
+        expect(lineAt(wrapper)).toBeLessThan(held)
+      })
+
+      it('失去指標（lostpointercapture）、按鈕失去焦點、視窗失去焦點都算放開', async () => {
+        const wrapper = await mountPage()
+        await startReeling(wrapper)
+
+        for (const leave of [
+          () => reelButton(wrapper).trigger('lostpointercapture', { pointerId: 1 }),
+          () => reelButton(wrapper).trigger('blur'),
+          () => window.dispatchEvent(new Event('blur')),
+        ]) {
+          await press(wrapper)
+          await elapse(100)
+          await leave()
+          await flushPromises()
+          const released = lineAt(wrapper)
+          await elapse(100)
+          expect(lineAt(wrapper)).toBeLessThan(released)
+        }
+      })
+    })
+
+    describe('失敗時旁邊還有寄居蟹（宮城第 2 步審查 1）', () => {
+      const nearCrab = async (near) => {
+        sceneOptions().onCrabChange(near)
+        await flushPromises()
+      }
+
+      it('拉竿太慢：結果提示不被寄居蟹橫條蓋住，焦點在結果橫條；按鈕不能按，空白鍵不做事（AC 6）', async () => {
+        const wrapper = await mountPage()
+        await castWithBait()
+        await nearCrab(true)
+        await bite()
+
+        sceneOptions().onCastLate()
+        await flushPromises()
+
+        expect(prompt(wrapper).text()).toContain('魚跑掉了')
+        expect(prompt(wrapper).text()).toContain('寄居蟹被吃掉了，再抓一隻試試')
+        expect(prompt(wrapper).text()).not.toContain('傳統的魚餌')
+        expect(document.activeElement).toBe(prompt(wrapper).element)
+
+        await pressSpace()
+        expect(scene.grabCrab).toHaveBeenCalledTimes(1)
+        expect(scene.cast).toHaveBeenCalledTimes(1)
+        expect(prompt(wrapper).text()).toContain('魚跑掉了')
+      })
+
+      it('結果提示顯示時點旁邊那隻寄居蟹是抓（AC 6：旁邊那一隻且沒有餌）；抓到後提示消失、空白鍵再甩', async () => {
+        const wrapper = await mountPage()
+        await castWithBait()
+        await nearCrab(true)
+        await bite()
+        sceneOptions().onCastLate()
+        await flushPromises()
+
+        expect(sceneOptions().crabTappable()).toBe(true)
+        sceneOptions().onCrabTap()
+        await flushPromises()
+
+        expect(scene.grabCrab).toHaveBeenCalledTimes(2)
+        expect(prompt(wrapper).text()).not.toContain('魚跑掉了')
+        expect(castButton(wrapper).text()).toBe('釣魚')
+        await pressSpace()
+        expect(scene.cast).toHaveBeenCalledTimes(2)
+      })
+
+      it('線斷：結果提示與焦點照樣在結果橫條', async () => {
+        const wrapper = await mountPage()
+        await startReeling(wrapper)
+        await nearCrab(true)
+
+        await press(wrapper)
+        await elapse(2300)
+
+        expect(prompt(wrapper).text()).toContain('線斷了，魚跑掉了')
+        expect(prompt(wrapper).text()).not.toContain('傳統的魚餌')
+        expect(document.activeElement).toBe(prompt(wrapper).element)
+      })
+
+      it('脫鉤：結果提示照樣在結果橫條', async () => {
+        const wrapper = await mountPage()
+        await startReeling(wrapper)
+        await nearCrab(true)
+
+        await elapse(2900)
+
+        expect(prompt(wrapper).text()).toContain('魚脫鉤跑掉了')
+        expect(prompt(wrapper).text()).not.toContain('傳統的魚餌')
+      })
+
+      it('沒魚咬（餌還在）：結果提示照樣顯示，空白鍵是再甩一次', async () => {
+        const wrapper = await mountPage()
+        await castWithBait()
+        await nearCrab(true)
+
+        sceneOptions().onCastNoBite()
+        await flushPromises()
+
+        expect(prompt(wrapper).text()).toContain('沒有魚來咬')
+        await pressSpace()
+        expect(scene.cast).toHaveBeenCalledTimes(2)
+        expect(scene.grabCrab).toHaveBeenCalledTimes(1)
+      })
+    })
+
+    describe('取消（AC 13）', () => {
+      it('還沒有魚咬時離開水邊：餌留著', async () => {
+        const wrapper = await mountPage()
+        await castWithBait()
+
+        sceneOptions().onCastCancel()
+        await reachBeach(false)
+        await reachBeach()
+
+        expect(prompt(wrapper).text()).toContain('手上有一隻寄居蟹')
+      })
+
+      it('拉竿倒數中離開水邊：餌用掉', async () => {
+        const wrapper = await mountPage()
+        await castWithBait()
+        await bite()
+
+        sceneOptions().onCastCancel()
+        await reachBeach(false)
+        await reachBeach()
+
+        expect(prompt(wrapper).text()).toContain('先在這裡的海邊抓一隻寄居蟹當餌')
+      })
+
+      it('拉線中切到背景：拉線取消、收線、餌用掉、不釣到魚', async () => {
+        const wrapper = await mountPage()
+        await startReeling(wrapper)
+
+        Object.defineProperty(document, 'hidden', { configurable: true, value: true })
+        document.dispatchEvent(new Event('visibilitychange'))
+        Object.defineProperty(document, 'hidden', { configurable: true, value: false })
+        await flushPromises()
+
+        expect(reelPanel(wrapper).exists()).toBe(false)
+        expect(scene.endCast).toHaveBeenCalled()
+        expect(dialog(wrapper).exists()).toBe(false)
+        expect(inertia.post).not.toHaveBeenCalled()
+        expect(castButton(wrapper).text()).toBe('先抓寄居蟹當餌')
+      })
+
+      it('拉線中離開水邊：拉線取消、餌用掉', async () => {
+        const wrapper = await mountPage()
+        await startReeling(wrapper)
+
+        sceneOptions().onCastCancel()
+        await reachBeach(false)
+        await elapse(5000)
+        await reachBeach()
+
+        expect(reelPanel(wrapper).exists()).toBe(false)
+        expect(dialog(wrapper).exists()).toBe(false)
+        expect(prompt(wrapper).text()).toContain('先在這裡的海邊抓一隻寄居蟹當餌')
+      })
+    })
+  })
+
   describe('#238 全視窗：畫面上的圖示', () => {
     const netIcon = (wrapper) => wrapper.get('[data-testid="open-net"]')
     const bookIcon = (wrapper) => wrapper.get('[data-testid="open-collection"]')
