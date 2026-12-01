@@ -97,6 +97,8 @@
         :flight="flight"
         :is-guest="character.is_guest"
         :character-id="character_id"
+        :sound-on="sound.enabled.value"
+        @toggle-sound="sound.toggle"
         @open-net="overlay = 'net'"
         @open-collection="openCollection(null)"
         @open-help="overlay = 'help'"
@@ -128,6 +130,7 @@
       :load-failed="recordFailedId === recordTarget"
       @retry="loadRecord(recordTarget)"
       @close="closeRecord"
+      @saved="sound.play('note')"
     />
     <IslandCollection
       v-if="overlay === 'collection'"
@@ -158,6 +161,7 @@ import { pickFish } from '@/island3d/heldFish'
 import { comparisonRows, familyAnswer } from '@/island3d/fishTalk'
 import { isRecordComplete } from '@/Components/Island/IslandPuzzlePhoto.vue'
 import { useRateLimitCountdown } from '@/composables/useRateLimitCountdown'
+import { useIslandSound } from '@/composables/useIslandSound'
 
 const props = defineProps({
   character: { type: Object, required: true },
@@ -422,6 +426,8 @@ function reachBeach(spot) {
 // 太慢（cast-late）、拉線失敗顯示一次性的結果提示（beachResult）。
 // 被取消（cast-cancel）、離開水邊、分頁切到背景後就不打開（AC 13）
 const world = ref(null)
+// #296 拋竿、魚上鉤、釣起來、寫進筆記的聲音與海浪
+const sound = useIslandSound()
 const casting = ref(false)
 const biting = ref(false)
 const reeling = ref(false)
@@ -444,6 +450,7 @@ function stopCast() {
 function startCast() {
   beachResult.value = null
   casting.value = true
+  sound.play('cast')
   world.value?.cast()
 }
 // 甩竿中被取消（離開水邊、切到背景）：已經有魚咬（拉竿倒數或拉線中）時餌用掉、拉線中的收線；還沒有魚咬時餌留著
@@ -463,6 +470,7 @@ async function showResult(result) {
 async function onCastBite() {
   if (!casting.value) return
   biting.value = true
+  sound.play('bite')
   if (uncleTalk.value !== null) dialogOpen.value = false
   announce(BITE_ANNOUNCE)
   await nextTick()
@@ -492,8 +500,10 @@ function onReelEnd(result) {
   world.value?.endCast()
   stopCast()
   bait.value = false
-  if (result === 'caught') catchFish()
-  else showResult(RESULTS[result])
+  if (result === 'caught') {
+    sound.play('caught')
+    catchFish()
+  } else showResult(RESULTS[result])
 }
 // #243 甩竿中點叔叔聊天的話，釣到時換成找到魚的對話（找到魚優先）
 function catchFish() {
@@ -1041,6 +1051,8 @@ function toggleDialog() {
 function focusInDialog() {
   return Boolean(document.activeElement?.closest?.('[data-island-dialog], [role="dialog"]'))
 }
+// #296 焦點在聲音開關時，空白鍵交給開關切換聲音
+const focusOnSoundToggle = () => Boolean(document.activeElement?.closest?.('[data-island-sound]'))
 
 // 有提示橫條或對話框（同 IslandSpotPrompt 的 active）：#238 起「？」隱藏、來源小字移到對話上方
 const prompting = computed(
@@ -1057,7 +1069,7 @@ const prompting = computed(
 // #241 拉線中空白鍵由「按住收線」自己處理（按住、放開）
 function onKeydown(event) {
   if (recordTarget.value !== null || overlay.value !== null || reeling.value) return
-  if (event.key === ' ' && prompting.value && !focusInDialog()) {
+  if (event.key === ' ' && prompting.value && !focusInDialog() && !focusOnSoundToggle()) {
     event.preventDefault()
     if (dialogOpen.value) {
       spotPrompt.value.next()

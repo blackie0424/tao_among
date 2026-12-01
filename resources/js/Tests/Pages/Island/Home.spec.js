@@ -6027,4 +6027,418 @@ describe('Island/Home 地圖頁', () => {
       expect((await mountPage()).find('[data-testid="flash-info"]').exists()).toBe(false)
     })
   })
+
+  describe('#296 音效與聲音開關', () => {
+    // 瀏覽器的播放器換成假的：記下建立了哪個聲音檔、播了幾次、停了沒有
+    const created = []
+    let playResult = () => Promise.resolve()
+    class FakeAudio {
+      constructor(src) {
+        this.src = src
+        this.loop = false
+        this.volume = 1
+        this.currentTime = 0
+        this.paused = true
+        this.plays = 0
+        created.push(this)
+      }
+      play() {
+        this.plays += 1
+        this.paused = false
+        return playResult()
+      }
+      pause() {
+        this.paused = true
+      }
+    }
+    const fileOf = (audio) => audio.src.split('/').pop()
+    const audioOf = (file) => created.find((audio) => fileOf(audio) === file)
+    const playsOf = (file) => audioOf(file)?.plays ?? 0
+    const waves = () => audioOf('waves.mp3')
+    const soundButton = (wrapper) => wrapper.get('[data-testid="sound-toggle"]')
+    const toggleSound = async (wrapper) => {
+      await soundButton(wrapper).trigger('click')
+      await flushPromises()
+    }
+    const reachBeach = async (tribe) => {
+      sceneOptions().onBeachChange(tribe && { tribe, name: '釣點' })
+      await flushPromises()
+    }
+    /** 在水邊抓好餌、按空白鍵甩竿（還沒上鉤） */
+    const castAtBeach = async () => {
+      await reachBeach('iratay')
+      await holdBait()
+      await pressSpace()
+    }
+    const setHidden = (hidden) => {
+      Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
+      document.dispatchEvent(new Event('visibilitychange'))
+    }
+
+    beforeEach(() => {
+      created.length = 0
+      playResult = () => Promise.resolve()
+      vi.stubGlobal('Audio', FakeAudio)
+      vi.spyOn(Math, 'random').mockReturnValue(0)
+    })
+    afterEach(() => {
+      setHidden(false)
+      vi.restoreAllMocks()
+    })
+
+    describe('AC 1 預設關、不下載', () => {
+      it('沒選過：開關念「聲音，關」、沒按下；不建立任何聲音檔', async () => {
+        const wrapper = await mountPage()
+
+        expect(soundButton(wrapper).attributes('aria-label')).toBe('聲音，關')
+        expect(soundButton(wrapper).attributes('aria-pressed')).toBe('false')
+        expect(created).toEqual([])
+      })
+
+      it('關著時甩竿、上鉤、釣起來都不出聲，也不下載', async () => {
+        await mountPage()
+
+        await castAtBeach()
+        await castDone()
+
+        expect(created).toEqual([])
+      })
+    })
+
+    describe('AC 2 開與關', () => {
+      it('點開關變「開」：海浪循環播放、音量比動作聲音小；再點變「關」，海浪停', async () => {
+        const wrapper = await mountPage()
+
+        await toggleSound(wrapper)
+        expect(soundButton(wrapper).attributes('aria-label')).toBe('聲音，開')
+        expect(soundButton(wrapper).attributes('aria-pressed')).toBe('true')
+        expect(waves().loop).toBe(true)
+        expect(waves().paused).toBe(false)
+        expect(waves().volume).toBeLessThan(audioOf('cast.mp3').volume)
+
+        await toggleSound(wrapper)
+        expect(soundButton(wrapper).attributes('aria-label')).toBe('聲音，關')
+        expect(waves().paused).toBe(true)
+      })
+
+      it('關掉之後動作聲音都不播', async () => {
+        const wrapper = await mountPage()
+        await toggleSound(wrapper)
+        await toggleSound(wrapper)
+
+        await castAtBeach()
+        await castDone()
+
+        expect(playsOf('cast.mp3')).toBe(0)
+        expect(playsOf('bite.mp3')).toBe(0)
+        expect(playsOf('caught.mp3')).toBe(0)
+      })
+
+      it('連點開關：海浪只有一條', async () => {
+        const wrapper = await mountPage()
+
+        await toggleSound(wrapper)
+        await toggleSound(wrapper)
+        await toggleSound(wrapper)
+
+        expect(created.filter((audio) => fileOf(audio) === 'waves.mp3')).toHaveLength(1)
+        expect(waves().paused).toBe(false)
+      })
+    })
+
+    describe('AC 3 動作聲音', () => {
+      it('甩竿播拋竿、上鉤播魚上鉤、拉線釣到播釣起來，各一次', async () => {
+        const wrapper = await mountPage()
+        await toggleSound(wrapper)
+
+        await castAtBeach()
+        expect(playsOf('cast.mp3')).toBe(1)
+        expect(playsOf('bite.mp3')).toBe(0)
+
+        await castDone()
+        expect(playsOf('bite.mp3')).toBe(1)
+        expect(playsOf('caught.mp3')).toBe(1)
+      })
+
+      it.each(['snapped', 'slipped'])('拉線失敗（%s）不播釣起來', async (result) => {
+        const wrapper = await mountPage()
+        await toggleSound(wrapper)
+        await castAtBeach()
+        sceneOptions().onCastBite()
+        await flushPromises()
+        document.querySelector('[data-testid="hook-button"]').click()
+        await flushPromises()
+
+        wrapper.findComponent({ name: 'IslandReelPanel' }).vm.$emit('end', result)
+        await flushPromises()
+
+        expect(playsOf('caught.mp3')).toBe(0)
+      })
+
+      it('沒魚咬、太慢都不播魚上鉤與釣起來', async () => {
+        const wrapper = await mountPage()
+        await toggleSound(wrapper)
+        await castAtBeach()
+        sceneOptions().onCastNoBite()
+        await flushPromises()
+        await pressSpace()
+        sceneOptions().onCastLate()
+        await flushPromises()
+
+        expect(playsOf('bite.mp3')).toBe(0)
+        expect(playsOf('caught.mp3')).toBe(0)
+      })
+
+      it('動作聲音再次觸發時從頭播', async () => {
+        const wrapper = await mountPage()
+        await toggleSound(wrapper)
+        await castAtBeach()
+        sceneOptions().onCastNoBite()
+        await flushPromises()
+        audioOf('cast.mp3').currentTime = 0.5
+
+        await pressSpace()
+
+        expect(playsOf('cast.mp3')).toBe(2)
+        expect(audioOf('cast.mp3').currentTime).toBe(0)
+      })
+
+      describe('寫進筆記', () => {
+        const QUESTIONS = (name = null) => [
+          { key: 'name', options: ['魚K', 'kakan'], my_answer: name },
+          { key: 'food_category', options: ['oyod', 'rahet'], my_answer: null },
+          { key: 'processing_method', options: ['去魚鱗', '我不知道'], my_answer: null },
+        ]
+        /** 從圖鑑打開魚K（編號 1）的記錄並載入三題 */
+        const openRecord = async (wrapper, name) => {
+          await editFromCollection(wrapper, 0)
+          const options = inertia.reload.mock.calls.at(-1)[0]
+          await wrapper.setProps({ record_questions: QUESTIONS(name) })
+          options.onSuccess?.()
+          options.onFinish?.()
+          await flushPromises()
+        }
+        const choose = async (wrapper, label) => {
+          await wrapper
+            .get('[data-testid="record-panel"]')
+            .findAll('button')
+            .find((b) => b.text().replace(/[›✎✓]/g, '').trim() === label)
+            .trigger('click')
+          await flushPromises()
+        }
+        const IN_COLLECTION = { collection: [{ fish_id: 1, number: 1, my: {} }] }
+
+        it('送出成功才播寫進筆記；送出中不播', async () => {
+          const wrapper = await mountPage(IN_COLLECTION)
+          await toggleSound(wrapper)
+          await openRecord(wrapper)
+
+          await choose(wrapper, '魚K')
+          expect(playsOf('note.mp3')).toBe(0)
+
+          await wrapper.setProps({ record_questions: QUESTIONS('魚K') })
+          inertia.formPosts.at(-1).options.onSuccess()
+          await flushPromises()
+          expect(playsOf('note.mp3')).toBe(1)
+        })
+
+        it('跟上次一樣直接下一題：不送出、不播', async () => {
+          const wrapper = await mountPage(IN_COLLECTION)
+          await toggleSound(wrapper)
+          await openRecord(wrapper, '魚K')
+
+          await choose(wrapper, '魚K')
+
+          expect(inertia.formPosts).toHaveLength(0)
+          expect(playsOf('note.mp3')).toBe(0)
+        })
+
+        it('關著時送出成功也不播', async () => {
+          const wrapper = await mountPage(IN_COLLECTION)
+          await openRecord(wrapper)
+
+          await choose(wrapper, '魚K')
+          inertia.formPosts.at(-1).options.onSuccess()
+          await flushPromises()
+
+          expect(created).toEqual([])
+        })
+      })
+    })
+
+    describe('AC 4 記住選擇', () => {
+      it('選擇存在這台裝置；下次回來維持上次的選擇', async () => {
+        const first = await mountPage()
+        await toggleSound(first)
+        first.unmount()
+        mounted.splice(mounted.indexOf(first), 1)
+        created.length = 0
+
+        const again = await mountPage()
+        expect(soundButton(again).attributes('aria-label')).toBe('聲音，開')
+        expect(waves().paused).toBe(false)
+
+        await toggleSound(again)
+        again.unmount()
+        mounted.splice(mounted.indexOf(again), 1)
+        created.length = 0
+
+        const third = await mountPage()
+        expect(soundButton(third).attributes('aria-label')).toBe('聲音，關')
+        expect(created).toEqual([])
+      })
+
+      it('選「開」後回來、瀏覽器還不讓出聲：顯示「開」，第一次點畫面或按鍵後海浪開始', async () => {
+        const first = await mountPage()
+        await toggleSound(first)
+        first.unmount()
+        mounted.splice(mounted.indexOf(first), 1)
+        created.length = 0
+        const blocked = Object.assign(new Error('blocked'), { name: 'NotAllowedError' })
+        playResult = () => Promise.reject(blocked)
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+        const wrapper = await mountPage()
+        expect(soundButton(wrapper).attributes('aria-label')).toBe('聲音，開')
+        expect(waves().plays).toBe(1)
+
+        playResult = () => Promise.resolve()
+        window.dispatchEvent(new Event('pointerdown'))
+        await flushPromises()
+        expect(waves().plays).toBe(2)
+        expect(waves().paused).toBe(false)
+
+        window.dispatchEvent(new Event('pointerdown'))
+        await flushPromises()
+        expect(waves().plays).toBe(2)
+      })
+
+      it('瀏覽器不讓存：預設關，這次切換仍有效', async () => {
+        vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+          throw new Error('denied')
+        })
+        vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+          throw new Error('denied')
+        })
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const wrapper = await mountPage()
+        expect(soundButton(wrapper).attributes('aria-label')).toBe('聲音，關')
+
+        await toggleSound(wrapper)
+
+        expect(soundButton(wrapper).attributes('aria-label')).toBe('聲音，開')
+        expect(waves().paused).toBe(false)
+      })
+    })
+
+    describe('AC 5 不打斷遊戲', () => {
+      it('播放失敗：遊戲照常、不顯示錯誤，主控台留警告', async () => {
+        playResult = () => Promise.reject(new Error('decode failed'))
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const wrapper = await mountPage()
+        await toggleSound(wrapper)
+
+        await castAtBeach()
+        await castDone()
+
+        expect(warn).toHaveBeenCalled()
+        expect(dialog(wrapper).exists()).toBe(true)
+        expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+      })
+
+      it('分頁切到背景海浪停、動作聲音不播；切回來接著播', async () => {
+        const wrapper = await mountPage()
+        await toggleSound(wrapper)
+
+        setHidden(true)
+        await flushPromises()
+        expect(waves().paused).toBe(true)
+
+        setHidden(false)
+        await flushPromises()
+        expect(waves().paused).toBe(false)
+      })
+
+      it('關著時切回前景不播海浪', async () => {
+        const wrapper = await mountPage()
+        await toggleSound(wrapper)
+        await toggleSound(wrapper)
+
+        setHidden(true)
+        setHidden(false)
+        await flushPromises()
+
+        expect(waves().paused).toBe(true)
+      })
+
+      it('離開魚島首頁：海浪停', async () => {
+        const wrapper = await mountPage()
+        await toggleSound(wrapper)
+
+        wrapper.unmount()
+        mounted.splice(mounted.indexOf(wrapper), 1)
+
+        expect(waves().paused).toBe(true)
+      })
+    })
+
+    describe('AC 6 授權', () => {
+      it('每個聲音檔在授權檔寫明來源網址、作者與 CC0', async () => {
+        const { readdirSync, readFileSync } = await import('node:fs')
+        const dir = `${process.cwd()}/public/island3d/sounds`
+        const license = readFileSync(`${dir}/License.txt`, 'utf8')
+        const files = readdirSync(dir).filter((name) => name.endsWith('.mp3'))
+
+        expect(files.sort()).toEqual(['bite.mp3', 'cast.mp3', 'caught.mp3', 'note.mp3', 'waves.mp3'])
+        expect(license).toContain('CC0')
+        files.forEach((name) => {
+          const entry = license.split('\n- ').find((part) => part.startsWith(name))
+          expect(entry, name).toBeDefined()
+          expect(entry).toMatch(/https:\/\/opengameart\.org\/content\//)
+          expect(entry).toMatch(/來源：\S+/)
+        })
+      })
+    })
+
+    describe('AC 7 無障礙', () => {
+      it('開關在網袋、圖鑑前面（Tab 先到）', async () => {
+        const wrapper = await mountPage()
+        const order = [...wrapper.element.querySelectorAll('[data-testid]')]
+          .map((el) => el.dataset.testid)
+          .filter((id) => ['sound-toggle', 'open-net', 'open-collection'].includes(id))
+
+        expect(order).toEqual(['sound-toggle', 'open-net', 'open-collection'])
+      })
+
+      it('有提示橫條時焦點在開關按空白鍵：不攔下（交給按鈕切換）、不甩竿、不開對話框', async () => {
+        const wrapper = await mountPage()
+        await reachBeach('iratay')
+        await holdBait()
+        soundButton(wrapper).element.focus()
+
+        const event = await pressSpaceOnce(soundButton(wrapper).element)
+
+        expect(event.defaultPrevented).toBe(false)
+        expect(scene.cast).not.toHaveBeenCalled()
+        expect(dialog(wrapper).exists()).toBe(false)
+      })
+
+      it('家人對話框開著時開關仍按得到；切換後焦點留在開關', async () => {
+        const wrapper = await mountPage()
+        await reachBeach('iratay')
+        await holdBait()
+        await pressSpace()
+        await castDone()
+        expect(dialog(wrapper).exists()).toBe(true)
+        soundButton(wrapper).element.focus()
+
+        await toggleSound(wrapper)
+
+        expect(soundButton(wrapper).attributes('aria-label')).toBe('聲音，開')
+        expect(document.activeElement).toBe(soundButton(wrapper).element)
+        expect(dialog(wrapper).exists()).toBe(true)
+      })
+    })
+  })
+
 })

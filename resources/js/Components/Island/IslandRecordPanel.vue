@@ -118,7 +118,8 @@ const props = defineProps({
   // 三題讀不到（載入失敗）：顯示「讀不到你的記錄」與「再試一次」（發出 retry）
   loadFailed: { type: Boolean, default: false },
 })
-const emit = defineEmits(['close', 'retry'])
+// saved：一題送出成功（#296 播寫進筆記）
+const emit = defineEmits(['close', 'retry', 'saved'])
 
 const LABELS = { name: '叫法', food_category: '分類', processing_method: '處理' }
 const PROMPTS = {
@@ -201,6 +202,7 @@ function send(value) {
     preserveState: true,
     only: props.reloadOnly,
     onSuccess: () => {
+      emit('saved')
       if (step.value === sentStep) nextQuestion()
     },
   })

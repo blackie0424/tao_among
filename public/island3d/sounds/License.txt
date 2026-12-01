@@ -1,0 +1,33 @@
+魚島的聲音（#296）
+
+五個檔都是 CC0 1.0 Universal（公共領域），可商用、可轉散布，不需要標示作者；下面照樣記下來源。
+https://creativecommons.org/publicdomain/zero/1.0/
+
+- waves.mp3（海浪環境聲，循環播放）
+  來源：jasinski, "Beach Ocean Waves"（原始錄音 freesound 18363 "alkaibeach"）
+  https://opengameart.org/content/beach-ocean-waves
+  https://freesound.org/people/jasinski/sounds/18363/
+  原檔：wave_01～wave_04_cc0-18363__jasinski__alkaibeach.flac，依 01、02、03、04、02、01、03、04 的順序接成一段約 25 秒
+
+- cast.mp3（拋竿）
+  來源：Kenney, "50 RPG sound effects"（RPG Audio）
+  https://opengameart.org/content/50-rpg-sound-effects
+  原檔：clothBelt.ogg
+
+- bite.mp3（魚上鉤）
+  來源：rubberduck, "40 CC0 water / splash / slime SFX"
+  https://opengameart.org/content/40-cc0-water-splash-slime-sfx
+  原檔：bubble_01.ogg
+
+- caught.mp3（釣起來）
+  來源：rubberduck, "40 CC0 water / splash / slime SFX"
+  https://opengameart.org/content/40-cc0-water-splash-slime-sfx
+  原檔：splash_01.ogg
+
+- note.mp3（寫進筆記）
+  來源：Kenney, "50 RPG sound effects"（RPG Audio）
+  https://opengameart.org/content/50-rpg-sound-effects
+  原檔：bookFlip1.ogg
+
+轉檔方式（ffmpeg 7.0.2，2026-12-01）：單聲道 mp3，動作聲音 96 kbps、海浪 64 kbps。
+海浪之後換成在蘭嶼錄的聲音。
