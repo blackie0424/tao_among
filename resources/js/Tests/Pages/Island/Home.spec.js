@@ -5176,6 +5176,45 @@ describe('Island/Home 地圖頁', () => {
         expect(announced(wrapper)).toBe('有魚上鉤了，按拉竿')
       })
 
+      it('減少動態效果：倒數條改成 3 格、每 0.5 秒少一格，沒有連續動畫的橫條（#279）', async () => {
+        vi.stubGlobal('matchMedia', (query) => ({
+          matches: query === '(prefers-reduced-motion: reduce)',
+        }))
+        const wrapper = await mountPage()
+        await castWithBait()
+
+        await bite()
+
+        const filled = () =>
+          prompt(wrapper).findAll('[data-testid="hook-countdown-cell"][data-filled="true"]').length
+        expect(prompt(wrapper).findAll('[data-testid="hook-countdown-cell"]').length).toBe(3)
+        expect(prompt(wrapper).find('.island-hook-countdown').exists()).toBe(false)
+        expect(filled()).toBe(3)
+
+        vi.advanceTimersByTime(500)
+        await flushPromises()
+        expect(filled()).toBe(2)
+
+        vi.advanceTimersByTime(500)
+        await flushPromises()
+        expect(filled()).toBe(1)
+
+        vi.advanceTimersByTime(500)
+        await flushPromises()
+        expect(filled()).toBe(0)
+        expect(prompt(wrapper).findAll('[data-testid="hook-countdown-cell"]').length).toBe(3)
+      })
+
+      it('沒開減少動態效果：照舊是連續動畫的橫條，沒有分格（#279）', async () => {
+        const wrapper = await mountPage()
+        await castWithBait()
+
+        await bite()
+
+        expect(prompt(wrapper).find('.island-hook-countdown').exists()).toBe(true)
+        expect(prompt(wrapper).find('[data-testid="hook-countdown-cell"]').exists()).toBe(false)
+      })
+
       it('浮標還沒沉下：沒有「拉竿」，按空白鍵不拉竿', async () => {
         const wrapper = await mountPage()
         await castWithBait()
