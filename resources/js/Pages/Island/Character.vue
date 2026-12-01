@@ -84,6 +84,10 @@
         </p>
       </fieldset>
 
+      <p data-testid="usage-notice" class="text-elder-aux text-island-muted">
+        {{ ISLAND_USAGE_NOTICE }}
+      </p>
+
       <button
         type="submit"
         :disabled="form.processing || waitSeconds > 0"
@@ -100,7 +104,7 @@ import { Head, useForm } from '@inertiajs/vue3'
 import { computed, nextTick, ref } from 'vue'
 import IslandLayout from '@/Layouts/IslandLayout.vue'
 import { useRateLimitCountdown } from '@/composables/useRateLimitCountdown'
-import { islandTribeLabel } from '@/constants/island'
+import { ISLAND_USAGE_NOTICE, islandTribeLabel } from '@/constants/island'
 
 defineProps({
   tribes: { type: Array, required: true },

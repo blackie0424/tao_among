@@ -128,6 +128,7 @@
       <p class="mt-3 text-elder-body">
         用方向鍵走路，或點地面走過去；拖曳畫面轉鏡頭，滾輪或雙指拉遠拉近
       </p>
+      <p data-testid="usage-notice" class="mt-3 text-elder-aux">{{ ISLAND_USAGE_NOTICE }}</p>
       <!-- 海岸線、公路、溪流取自 OpenStreetMap（#207）、山的地形取自 Terrain Tiles（#223），授權要求標示來源 -->
       <p data-testid="map-credit" class="mt-3 text-elder-aux text-island-muted">
         地圖資料 © OpenStreetMap contributors；地形資料：U.S. Geological
@@ -140,7 +141,7 @@
 <script setup>
 import { nextTick, onBeforeUnmount, reactive, ref, watch } from 'vue'
 import IslandNetIcon from '@/Components/Island/IslandNetIcon.vue'
-import { OSM_CREDIT } from '@/constants/island'
+import { ISLAND_USAGE_NOTICE, OSM_CREDIT } from '@/constants/island'
 
 const props = defineProps({
   // 網袋格數；null＝讀不到網袋（不畫魚、不寫數字）

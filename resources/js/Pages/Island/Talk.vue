@@ -54,7 +54,7 @@
           :class="secondaryButton"
           @click="detailOpen = true"
         >
-          誰說的？
+          大家怎麼說
         </button>
         <Link
           v-if="fish?.ask"

@@ -59,6 +59,19 @@ describe('魚島角色設定頁', () => {
     expect(posted).toEqual([{ url: '/island/character', name: '阿海', tribe: 'yayo' }])
   })
 
+  it('#283 送出鈕前顯示使用聲明原文（一般段落文字、不用勾選）', () => {
+    const wrapper = mountPage()
+    const notice = wrapper.get('[data-testid="usage-notice"]')
+
+    expect(notice.text()).toBe(
+      '魚島裡的魚類知識屬於各部落，只供認識與學習，請勿用於研究、出版或商業用途。'
+    )
+    expect(notice.element.tagName).toBe('P')
+    expect(wrapper.findAll('input[type="checkbox"]')).toHaveLength(0)
+    const html = wrapper.html()
+    expect(html.indexOf('data-testid="usage-notice"')).toBeLessThan(html.indexOf('type="submit"'))
+  })
+
   it('送出期間送出鈕停用並顯示「進入中…」，擋掉連按；平常顯示「進入魚島」', async () => {
     const wrapper = mountPage()
     const button = wrapper.find('button[type="submit"]')
