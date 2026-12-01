@@ -51,6 +51,8 @@
         :catch-notice="catchNotice"
         :net-full="netFull"
         :net-emptied="netEmptied"
+        :asked-written="askedWritten"
+        :write-status="writeStatus"
         :uncle-near="uncleNear !== null"
         :uncle-talk="uncleTalk"
         :crab="showsCrab"
@@ -65,6 +67,8 @@
         @beach-action="onBeachAction"
         @change="changeToMajority"
         @record="showRecord(askedId)"
+        @write="writeFirst"
+        @write-cancel="cancelWrite"
       >
         <template #above>
           <p
@@ -141,6 +145,7 @@ import IslandNetPanel from '@/Components/Island/IslandNetPanel.vue'
 import { OSM_CREDIT } from '@/constants/island'
 import { pickFish } from '@/island3d/heldFish'
 import { comparisonRows, familyAnswer } from '@/island3d/fishTalk'
+import { isRecordComplete } from '@/Components/Island/IslandPuzzlePhoto.vue'
 import { useRateLimitCountdown } from '@/composables/useRateLimitCountdown'
 
 const props = defineProps({
@@ -236,6 +241,7 @@ const currentHeard = computed(() => new Set(heardByTribe.value[reachedSpot.value
 
 function markHeard(id) {
   askedId.value = id
+  writeStatus.value = null
   forgetChangeError()
   askRound += 1
   // 每次問答重新開始：只有這次拿出確定成功、網袋空了才接「網袋空了」（#247 AC 8）
@@ -489,16 +495,22 @@ function stopCastWhenHidden() {
 
 // 載入這條魚自己部落的三題（記錄視窗用）；載入失敗（沒拿到這條魚的資料）時記下 recordFailedId
 const recordFailedId = ref(null)
-function loadRecord(id) {
+// done(ok) 在回來後呼叫：ok 是這一次有取到（不是沿用先前取過的）
+function loadRecord(id, done = () => {}) {
   recordFailedId.value = null
+  let loaded = false
   router.reload({
     only: ['record_questions'],
     data: { record_fish: id },
     preserveState: true,
     preserveScroll: true,
-    onSuccess: () => (recordFishId.value = id),
+    onSuccess: () => {
+      recordFishId.value = id
+      loaded = true
+    },
     onFinish: () => {
       if (recordFishId.value !== id) recordFailedId.value = id
+      done(loaded)
     },
   })
 }
@@ -818,6 +830,7 @@ function openCollection(fishId) {
 
 function closeRecord() {
   recordTarget.value = null
+  if (writeStatus.value === 'writing') checkWritten(() => {})
   const back = recordFromCollection.value
   recordFromCollection.value = null
   if (back !== null) openCollection(back)
@@ -855,6 +868,7 @@ const RECORD_FROM_ANSWER = '打開圖鑑寫'
 watch(dialogOpen, (open) => {
   netEmptied.value = false
   if (!open) {
+    writeStatus.value = null
     forgetChangeError()
     askRound += 1
   }
@@ -927,6 +941,45 @@ const answer = computed(() => {
     netNotice: familyNetNotice.value,
   }
 })
+
+// ── #284 先記自己的才能問家人 ──
+// 問的當下看圖鑑清單的記錄（舊資料只會少算已寫的，不會誤放行）；能不能回答以重新取的 record_questions 為準：
+// 按「說說看」取一次、關掉記錄視窗再取一次。晚到的結果只算原本那一次問答（askRound）
+const askedWritten = computed(() => isRecordComplete(myRecordOf(askedId.value)))
+const writeStatus = ref(null)
+const answersOf = (questions) => Object.fromEntries(questions.map((q) => [q.key, q.my_answer]))
+
+function checkWritten(onIncomplete) {
+  const id = askedId.value
+  const round = askRound
+  writeStatus.value = 'checking'
+  loadRecord(id, (ok) => {
+    if (round !== askRound) return
+    const questions = props.record_questions
+    if (!ok || !Array.isArray(questions)) {
+      writeStatus.value = 'failed'
+    } else if (isRecordComplete(answersOf(questions))) {
+      writeStatus.value = null
+      spotPrompt.value.goAnswer()
+    } else {
+      writeStatus.value = 'incomplete'
+      onIncomplete()
+    }
+  })
+}
+
+// 按「問別條」離開這一步：還沒回來的重新取作廢（不必等點下一條魚）
+function cancelWrite() {
+  askRound += 1
+  writeStatus.value = null
+}
+
+function writeFirst() {
+  checkWritten(() => {
+    writeStatus.value = 'writing'
+    showRecord(askedId.value)
+  })
+}
 
 // 「改成…」：把自己在自己部落那一題的記錄改成多數（同記錄視窗的寫入），寫入後重新拿資料
 function changeToMajority({ question, value }) {

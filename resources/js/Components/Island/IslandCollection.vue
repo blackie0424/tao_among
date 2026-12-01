@@ -93,7 +93,10 @@ import IslandCollectionDetail, {
   LABELS,
   secondaryButton,
 } from '@/Components/Island/IslandCollectionDetail.vue'
-import IslandPuzzlePhoto, { hasAnswer } from '@/Components/Island/IslandPuzzlePhoto.vue'
+import IslandPuzzlePhoto, {
+  hasAnswer,
+  isRecordComplete,
+} from '@/Components/Island/IslandPuzzlePhoto.vue'
 
 const props = defineProps({
   // 圖鑑（collection）：[{ fish_id, number, my }]，依編號
@@ -138,9 +141,10 @@ const entries = computed(() =>
     }))
     .map((entry) => ({
       ...entry,
-      complete: entry.missing === null,
-      nameplate:
-        entry.missing === null ? completeNameplate(entry.my.name) : MISSING_PROMPTS[entry.missing],
+      complete: isRecordComplete(entry.my),
+      nameplate: isRecordComplete(entry.my)
+        ? completeNameplate(entry.my.name)
+        : MISSING_PROMPTS[entry.missing],
     }))
     .filter((entry) => entry.fish)
 )
