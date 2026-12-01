@@ -3,6 +3,7 @@
        對話出現時（prompting）「？」隱藏、來源小字改由上層放在對話上方。
        點網袋發出 open-net、點圖鑑發出 open-collection、點「？」發出 open-help；說明視窗的「關閉」或 Esc 發出 close-help。
        #296 網袋左邊是聲音開關（設計稿 A 版）：關＝白底喇叭加斜線、開＝重點色底喇叭有聲波，點了發出 toggle-sound。
+       全畫面視窗（記錄、網袋、圖鑑、說明）開著時開關被遮住：Tab 走不到、按了不切換。
        AC 5：角標數字改變時跳一下（網袋同時晃一下）；flight 換新的一次時，照片從 flight.from 飛向網袋圖示，到達（或不能飛）時發出 flight-end -->
   <div class="pointer-events-none absolute inset-0">
     <div class="pointer-events-auto absolute right-3 top-3 flex gap-3">
@@ -12,8 +13,10 @@
         data-island-sound
         :aria-label="soundOn ? '聲音，開' : '聲音，關'"
         :aria-pressed="soundOn ? 'true' : 'false'"
+        :inert="soundCovered || null"
+        :tabindex="soundCovered ? -1 : null"
         :class="[iconShape, soundOn ? 'bg-island-accent text-white' : 'bg-white text-island-muted']"
-        @click="emit('toggle-sound')"
+        @click="soundCovered || emit('toggle-sound')"
       >
         <svg viewBox="0 0 48 48" aria-hidden="true" class="h-10 w-10" fill="none">
           <path d="M10 19 H17 L26 11 V37 L17 29 H10 Z" fill="currentColor" />
@@ -267,6 +270,8 @@ const props = defineProps({
   characterId: { type: Number, default: null },
   // #296 聲音開著嗎
   soundOn: { type: Boolean, default: false },
+  // #296 全畫面視窗開著，聲音開關被遮住
+  soundCovered: { type: Boolean, default: false },
 })
 const emit = defineEmits([
   'open-net',

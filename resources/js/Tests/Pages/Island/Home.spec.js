@@ -6076,6 +6076,18 @@ describe('Island/Home 地圖頁', () => {
       await holdBait()
       await pressSpace()
     }
+    /** 這台裝置先前選了「開」：開過一次再離開首頁，清掉播放器紀錄 */
+    const rememberOn = async () => {
+      const first = await mountPage()
+      await toggleSound(first)
+      first.unmount()
+      mounted.splice(mounted.indexOf(first), 1)
+      created.length = 0
+    }
+    const firstInteraction = async (name = 'pointerdown') => {
+      window.dispatchEvent(new Event(name))
+      await flushPromises()
+    }
     const setHidden = (hidden) => {
       Object.defineProperty(document, 'hidden', { configurable: true, get: () => hidden })
       document.dispatchEvent(new Event('visibilitychange'))
@@ -6282,6 +6294,7 @@ describe('Island/Home 地圖頁', () => {
 
         const again = await mountPage()
         expect(soundButton(again).attributes('aria-label')).toBe('聲音，開')
+        await firstInteraction()
         expect(waves().paused).toBe(false)
 
         await toggleSound(again)
@@ -6294,28 +6307,53 @@ describe('Island/Home 地圖頁', () => {
         expect(created).toEqual([])
       })
 
-      it('選「開」後回來、瀏覽器還不讓出聲：顯示「開」，第一次點畫面或按鍵後海浪開始', async () => {
-        const first = await mountPage()
-        await toggleSound(first)
-        first.unmount()
-        mounted.splice(mounted.indexOf(first), 1)
-        created.length = 0
-        const blocked = Object.assign(new Error('blocked'), { name: 'NotAllowedError' })
-        playResult = () => Promise.reject(blocked)
-        vi.spyOn(console, 'warn').mockImplementation(() => {})
+      it('選「開」後回來：顯示「開」，即使瀏覽器允許自動播放，也等第一次點畫面才播海浪（review 第 1 項）', async () => {
+        await rememberOn()
 
         const wrapper = await mountPage()
         expect(soundButton(wrapper).attributes('aria-label')).toBe('聲音，開')
+        expect(waves()?.plays ?? 0).toBe(0)
+
+        await firstInteraction()
+        expect(waves().plays).toBe(1)
+        expect(waves().paused).toBe(false)
+
+        await firstInteraction()
+        expect(waves().plays).toBe(1)
+      })
+
+      it('選「開」後回來：按鍵也算第一次互動', async () => {
+        await rememberOn()
+        await mountPage()
+
+        await firstInteraction('keydown')
+
+        expect(waves().plays).toBe(1)
+      })
+
+      it('選「開」後回來、還沒互動就切到背景再切回來：仍然不播', async () => {
+        await rememberOn()
+        await mountPage()
+
+        setHidden(true)
+        setHidden(false)
+        await flushPromises()
+
+        expect(waves()?.plays ?? 0).toBe(0)
+      })
+
+      it('互動後瀏覽器仍拒絕播放：等下一次互動再試', async () => {
+        await rememberOn()
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        const blocked = Object.assign(new Error('blocked'), { name: 'NotAllowedError' })
+        playResult = () => Promise.reject(blocked)
+        await mountPage()
+
+        await firstInteraction()
         expect(waves().plays).toBe(1)
 
         playResult = () => Promise.resolve()
-        window.dispatchEvent(new Event('pointerdown'))
-        await flushPromises()
-        expect(waves().plays).toBe(2)
-        expect(waves().paused).toBe(false)
-
-        window.dispatchEvent(new Event('pointerdown'))
-        await flushPromises()
+        await firstInteraction()
         expect(waves().plays).toBe(2)
       })
 
@@ -6377,6 +6415,25 @@ describe('Island/Home 地圖頁', () => {
         expect(waves().paused).toBe(true)
       })
 
+      it('離開首頁後才回來的播放拒絕：之後在別的頁面點畫面也不重播海浪（review 第 3 項）', async () => {
+        vi.spyOn(console, 'warn').mockImplementation(() => {})
+        let rejectLate
+        playResult = () => new Promise((resolve, reject) => (rejectLate = reject))
+        const wrapper = await mountPage()
+        await toggleSound(wrapper)
+        expect(waves().plays).toBe(1)
+
+        wrapper.unmount()
+        mounted.splice(mounted.indexOf(wrapper), 1)
+        rejectLate(Object.assign(new Error('blocked'), { name: 'NotAllowedError' }))
+        await flushPromises()
+        playResult = () => Promise.resolve()
+        await firstInteraction()
+
+        expect(waves().plays).toBe(1)
+        expect(waves().paused).toBe(true)
+      })
+
       it('離開魚島首頁：海浪停', async () => {
         const wrapper = await mountPage()
         await toggleSound(wrapper)
@@ -6433,6 +6490,58 @@ describe('Island/Home 地圖頁', () => {
         expect(event.defaultPrevented).toBe(false)
         expect(scene.cast).not.toHaveBeenCalled()
         expect(dialog(wrapper).exists()).toBe(false)
+      })
+
+      describe('全畫面視窗開著時開關被遮住：Tab 走不到、按了不切換（review 第 2 項）', () => {
+        const IN_COLLECTION = { collection: [{ fish_id: 1, number: 1, my: {} }] }
+        const expectCovered = async (wrapper) => {
+          const button = soundButton(wrapper)
+          expect(button.attributes('inert')).toBeDefined()
+          expect(button.attributes('tabindex')).toBe('-1')
+          await toggleSound(wrapper)
+          expect(button.attributes('aria-label')).toBe('聲音，關')
+          expect(created).toEqual([])
+        }
+        const expectUncovered = (wrapper) => {
+          expect(soundButton(wrapper).attributes('inert')).toBeUndefined()
+          expect(soundButton(wrapper).attributes('tabindex')).toBeUndefined()
+        }
+
+        it('網袋', async () => {
+          const wrapper = await mountPage()
+          await wrapper.get('[data-testid="open-net"]').trigger('click')
+          await expectCovered(wrapper)
+        })
+
+        it('圖鑑', async () => {
+          const wrapper = await mountPage()
+          await wrapper.get('[data-testid="open-collection"]').trigger('click')
+          await expectCovered(wrapper)
+        })
+
+        it('說明；關掉後又按得到', async () => {
+          const wrapper = await mountPage()
+          await wrapper.get('[data-testid="open-help"]').trigger('click')
+          await expectCovered(wrapper)
+
+          await wrapper
+            .get('[data-testid="help-dialog"]')
+            .findAll('button')
+            .find((button) => button.text() === '關閉')
+            .trigger('click')
+          expectUncovered(wrapper)
+        })
+
+        it('記錄', async () => {
+          const wrapper = await mountPage(IN_COLLECTION)
+          await editFromCollection(wrapper, 0)
+          expect(wrapper.find('[data-testid="record-panel"]').exists()).toBe(true)
+          await expectCovered(wrapper)
+        })
+
+        it('沒有視窗時按得到', async () => {
+          expectUncovered(await mountPage())
+        })
       })
 
       it('家人對話框開著時開關仍按得到；切換後焦點留在開關', async () => {

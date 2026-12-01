@@ -98,6 +98,7 @@
         :is-guest="character.is_guest"
         :character-id="character_id"
         :sound-on="sound.enabled.value"
+        :sound-covered="recordTarget !== null || overlay !== null"
         @toggle-sound="sound.toggle"
         @open-net="overlay = 'net'"
         @open-collection="openCollection(null)"

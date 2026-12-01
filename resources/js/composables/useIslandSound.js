@@ -1,7 +1,8 @@
 import { onBeforeUnmount, onMounted, ref } from 'vue'
 
 // #296 魚島的聲音：預設關，玩家打開才出聲並記在這台裝置。關著時不建立播放器，也就不下載聲音檔。
-// 海浪循環播放、分頁在背景時停；瀏覽器還不讓出聲（重新整理後還沒點過畫面）時，等第一次點畫面或按鍵再播。
+// 海浪循環播放、分頁在背景時停；選過「開」的玩家回來時，等這一頁第一次點畫面或按鍵才播（瀏覽器仍拒絕就等下一次）。
+// 離開首頁後，還沒回來的播放結果不再重掛等待、不再播。
 // 播放失敗不打斷遊戲，只在主控台留一行警告。
 const SOUND_STORAGE_KEY = 'island.sound'
 const STORED_ON = 'on'
@@ -49,6 +50,10 @@ export function useIslandSound() {
   let ambient = null
   let effects = null
   let waitingForUnlock = false
+  // 玩家在這一頁點過畫面、按過鍵或按過開關（之後才能播海浪）
+  let interacted = false
+  // 首頁還在（卸載後為 false）
+  let active = true
 
   function ensureLoaded() {
     if (ambient) return
@@ -69,16 +74,24 @@ export function useIslandSound() {
     UNLOCK_EVENTS.forEach((name) => window.addEventListener(name, retryAmbient))
   }
   function retryAmbient() {
+    interacted = true
     stopWaitingForUnlock()
     startAmbient()
   }
 
   function startAmbient() {
-    if (!enabled.value || document.hidden) return
+    if (!active || !enabled.value || document.hidden) return
+    if (!interacted) {
+      waitForUnlock()
+      return
+    }
     ensureLoaded()
     ambient.play().catch((error) => {
+      if (!active) return
       warn('海浪播不出來', error)
-      if (error?.name === 'NotAllowedError') waitForUnlock()
+      if (error?.name !== 'NotAllowedError') return
+      interacted = false
+      waitForUnlock()
     })
   }
   function stopAmbient() {
@@ -96,6 +109,7 @@ export function useIslandSound() {
   }
 
   function toggle() {
+    interacted = true
     enabled.value = !enabled.value
     saveChoice(enabled.value)
     if (enabled.value) startAmbient()
@@ -112,6 +126,7 @@ export function useIslandSound() {
     startAmbient()
   })
   onBeforeUnmount(() => {
+    active = false
     document.removeEventListener('visibilitychange', followVisibility)
     stopAmbient()
   })
