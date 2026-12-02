@@ -150,6 +150,7 @@
     aria-labelledby="island-help-title"
     class="fixed inset-0 z-30 flex items-end justify-center bg-black/40 p-3 min-[801px]:items-center"
     @keydown.esc="onHelpEscape"
+    @keydown="trapTab"
   >
     <div class="max-h-full w-full max-w-xl overflow-y-auto rounded-island bg-island-sea p-4">
       <div class="flex items-center justify-between gap-3">
@@ -245,6 +246,7 @@
 <script setup>
 import { router } from '@inertiajs/vue3'
 import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { rememberFocus, trapTab } from '@/composables/useDialogFocus'
 import IslandNetIcon from '@/Components/Island/IslandNetIcon.vue'
 import {
   ISLAND_USAGE_NOTICE,
@@ -408,12 +410,19 @@ onMounted(() => {
 })
 onBeforeUnmount(() => leaveListeners.forEach((stop) => stop()))
 
-// 說明視窗打開時焦點移到「關閉」（同圖鑑）
+// 說明視窗打開時焦點移到「關閉」（同圖鑑）；#296 規格修訂 1：Tab 在視窗裡循環、關掉後焦點回到「？」
 const helpClose = ref(null)
+let restoreHelpFocus = null
 watch(
   () => props.helpOpen,
   async (open) => {
-    if (!open) return
+    if (!open) {
+      await nextTick()
+      restoreHelpFocus?.()
+      restoreHelpFocus = null
+      return
+    }
+    restoreHelpFocus = rememberFocus()
     await nextTick()
     helpClose.value?.focus()
   }

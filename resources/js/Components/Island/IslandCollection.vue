@@ -10,6 +10,7 @@
     aria-labelledby="island-collection-title"
     class="fixed inset-0 z-30 flex items-end justify-center bg-black/40 p-3 min-[801px]:items-center"
     @keydown.esc="onEscape"
+    @keydown="trapTab"
   >
     <div
       class="flex max-h-full w-full max-w-xl flex-col overflow-hidden rounded-island bg-island-sea"
@@ -88,6 +89,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { useDialogFocus } from '@/composables/useDialogFocus'
 import { islandTribeLabel } from '@/constants/island'
 import IslandCollectionDetail, {
   LABELS,
@@ -114,6 +116,8 @@ const props = defineProps({
 const emit = defineEmits(['close', 'edit'])
 
 const closeButton = ref(null)
+// #296 規格修訂 1：Tab 在視窗裡循環、關掉後焦點回到圖鑑按鈕
+const { trapTab } = useDialogFocus()
 const gridScroller = ref(null)
 
 const QUESTION_KEYS = Object.keys(LABELS)

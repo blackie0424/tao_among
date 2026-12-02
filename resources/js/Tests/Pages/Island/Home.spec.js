@@ -6544,6 +6544,114 @@ describe('Island/Home 地圖頁', () => {
         })
       })
 
+      describe('規格修訂 1：全畫面視窗打開時焦點留在視窗裡、關掉後回到原來的按鈕', () => {
+        const IN_COLLECTION = { collection: [{ fish_id: 1, number: 1, my: {} }] }
+        const FOCUSABLE =
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        const tabStops = (root) =>
+          [...root.element.querySelectorAll(FOCUSABLE)].filter(
+            (el) => !el.closest('[style*="display: none"]')
+          )
+        const pressTab = async (shiftKey = false) => {
+          const event = new KeyboardEvent('keydown', {
+            key: 'Tab',
+            shiftKey,
+            bubbles: true,
+            cancelable: true,
+          })
+          document.activeElement.dispatchEvent(event)
+          await flushPromises()
+          return event
+        }
+        /** 最後一個按 Tab 回第一個、第一個按 Shift+Tab 到最後一個（只有一個時停在原地）；中間的照瀏覽器原本的行為 */
+        const expectTrapped = async (root) => {
+          const stops = tabStops(root)
+          expect(stops.length).toBeGreaterThan(0)
+
+          stops.at(-1).focus()
+          expect((await pressTab()).defaultPrevented).toBe(true)
+          expect(document.activeElement).toBe(stops[0])
+
+          stops[0].focus()
+          expect((await pressTab(true)).defaultPrevented).toBe(true)
+          expect(document.activeElement).toBe(stops.at(-1))
+
+          if (stops.length > 2) {
+            stops[0].focus()
+            expect((await pressTab()).defaultPrevented).toBe(false)
+          }
+        }
+        const closeBy = (root, label) =>
+          root
+            .findAll('button')
+            .find((button) => accessibleName(button) === label)
+            .trigger('click')
+        const openFromButton = async (wrapper, testid) => {
+          const button = wrapper.get(`[data-testid="${testid}"]`)
+          button.element.focus()
+          await button.trigger('click')
+          await flushPromises()
+          return button
+        }
+
+        it('網袋：Tab 在視窗裡循環；關掉後焦點回到網袋按鈕', async () => {
+          const wrapper = await mountPage()
+          const opener = await openFromButton(wrapper, 'open-net')
+
+          await expectTrapped(wrapper.get('[data-testid="net-dialog"]'))
+
+          await closeBy(wrapper.get('[data-testid="net-dialog"]'), '關閉')
+          await flushPromises()
+          expect(document.activeElement).toBe(opener.element)
+        })
+
+        it('圖鑑：Tab 在視窗裡循環；關掉後焦點回到圖鑑按鈕', async () => {
+          const wrapper = await mountPage(IN_COLLECTION)
+          const opener = await openFromButton(wrapper, 'open-collection')
+
+          await expectTrapped(wrapper.get('[data-testid="collection"]'))
+
+          await closeBy(wrapper.get('[data-testid="collection"]'), '關閉')
+          await flushPromises()
+          expect(document.activeElement).toBe(opener.element)
+        })
+
+        it('說明：Tab 在視窗裡循環；關掉後焦點回到「？」', async () => {
+          const wrapper = await mountPage()
+          const opener = await openFromButton(wrapper, 'open-help')
+
+          await expectTrapped(wrapper.get('[data-testid="help-dialog"]'))
+
+          await closeBy(wrapper.get('[data-testid="help-dialog"]'), '關閉')
+          await flushPromises()
+          expect(document.activeElement).toBe(opener.element)
+        })
+
+        it('記錄：Tab 在視窗裡循環；從圖鑑打開的關掉後回到圖鑑裡', async () => {
+          const wrapper = await mountPage(IN_COLLECTION)
+          await editFromCollection(wrapper, 0)
+          const options = inertia.reload.mock.calls.at(-1)[0]
+          await wrapper.setProps({
+            record_questions: [
+              { key: 'name', options: ['魚K', 'kakan'], my_answer: null },
+              { key: 'food_category', options: ['oyod', 'rahet'], my_answer: null },
+              { key: 'processing_method', options: ['去魚鱗', '我不知道'], my_answer: null },
+            ],
+          })
+          options.onSuccess?.()
+          options.onFinish?.()
+          await flushPromises()
+
+          await expectTrapped(wrapper.get('[data-testid="record-panel"]'))
+
+          await closeBy(wrapper.get('[data-testid="record-panel"]'), '關閉')
+          await flushPromises()
+          expect(
+            wrapper.get('[data-testid="collection"]').element.contains(document.activeElement)
+          ).toBe(true)
+        })
+      })
+
       it('家人對話框開著時開關仍按得到；切換後焦點留在開關', async () => {
         const wrapper = await mountPage()
         await reachBeach('iratay')

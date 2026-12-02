@@ -10,6 +10,7 @@
     aria-labelledby="island-record-title"
     class="fixed inset-0 z-40 flex items-end justify-center bg-black/40 p-3 min-[801px]:items-center"
     @keydown.esc="close"
+    @keydown="trapTab"
   >
     <div class="max-h-full w-full max-w-xl overflow-y-auto rounded-island bg-island-sea p-4">
       <!-- 由上往下：照片拼圖 → 進度列 → 問句（AC 1）；「✕」在右上 -->
@@ -98,6 +99,7 @@
 
 <script setup>
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { useDialogFocus } from '@/composables/useDialogFocus'
 import { useForm } from '@inertiajs/vue3'
 import IslandAnswerOptions from '@/Components/Island/IslandAnswerOptions.vue'
 import IslandPuzzlePhoto, { hasAnswer } from '@/Components/Island/IslandPuzzlePhoto.vue'
@@ -120,6 +122,8 @@ const props = defineProps({
 })
 // saved：一題送出成功（#296 播寫進筆記）
 const emit = defineEmits(['close', 'retry', 'saved'])
+// #296 規格修訂 1：Tab 在視窗裡循環、關掉後焦點回到打開它的按鈕
+const { trapTab } = useDialogFocus()
 
 const LABELS = { name: '叫法', food_category: '分類', processing_method: '處理' }
 const PROMPTS = {
