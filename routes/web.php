@@ -67,6 +67,7 @@ Route::middleware(EnsureIslandCharacter::class)->group(function () {
     Route::get('/island/tribes/{tribe}/spots/{spot}/talk', [IslandController::class, 'talk'])->name('island.talk');
     Route::get('/island/tribes/{tribe}/fish/{id}', [IslandResponseController::class, 'show'])->whereNumber('id')->name('island.fish');
     Route::post('/island/tribes/{tribe}/fish/{id}/answers', [IslandResponseController::class, 'store'])->middleware('throttle:island-response')->whereNumber('id')->name('island.fish.answers.store');
+    Route::get('/island/tribes/{tribe}/fish/{id}/family', [IslandController::class, 'family'])->middleware('throttle:island-response')->whereNumber('id')->name('island.family');
     Route::post('/island/collection/{fish}', [IslandCollectionController::class, 'store'])->middleware('throttle:island-response')->whereNumber('fish')->name('island.collection.store');
     Route::post('/island/net/{fish}', [IslandNetController::class, 'store'])->middleware('throttle:island-response')->whereNumber('fish')->name('island.net.store');
     Route::delete('/island/net/{fish}', [IslandNetController::class, 'destroy'])->middleware('throttle:island-response')->whereNumber('fish')->name('island.net.destroy');

@@ -7,11 +7,15 @@ use App\Http\Middleware\EnsureIslandCharacter;
 use App\Models\Fish;
 use App\Models\FishTribeResponse;
 use App\Models\IslandCharacter;
+use App\Models\IslandCollectedFish;
+use App\Models\TribalClassification;
+use App\Support\IslandFamilyKnowledge;
 use App\Support\IslandNpcSpeech;
 use App\Support\IslandSpot;
 use App\Support\SessionLogout;
 use Illuminate\Contracts\Pagination\LengthAwarePaginator;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
@@ -57,8 +61,8 @@ class IslandController extends Controller
     /**
      * 3D 魚島的對話（#216）：打開 /island 時一次給。
      * island_fish：每條魚一次（編號、照片、魚名、各部落結果人數，給細節視窗）；
-     * fish_speech（#232）：每個部落每條魚家人說的話與有沒有說法，依部落、魚編號查（拿著魚問家人時用；
-     * 取代 #216 依地點分組的 spot_fish——對話改成問玩家自己的魚，不再列這個地點的魚）。
+     * fish_speech（#232）：每個部落每條魚有沒有說法（給「誰說的？」），依部落、魚編號查；
+     * 家人說的話（#285 起含田調）問家人時才由 family 給那一條魚。
      */
     private function householdFishProps(): array
     {
@@ -69,10 +73,7 @@ class IslandController extends Controller
             $fishSpeech[$tribe] = [];
             foreach ($fishes as $fish) {
                 [$categories, $methods] = $this->majorities($counts[$fish->id] ?? null, $tribe);
-                $fishSpeech[$tribe][$fish->id] = [
-                    'speech' => IslandNpcSpeech::say($this->displayName($fish->name), $tribe, $categories, $methods, null, false),
-                    'has_detail' => $categories !== [] || $methods !== [],
-                ];
+                $fishSpeech[$tribe][$fish->id] = ['has_detail' => $categories !== [] || $methods !== []];
             }
         }
 
@@ -85,6 +86,29 @@ class IslandController extends Controller
             ])->values(),
             'fish_speech' => $fishSpeech,
         ];
+    }
+
+    /**
+     * #285 問家人：這條魚在這個部落的回答，田調→玩家多數→回家問老人家（見 IslandFamilyKnowledge）。
+     * 只給圖鑑裡的魚；魚不存在、已軟刪除（即使還在圖鑑）、不在圖鑑、部落不在清單裡都是 404。只讀田調的分類與處理方式。
+     */
+    public function family(Request $request, string $tribe, int $id): JsonResponse
+    {
+        abort_unless(in_array($tribe, config('fish_options.tribes'), true), 404);
+        $fish = Fish::findOrFail($id);
+        $character = $this->characterOf($request);
+        abort_unless(IslandCollectedFish::where('island_character_id', $character->id)->where('fish_id', $fish->id)->exists(), 404);
+
+        $field = TribalClassification::where('fish_id', $fish->id)->where('tribe', $tribe)->first();
+        [$categories, $methods] = $this->majorities(FishTribeResponse::islandResultCounts([$fish->id])[$fish->id] ?? null, $tribe);
+
+        return response()->json(IslandFamilyKnowledge::answer(
+            $this->displayName($fish->name),
+            $tribe,
+            ['food_category' => $field?->food_category, 'processing_method' => $field?->processing_method],
+            $categories,
+            $methods,
+        ));
     }
 
     /**
