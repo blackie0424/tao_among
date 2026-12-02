@@ -762,10 +762,11 @@ describe('Island/Home 地圖頁', () => {
       expect(photos(wrapper)).toHaveLength(2)
     })
 
-    it('每一步句子右下角都有提示：有魚的 ③、⑤ 與沒有魚的 ② 也有（電腦「按空白鍵」）', async () => {
+    it('句子右下角的提示：③ 選魚不顯示（#293）；⑤ 與沒有魚的 ② 照舊有（電腦「按空白鍵」）', async () => {
       const hint = (wrapper) => dialog(wrapper).get('[data-testid="next-hint"]').text()
       const wrapper = await openToPhotos()
-      expect(hint(wrapper)).toBe('按空白鍵')
+      // #293 ③ 選魚要點照片才往下：不顯示提示
+      expect(dialog(wrapper).find('[data-testid="next-hint"]').exists()).toBe(false)
 
       await pick(wrapper, 0)
       expect(npcLine(wrapper)).toBe(SPEECH_A_IRATAY)
@@ -782,11 +783,11 @@ describe('Island/Home 地圖頁', () => {
       expect(hint(wrapper)).toBe('按空白鍵')
     })
 
-    it('觸控裝置：③、⑤ 與沒有魚的 ② 的提示寫「點一下」', async () => {
+    it('觸控裝置：⑤ 與沒有魚的 ② 的提示寫「點一下」，③ 選魚不顯示（#293）', async () => {
       mockTouch(true)
       const hint = (wrapper) => dialog(wrapper).get('[data-testid="next-hint"]').text()
       const wrapper = await openToPhotos()
-      expect(hint(wrapper)).toBe('點一下')
+      expect(dialog(wrapper).find('[data-testid="next-hint"]').exists()).toBe(false)
 
       await pick(wrapper, 0)
       expect(hint(wrapper)).toBe('點一下')
@@ -1452,6 +1453,26 @@ describe('Island/Home 地圖頁', () => {
       expect(buttonTexts(wrapper)).toEqual(['帶回去', '放回海裡'])
     })
 
+    it('#293「這條要帶回去嗎？」：點對話框空白處、按空白鍵不關對話框、不顯示提示，按「放回海裡」才往下', async () => {
+      fixRandom(0)
+      const wrapper = await mountPage()
+      await reachBeach('iratay')
+      await catchAndAsk()
+      await finishTyping()
+
+      expect(dialog(wrapper).find('[data-testid="next-hint"]').exists()).toBe(false)
+      await clickDialog(wrapper)
+      document.activeElement?.blur?.()
+      await pressSpace()
+      expect(dialog(wrapper).exists()).toBe(true)
+      expect(playerLine(wrapper)).toBe('這條要帶回去嗎？')
+      expect(buttonTexts(wrapper)).toEqual(['帶回去', '放回海裡'])
+
+      await beachButton(wrapper, '放回海裡').trigger('click')
+      await flushPromises()
+      expect(playerLine(wrapper)).not.toBe('這條要帶回去嗎？')
+    })
+
     it('#247 照片出現時寫入圖鑑：送 POST /island/collection/{fish}、只重新取圖鑑；不存瀏覽器、不寫網袋（AC 1、5）', async () => {
       fixRandom(0)
       await mountPage()
@@ -1612,7 +1633,9 @@ describe('Island/Home 地圖頁', () => {
       await castAndCatch()
       const first = inertia.post.mock.calls.at(-1)[2]
       await pressSpace()
-      await pressSpace()
+      // #293 「這條要帶回去嗎？」不再按空白鍵關掉：離開水邊再回來
+      await reachBeach(null)
+      await reachBeach('iratay')
 
       random.mockReturnValue(0.99)
       await castAndCatch()
@@ -1761,7 +1784,9 @@ describe('Island/Home 地圖頁', () => {
       await reachBeach('iratay')
       await catchAndAsk()
 
-      await pressSpace()
+      // #293 「這條要帶回去嗎？」不再按空白鍵關掉：離開水邊再回來
+      await reachBeach(null)
+      await reachBeach('iratay')
       expect(dialog(wrapper).exists()).toBe(false)
 
       random.mockReturnValue(0.99)
@@ -2045,7 +2070,9 @@ describe('Island/Home 地圖頁', () => {
       await wrapper.setProps({ net: [2, 14, 1] })
       expect((await netArea(wrapper)).text()).toContain('網袋 3 / 3')
       await closeNet(wrapper)
-      await pressSpace()
+      // #293 「這條要帶回去嗎？」不再按空白鍵關掉：離開水邊再回來
+      await reachBeach(null)
+      await reachBeach('iratay')
       expect(
         prompt(wrapper).get('[data-testid="cast-button"]').attributes('disabled')
       ).toBeDefined()
@@ -2174,7 +2201,9 @@ describe('Island/Home 地圖頁', () => {
       expect((await netArea(wrapper)).text()).not.toContain('網袋是空的')
       await closeNet(wrapper)
 
-      await pressSpace()
+      // #293 「這條要帶回去嗎？」不再按空白鍵關掉：離開水邊再回來
+      await reachBeach(null)
+      await reachBeach('iratay')
       expect(dialog(wrapper).exists()).toBe(false)
       await holdBait()
       expect(
@@ -4535,6 +4564,14 @@ describe('Island/Home 地圖頁', () => {
         expect(npcLine(wrapper)).toBe(WRITE_LINE)
         expect(inertia.reload).not.toHaveBeenCalled()
         expect(deletes()).toHaveLength(0)
+      })
+
+      it('#293 這一步右下角不顯示「按空白鍵」提示', async () => {
+        const wrapper = await askPartly()
+        await finishTyping()
+
+        expect(npcLine(wrapper)).toBe(WRITE_LINE)
+        expect(dialog(wrapper).find('[data-testid="next-hint"]').exists()).toBe(false)
       })
 
       it('這一步檢查中、記錄視窗開著時、讀不到記錄時點空白處或按空白鍵：不再取、不關掉對話框', async () => {
