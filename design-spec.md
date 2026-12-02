@@ -77,7 +77,7 @@
 - 關：白底，喇叭加斜線（次要字色 `text-island-muted`）；報讀念「聲音，關」。
 - 開：重點色底（`bg-island-accent`），白色喇叭有兩道聲波；報讀念「聲音，開」。按鈕的按下狀態（`aria-pressed`）跟著開關。
 - 預設關；選擇存在這台裝置（localStorage `island.sound`）。
-- 背景聲跟著位置換（規格修訂 2）：港灣的釣點格是海浪（`waves.mp3`），部落裡是風聲加遠處鳥叫（`village.mp3`）；同時只有一條。
+- 背景聲跟著位置換（規格修訂 2）：港灣的釣點格是海浪（`waves.mp3`），部落裡是風聲加遠處鳥叫（`village.mp3`）；換位置時交叉淡入淡出約 2 秒，換過一次後 2 秒內不再換，淡完只剩一條（規格修訂 3）。背景聲經 Web Audio 調音量（iPhone 不能用 `audio.volume`），沒有 Web Audio 時直接切換。
 - 聲音檔與授權：`public/island3d/sounds/`、`License.txt`。
 
 ### 文字

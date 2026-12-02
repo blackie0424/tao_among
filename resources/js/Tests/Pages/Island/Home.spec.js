@@ -6057,6 +6057,60 @@ describe('Island/Home 地圖頁', () => {
         this.paused = true
       }
     }
+    // #296 規格修訂 3：背景聲經 Web Audio 的音量節點（GainNode）調音量與淡入淡出；換成假的，記下每個播放器最後要到的音量
+    const gains = new Map()
+    class FakeGain {
+      constructor() {
+        const param = {
+          value: 1,
+          target: null,
+          setValueAtTime: (value) => {
+            param.value = value
+            param.target = null
+          },
+          linearRampToValueAtTime: (value) => {
+            param.target = value
+          },
+          cancelScheduledValues: () => {
+            param.target = null
+          },
+        }
+        this.gain = param
+      }
+      connect(node) {
+        return node
+      }
+    }
+    class FakeAudioContext {
+      constructor() {
+        this.currentTime = 0
+        this.destination = {}
+      }
+      createGain() {
+        return new FakeGain()
+      }
+      createMediaElementSource(audio) {
+        return {
+          connect: (gain) => {
+            gains.set(audio, gain)
+            return gain
+          },
+        }
+      }
+      resume() {
+        return Promise.resolve()
+      }
+    }
+    /** 背景聲最後要到的音量（淡入淡出的終點；沒有在淡就是現在的音量） */
+    const levelOf = (audio) => {
+      const param = gains.get(audio).gain
+      return param.target ?? param.value
+    }
+    const FADE_MS = 2000
+    const passMs = async (ms) => {
+      vi.advanceTimersByTime(ms)
+      await flushPromises()
+    }
     const fileOf = (audio) => audio.src.split('/').pop()
     const audioOf = (file) => created.find((audio) => fileOf(audio) === file)
     const playsOf = (file) => audioOf(file)?.plays ?? 0
@@ -6101,8 +6155,13 @@ describe('Island/Home 地圖頁', () => {
 
     beforeEach(() => {
       created.length = 0
+      gains.clear()
       playResult = () => Promise.resolve()
+      // 外層只換了 setInterval；淡出後停止、換位置冷卻用 setTimeout，重新換一次（同時保留 setInterval）
+      vi.useRealTimers()
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] })
       vi.stubGlobal('Audio', FakeAudio)
+      vi.stubGlobal('AudioContext', FakeAudioContext)
       vi.spyOn(Math, 'random').mockReturnValue(0)
     })
     afterEach(() => {
@@ -6138,7 +6197,8 @@ describe('Island/Home 地圖頁', () => {
         expect(soundButton(wrapper).attributes('aria-pressed')).toBe('true')
         expect(ambient().loop).toBe(true)
         expect(ambient().paused).toBe(false)
-        expect(ambient().volume).toBeLessThan(audioOf('cast.mp3').volume)
+        expect(levelOf(ambient())).toBeGreaterThan(0)
+        expect(levelOf(ambient())).toBeLessThan(audioOf('cast.mp3').volume)
 
         await toggleSound(wrapper)
         expect(soundButton(wrapper).attributes('aria-label')).toBe('聲音，關')
@@ -6171,21 +6231,74 @@ describe('Island/Home 地圖頁', () => {
     })
 
     describe('AC 2 規格修訂 2：背景聲跟著位置換', () => {
-      it('部落裡播風聲（village）；走進釣點格換成海浪，離開換回來，同時只有一條', async () => {
+      it('部落裡播風聲（village）；走進釣點格交叉淡入淡出換成海浪，淡完只剩一條（規格修訂 3）', async () => {
         const wrapper = await mountPage()
         await toggleSound(wrapper)
         expect(ambient().loop).toBe(true)
         expect(ambient().paused).toBe(false)
         expect(waves()).toBeUndefined()
+        const volume = levelOf(ambient())
 
         await enterFishingSpot(0)
         expect(waves().loop).toBe(true)
         expect(waves().paused).toBe(false)
+        expect(levelOf(waves())).toBe(volume)
+        expect(levelOf(ambient())).toBe(0)
+        expect(ambient().paused).toBe(false)
+
+        await passMs(FADE_MS)
         expect(ambient().paused).toBe(true)
 
         await enterFishingSpot(null)
-        expect(waves().paused).toBe(true)
+        expect(levelOf(ambient())).toBe(volume)
         expect(ambient().paused).toBe(false)
+        expect(levelOf(waves())).toBe(0)
+        await passMs(FADE_MS)
+        expect(waves().paused).toBe(true)
+      })
+
+      it('換過一次後 2 秒內離開：先不換回去，2 秒到了才換（規格修訂 3）', async () => {
+        const wrapper = await mountPage()
+        await toggleSound(wrapper)
+        const volume = levelOf(ambient())
+        await enterFishingSpot(0)
+
+        await passMs(500)
+        await enterFishingSpot(null)
+        expect(levelOf(waves())).toBe(volume)
+        expect(levelOf(ambient())).toBe(0)
+
+        await passMs(FADE_MS - 500)
+        expect(levelOf(ambient())).toBe(volume)
+        expect(levelOf(waves())).toBe(0)
+      })
+
+      it('2 秒內進出好幾次、最後在釣點格裡：不來回換，一直是海浪（規格修訂 3）', async () => {
+        const wrapper = await mountPage()
+        await toggleSound(wrapper)
+        const volume = levelOf(ambient())
+        await enterFishingSpot(0)
+
+        await enterFishingSpot(null)
+        await enterFishingSpot(0)
+        await passMs(FADE_MS)
+
+        expect(levelOf(waves())).toBe(volume)
+        expect(levelOf(ambient())).toBe(0)
+        expect(ambient().paused).toBe(true)
+        expect(ambient().plays).toBe(1)
+      })
+
+      it('瀏覽器沒有 Web Audio：直接切換，背景聲音量比動作聲音小（規格修訂 3）', async () => {
+        vi.stubGlobal('AudioContext', undefined)
+        const wrapper = await mountPage()
+        await toggleSound(wrapper)
+        expect(ambient().volume).toBeLessThan(audioOf('cast.mp3').volume)
+
+        await enterFishingSpot(0)
+
+        expect(ambient().paused).toBe(true)
+        expect(waves().paused).toBe(false)
       })
 
       it('在釣點格裡打開聲音：直接播海浪，不播風聲', async () => {
@@ -6227,6 +6340,7 @@ describe('Island/Home 地圖頁', () => {
         await toggleSound(wrapper)
         playResult = () => Promise.resolve()
         await enterFishingSpot(0)
+        await passMs(FADE_MS)
         await enterFishingSpot(null)
         expect(ambient().plays).toBe(2)
 
