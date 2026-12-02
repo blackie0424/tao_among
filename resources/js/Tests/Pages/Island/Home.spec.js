@@ -6219,6 +6219,28 @@ describe('Island/Home 地圖頁', () => {
         expect(warn).not.toHaveBeenCalled()
       })
 
+      it('部落→釣點→部落後，第一次部落的播放才被拒絕：不影響現在部落的背景聲（review）', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        let rejectFirst
+        playResult = () => new Promise((resolve, reject) => (rejectFirst = reject))
+        const wrapper = await mountPage()
+        await toggleSound(wrapper)
+        playResult = () => Promise.resolve()
+        await enterFishingSpot(0)
+        await enterFishingSpot(null)
+        expect(ambient().plays).toBe(2)
+
+        rejectFirst(Object.assign(new Error('blocked'), { name: 'NotAllowedError' }))
+        await flushPromises()
+        setHidden(true)
+        setHidden(false)
+        await flushPromises()
+
+        expect(ambient().plays).toBe(3)
+        expect(ambient().paused).toBe(false)
+        expect(warn).not.toHaveBeenCalled()
+      })
+
       it('關著時走進釣點格不出聲、不下載', async () => {
         await mountPage()
 

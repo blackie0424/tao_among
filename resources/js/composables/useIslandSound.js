@@ -61,6 +61,8 @@ export function useIslandSound() {
   let interacted = false
   // 首頁還在（卸載後為 false）
   let active = true
+  // 背景聲每次開始或停止加一；播放結果回來時已經不是同一次就不理（換過位置、關掉、離開首頁）
+  let ambientRound = 0
 
   function ensureEffects() {
     if (effects) return
@@ -99,11 +101,11 @@ export function useIslandSound() {
     }
     ensureEffects()
     const at = place
+    const round = ++ambientRound
     ambientOf(at)
       .play()
       .catch((error) => {
-        // 離開首頁或已經換了位置：舊的播放結果不影響現在的背景聲
-        if (!active || at !== place) return
+        if (!active || round !== ambientRound) return
         warn(`背景聲（${at}）播不出來`, error)
         if (error?.name !== 'NotAllowedError') return
         interacted = false
@@ -111,6 +113,7 @@ export function useIslandSound() {
       })
   }
   function stopAmbient() {
+    ambientRound += 1
     stopWaitingForUnlock()
     Object.values(ambients).forEach((audio) => audio.pause())
   }
@@ -118,6 +121,7 @@ export function useIslandSound() {
   /** 換位置（sea 釣點格、village 部落裡）：停掉原本的背景聲，開著時改播新位置的 */
   function setPlace(at) {
     if (at === place) return
+    ambientRound += 1
     ambients[place]?.pause()
     place = at
     startAmbient()
