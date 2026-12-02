@@ -3,6 +3,7 @@
 // 位置都讀 islandMap.js；這個檔只管繪圖。
 import * as THREE from 'three'
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js'
+import { DAYTIME } from './daylight'
 import { landOutline } from './fishingSpots'
 import { ISLAND_DECOR, ISLAND_MAP, roadSegments, tribeHexes } from './islandMap'
 import { PADDY_COLORS, paddyShape } from './paddyShape'
@@ -62,8 +63,8 @@ const LABEL_CORNER = 28
 
 // 顏色沿用魚島的色票（tailwind.config.js 的 island）；公路是沙色；
 // 海邊那一圈是岩岸的灰色（蘭嶼的海邊多是岩岸，不是白沙；也和公路的沙色分得開，#212）
+// 海的顏色跟著時間變（#308），白天的值在 daylight.js
 const COLORS = {
-  sea: '#8fd0e6',
   hex: '#8fd19e',
   land: '#5fae73',
   beach: '#8c9196',
@@ -93,7 +94,7 @@ export function fitModelToFootprint(model, width, depth) {
 }
 
 function buildSea() {
-  const sea = flatMesh(new THREE.CircleGeometry(SEA_RADIUS, SEA_SEGMENTS), COLORS.sea)
+  const sea = flatMesh(new THREE.CircleGeometry(SEA_RADIUS, SEA_SEGMENTS), DAYTIME.sea)
   sea.rotation.x = -Math.PI / 2
   sea.position.y = SEA_LEVEL
   return sea
@@ -479,14 +480,15 @@ export function bobBoats(boats, elapsedSeconds) {
   })
 }
 
-/** 整座島不會動的部分。回傳 { group 要加進場景的東西, boats 船（給 bobBoats 用） } */
+/** 整座島不會動的部分。回傳 { group 要加進場景的東西, boats 船（給 bobBoats 用）, sea 海面（場景依時間改顏色，#308） } */
 export function buildTerrain(loader) {
   const group = new THREE.Group()
   const boats = ISLAND_DECOR.boats.map((boat) => buildBoat(loader, boat))
   const field = islandHeightField()
-  group.add(buildSea(), buildBeach(), buildInland(), buildRoads(), buildFishingGrounds())
+  const sea = buildSea()
+  group.add(sea, buildBeach(), buildInland(), buildRoads(), buildFishingGrounds())
   group.add(buildTerrainMesh(field), buildRivers(islandRiverRuns(field), field))
   group.add(buildPaddies(), ...boats)
   group.add(...ISLAND_MAP.tribes.flatMap(tribeHexes).map(buildHex))
-  return { group, boats }
+  return { group, boats, sea }
 }

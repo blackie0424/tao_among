@@ -26,6 +26,7 @@ import { nameLabelsOf, scaleNameLabels } from './nameLabels'
 import { createAnimals } from './animalMeshes'
 import { createFamily, createUncles } from './familyMeshes'
 import { ACTION_FADE_SECONDS, ACTOR_HEIGHT, placeholderFigure } from './figures'
+import { createDaylightTicker, daylightAt } from './daylight'
 import { createFrameClock } from './frameClock'
 import { ISLAND_DECOR, ISLAND_MAP, WALK_SPEED, nearestHex } from './islandMap'
 import { householdObstacles, spotAt, spotKey } from './households'
@@ -84,10 +85,8 @@ const CAMERA_FAR = 8000
 const WHEEL_LINE_MODE = 1
 const WHEEL_LINE_PIXELS = 33
 
-// destination 是魚島的重點色（tailwind.config.js 的 island.accent）
+// destination 是魚島的重點色（tailwind.config.js 的 island.accent）；天空、海與燈光跟著時間變，在 daylight.js（#308）
 const COLORS = {
-  sky: '#e6f6fa',
-  sea: '#8fd0e6',
   player: '#c2410c',
   destination: '#c2410c',
   rejected: '#4b5563',
@@ -96,9 +95,7 @@ const COLORS = {
 const TAP_RING = { inner: 0.55, outer: 0.85, segments: 32, level: 0.1, opacity: 0.9 }
 const PLAYER_MODEL = '/island3d/characters/character-male-a.glb'
 
-// 燈光
-const SKY_LIGHT_INTENSITY = 1.6
-const SUN_INTENSITY = 1.8
+// 燈光（顏色與強度跟著時間變，見 applyDaylight）
 const SUN_POSITION = { x: 6, y: 12, z: 8 }
 
 const STATS_INTERVAL_MS = 500
@@ -114,11 +111,24 @@ function buildRenderer(container, level) {
   return renderer
 }
 
+/** 半球燈與方向光；顏色與強度由 applyDaylight 設定 */
 function buildLights(scene) {
-  scene.add(new THREE.HemisphereLight('#ffffff', COLORS.sea, SKY_LIGHT_INTENSITY))
-  const sun = new THREE.DirectionalLight('#ffffff', SUN_INTENSITY)
+  const hemisphere = new THREE.HemisphereLight()
+  const sun = new THREE.DirectionalLight()
   sun.position.set(SUN_POSITION.x, SUN_POSITION.y, SUN_POSITION.z)
-  scene.add(sun)
+  scene.add(hemisphere, sun)
+  return { hemisphere, sun }
+}
+
+/** 把某一刻的天色（daylight.js 的 daylightAt）套到天空背景、海面與兩盞燈（#308） */
+function applyDaylight({ scene, lights, sea }, look) {
+  scene.background.set(look.sky)
+  sea.material.color.set(look.sea)
+  lights.hemisphere.color.set(look.hemisphereSky)
+  lights.hemisphere.groundColor.set(look.hemisphereGround)
+  lights.hemisphere.intensity = look.skyLightIntensity
+  lights.sun.color.set(look.sun)
+  lights.sun.intensity = look.sunIntensity
 }
 
 /**
@@ -414,7 +424,7 @@ function trackQuality({ renderer, governor, seaLife, crabs }, reportStats, now, 
 function buildWorld(spots) {
   const loader = createModelLoader()
   const scene = new THREE.Scene()
-  scene.background = new THREE.Color(COLORS.sky)
+  scene.background = new THREE.Color()
   const player = createActor(loader, PLAYER_MODEL, COLORS.player)
   const terrain = buildTerrain(loader)
   const landmarks = buildLandmarks(loader)
@@ -434,7 +444,7 @@ function buildWorld(spots) {
     households: households.children,
     landmarks: landmarks.group.children.filter((child) => child !== landmarks.signs),
   })
-  buildLights(scene)
+  const lights = buildLights(scene)
   scene.add(
     terrain.group,
     landmarks.group,
@@ -454,6 +464,8 @@ function buildWorld(spots) {
   )
   return {
     scene,
+    lights,
+    sea: terrain.sea,
     player,
     family,
     uncles,
@@ -822,11 +834,16 @@ export function createIslandScene(container, options) {
   const unbindInput = bindInput(state, renderer, camera, clock.pause)
   // 寄居蟹重新分配的時間基準（#241 AC 3）：場景建好那一刻起算，不像 clock 會扣掉背景與中斷的時間
   const builtAt = performance.now()
+  // 天色每分鐘重算一次；第一張就套用當下的樣子，從背景回來的第一張也會重算（#308 驗收條件 3）
+  const daylightDue = createDaylightTicker()
 
   renderer.setAnimationLoop((now) => {
     const frame = clock.tick(now, document.hidden)
     if (frame === null) {
       return // 分頁在背景：不移動、不繪圖
+    }
+    if (daylightDue(now)) {
+      applyDaylight(world, daylightAt(new Date()))
     }
     state.sceneSeconds = (now - builtAt) / MS_PER_SECOND
     advanceWorld(world, state, camera, frame, callbacks)
