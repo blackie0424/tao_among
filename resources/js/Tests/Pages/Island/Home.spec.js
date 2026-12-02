@@ -6198,6 +6198,27 @@ describe('Island/Home 地圖頁', () => {
         expect(ambient()?.plays ?? 0).toBe(0)
       })
 
+      it('舊位置的播放晚回來才被拒絕：不影響新位置，切到背景再回來海浪接著播（review）', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        let rejectVillage
+        playResult = () => new Promise((resolve, reject) => (rejectVillage = reject))
+        const wrapper = await mountPage()
+        await toggleSound(wrapper)
+        playResult = () => Promise.resolve()
+        await enterFishingSpot(0)
+        expect(waves().plays).toBe(1)
+
+        rejectVillage(Object.assign(new Error('blocked'), { name: 'NotAllowedError' }))
+        await flushPromises()
+        setHidden(true)
+        setHidden(false)
+        await flushPromises()
+
+        expect(waves().plays).toBe(2)
+        expect(waves().paused).toBe(false)
+        expect(warn).not.toHaveBeenCalled()
+      })
+
       it('關著時走進釣點格不出聲、不下載', async () => {
         await mountPage()
 

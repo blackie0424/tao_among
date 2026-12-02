@@ -98,11 +98,13 @@ export function useIslandSound() {
       return
     }
     ensureEffects()
-    ambientOf(place)
+    const at = place
+    ambientOf(at)
       .play()
       .catch((error) => {
-        if (!active) return
-        warn(`背景聲（${place}）播不出來`, error)
+        // 離開首頁或已經換了位置：舊的播放結果不影響現在的背景聲
+        if (!active || at !== place) return
+        warn(`背景聲（${at}）播不出來`, error)
         if (error?.name !== 'NotAllowedError') return
         interacted = false
         waitForUnlock()
