@@ -6060,7 +6060,13 @@ describe('Island/Home 地圖頁', () => {
     const fileOf = (audio) => audio.src.split('/').pop()
     const audioOf = (file) => created.find((audio) => fileOf(audio) === file)
     const playsOf = (file) => audioOf(file)?.plays ?? 0
+    // 部落裡的背景聲（風聲＋遠處鳥叫）；走進釣點格換成海浪（規格修訂 2）
+    const ambient = () => audioOf('village.mp3')
     const waves = () => audioOf('waves.mp3')
+    const enterFishingSpot = async (index) => {
+      sceneOptions().onFishingSpotChange(index)
+      await flushPromises()
+    }
     const soundButton = (wrapper) => wrapper.get('[data-testid="sound-toggle"]')
     const toggleSound = async (wrapper) => {
       await soundButton(wrapper).trigger('click')
@@ -6124,19 +6130,19 @@ describe('Island/Home 地圖頁', () => {
     })
 
     describe('AC 2 開與關', () => {
-      it('點開關變「開」：海浪循環播放、音量比動作聲音小；再點變「關」，海浪停', async () => {
+      it('點開關變「開」：背景聲循環播放、音量比動作聲音小；再點變「關」，背景聲停', async () => {
         const wrapper = await mountPage()
 
         await toggleSound(wrapper)
         expect(soundButton(wrapper).attributes('aria-label')).toBe('聲音，開')
         expect(soundButton(wrapper).attributes('aria-pressed')).toBe('true')
-        expect(waves().loop).toBe(true)
-        expect(waves().paused).toBe(false)
-        expect(waves().volume).toBeLessThan(audioOf('cast.mp3').volume)
+        expect(ambient().loop).toBe(true)
+        expect(ambient().paused).toBe(false)
+        expect(ambient().volume).toBeLessThan(audioOf('cast.mp3').volume)
 
         await toggleSound(wrapper)
         expect(soundButton(wrapper).attributes('aria-label')).toBe('聲音，關')
-        expect(waves().paused).toBe(true)
+        expect(ambient().paused).toBe(true)
       })
 
       it('關掉之後動作聲音都不播', async () => {
@@ -6152,15 +6158,64 @@ describe('Island/Home 地圖頁', () => {
         expect(playsOf('caught.mp3')).toBe(0)
       })
 
-      it('連點開關：海浪只有一條', async () => {
+      it('連點開關：背景聲只有一條', async () => {
         const wrapper = await mountPage()
 
         await toggleSound(wrapper)
         await toggleSound(wrapper)
         await toggleSound(wrapper)
 
-        expect(created.filter((audio) => fileOf(audio) === 'waves.mp3')).toHaveLength(1)
+        expect(created.filter((audio) => fileOf(audio) === 'village.mp3')).toHaveLength(1)
+        expect(ambient().paused).toBe(false)
+      })
+    })
+
+    describe('AC 2 規格修訂 2：背景聲跟著位置換', () => {
+      it('部落裡播風聲（village）；走進釣點格換成海浪，離開換回來，同時只有一條', async () => {
+        const wrapper = await mountPage()
+        await toggleSound(wrapper)
+        expect(ambient().loop).toBe(true)
+        expect(ambient().paused).toBe(false)
+        expect(waves()).toBeUndefined()
+
+        await enterFishingSpot(0)
+        expect(waves().loop).toBe(true)
         expect(waves().paused).toBe(false)
+        expect(ambient().paused).toBe(true)
+
+        await enterFishingSpot(null)
+        expect(waves().paused).toBe(true)
+        expect(ambient().paused).toBe(false)
+      })
+
+      it('在釣點格裡打開聲音：直接播海浪，不播風聲', async () => {
+        const wrapper = await mountPage()
+        await enterFishingSpot(0)
+
+        await toggleSound(wrapper)
+
+        expect(waves().paused).toBe(false)
+        expect(ambient()?.plays ?? 0).toBe(0)
+      })
+
+      it('關著時走進釣點格不出聲、不下載', async () => {
+        await mountPage()
+
+        await enterFishingSpot(0)
+        await enterFishingSpot(null)
+
+        expect(created).toEqual([])
+      })
+
+      it('關掉聲音：不論在哪裡背景聲都停', async () => {
+        const wrapper = await mountPage()
+        await toggleSound(wrapper)
+        await enterFishingSpot(0)
+
+        await toggleSound(wrapper)
+
+        expect(waves().paused).toBe(true)
+        expect(ambient().paused).toBe(true)
       })
     })
 
@@ -6295,7 +6350,7 @@ describe('Island/Home 地圖頁', () => {
         const again = await mountPage()
         expect(soundButton(again).attributes('aria-label')).toBe('聲音，開')
         await firstInteraction()
-        expect(waves().paused).toBe(false)
+        expect(ambient().paused).toBe(false)
 
         await toggleSound(again)
         again.unmount()
@@ -6307,19 +6362,19 @@ describe('Island/Home 地圖頁', () => {
         expect(created).toEqual([])
       })
 
-      it('選「開」後回來：顯示「開」，即使瀏覽器允許自動播放，也等第一次點畫面才播海浪（review 第 1 項）', async () => {
+      it('選「開」後回來：顯示「開」，即使瀏覽器允許自動播放，也等第一次點畫面才播背景聲（review 第 1 項）', async () => {
         await rememberOn()
 
         const wrapper = await mountPage()
         expect(soundButton(wrapper).attributes('aria-label')).toBe('聲音，開')
-        expect(waves()?.plays ?? 0).toBe(0)
+        expect(ambient()?.plays ?? 0).toBe(0)
 
         await firstInteraction()
-        expect(waves().plays).toBe(1)
-        expect(waves().paused).toBe(false)
+        expect(ambient().plays).toBe(1)
+        expect(ambient().paused).toBe(false)
 
         await firstInteraction()
-        expect(waves().plays).toBe(1)
+        expect(ambient().plays).toBe(1)
       })
 
       it('選「開」後回來：按鍵也算第一次互動', async () => {
@@ -6328,7 +6383,7 @@ describe('Island/Home 地圖頁', () => {
 
         await firstInteraction('keydown')
 
-        expect(waves().plays).toBe(1)
+        expect(ambient().plays).toBe(1)
       })
 
       it('選「開」後回來、還沒互動就切到背景再切回來：仍然不播', async () => {
@@ -6339,7 +6394,7 @@ describe('Island/Home 地圖頁', () => {
         setHidden(false)
         await flushPromises()
 
-        expect(waves()?.plays ?? 0).toBe(0)
+        expect(ambient()?.plays ?? 0).toBe(0)
       })
 
       it('互動後瀏覽器仍拒絕播放：等下一次互動再試', async () => {
@@ -6350,11 +6405,11 @@ describe('Island/Home 地圖頁', () => {
         await mountPage()
 
         await firstInteraction()
-        expect(waves().plays).toBe(1)
+        expect(ambient().plays).toBe(1)
 
         playResult = () => Promise.resolve()
         await firstInteraction()
-        expect(waves().plays).toBe(2)
+        expect(ambient().plays).toBe(2)
       })
 
       it('瀏覽器不讓存：預設關，這次切換仍有效', async () => {
@@ -6371,7 +6426,7 @@ describe('Island/Home 地圖頁', () => {
         await toggleSound(wrapper)
 
         expect(soundButton(wrapper).attributes('aria-label')).toBe('聲音，開')
-        expect(waves().paused).toBe(false)
+        expect(ambient().paused).toBe(false)
       })
     })
 
@@ -6390,20 +6445,20 @@ describe('Island/Home 地圖頁', () => {
         expect(wrapper.find('[role="alert"]').exists()).toBe(false)
       })
 
-      it('分頁切到背景海浪停、動作聲音不播；切回來接著播', async () => {
+      it('分頁切到背景，背景聲停、動作聲音不播；切回來接著播', async () => {
         const wrapper = await mountPage()
         await toggleSound(wrapper)
 
         setHidden(true)
         await flushPromises()
-        expect(waves().paused).toBe(true)
+        expect(ambient().paused).toBe(true)
 
         setHidden(false)
         await flushPromises()
-        expect(waves().paused).toBe(false)
+        expect(ambient().paused).toBe(false)
       })
 
-      it('關著時切回前景不播海浪', async () => {
+      it('關著時切回前景不播背景聲', async () => {
         const wrapper = await mountPage()
         await toggleSound(wrapper)
         await toggleSound(wrapper)
@@ -6412,16 +6467,16 @@ describe('Island/Home 地圖頁', () => {
         setHidden(false)
         await flushPromises()
 
-        expect(waves().paused).toBe(true)
+        expect(ambient().paused).toBe(true)
       })
 
-      it('離開首頁後才回來的播放拒絕：之後在別的頁面點畫面也不重播海浪（review 第 3 項）', async () => {
+      it('離開首頁後才回來的播放拒絕：之後在別的頁面點畫面也不重播背景聲（review 第 3 項）', async () => {
         vi.spyOn(console, 'warn').mockImplementation(() => {})
         let rejectLate
         playResult = () => new Promise((resolve, reject) => (rejectLate = reject))
         const wrapper = await mountPage()
         await toggleSound(wrapper)
-        expect(waves().plays).toBe(1)
+        expect(ambient().plays).toBe(1)
 
         wrapper.unmount()
         mounted.splice(mounted.indexOf(wrapper), 1)
@@ -6430,18 +6485,18 @@ describe('Island/Home 地圖頁', () => {
         playResult = () => Promise.resolve()
         await firstInteraction()
 
-        expect(waves().plays).toBe(1)
-        expect(waves().paused).toBe(true)
+        expect(ambient().plays).toBe(1)
+        expect(ambient().paused).toBe(true)
       })
 
-      it('離開魚島首頁：海浪停', async () => {
+      it('離開魚島首頁：背景聲停', async () => {
         const wrapper = await mountPage()
         await toggleSound(wrapper)
 
         wrapper.unmount()
         mounted.splice(mounted.indexOf(wrapper), 1)
 
-        expect(waves().paused).toBe(true)
+        expect(ambient().paused).toBe(true)
       })
     })
 
@@ -6457,6 +6512,7 @@ describe('Island/Home 地圖頁', () => {
           'cast.mp3',
           'caught.mp3',
           'note.mp3',
+          'village.mp3',
           'waves.mp3',
         ])
         expect(license).toContain('CC0')

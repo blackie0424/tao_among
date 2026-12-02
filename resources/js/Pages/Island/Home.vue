@@ -736,6 +736,8 @@ function closeUncleTalk() {
 const atFishingSpot = ref(false)
 function enterFishingSpot(index) {
   atFishingSpot.value = index !== null
+  // #296 規格修訂 2：釣點格裡是海浪，離開回到部落的背景聲
+  sound.setPlace(atFishingSpot.value ? 'sea' : 'village')
   bait.value = false
   if (index === null) {
     world.value?.showUncleLine(null)

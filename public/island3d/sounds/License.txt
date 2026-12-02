@@ -1,6 +1,6 @@
 魚島的聲音（#296）
 
-五個檔都是 CC0 1.0 Universal（公共領域），可商用、可轉散布，不需要標示作者；下面照樣記下來源。
+六個檔都是 CC0 1.0 Universal（公共領域），可商用、可轉散布，不需要標示作者；下面照樣記下來源。
 https://creativecommons.org/publicdomain/zero/1.0/
 
 - waves.mp3（海浪環境聲，循環播放）
@@ -8,6 +8,11 @@ https://creativecommons.org/publicdomain/zero/1.0/
   https://opengameart.org/content/beach-ocean-waves
   https://freesound.org/people/jasinski/sounds/18363/
   原檔：wave_01～wave_04_cc0-18363__jasinski__alkaibeach.flac，依 01、02、03、04、02、01、03、04 的順序接成一段約 25 秒
+
+- village.mp3（部落裡的背景聲：風聲加遠處鳥叫，循環播放；#296 規格修訂 2）
+  來源：Thimra, "Park Ambiences"
+  https://opengameart.org/content/park-ambiences
+  原檔：park_ambience_wind.wav 與 park_ambience_birds.wav（音量 0.5）各取第 60～90 秒混成一段，整段加 9 dB、頭尾各淡入淡出 1.5 秒
 
 - cast.mp3（拋竿）
   來源：Kenney, "50 RPG sound effects"（RPG Audio）
