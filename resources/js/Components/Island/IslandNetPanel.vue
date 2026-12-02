@@ -9,6 +9,7 @@
     aria-labelledby="island-net-title"
     class="fixed inset-0 z-30 flex items-end justify-center bg-black/40 p-3 min-[801px]:items-center"
     @keydown.esc="emit('close')"
+    @keydown="trapTab"
   >
     <div
       data-testid="net"
@@ -76,6 +77,7 @@
 
 <script setup>
 import { computed, onMounted, ref } from 'vue'
+import { useDialogFocus } from '@/composables/useDialogFocus'
 
 const props = defineProps({
   // 網袋一格一筆（同一條魚可以出現好幾次），依放進的時間
@@ -96,6 +98,8 @@ const emit = defineEmits(['close', 'release'])
 const actionButton =
   'flex min-h-touch-primary items-center justify-center rounded-island border-2 border-island-line bg-white px-3 text-elder-body font-bold disabled:opacity-50'
 const closeButton = ref(null)
+// #296 規格修訂 1：Tab 在視窗裡循環、關掉後焦點回到網袋按鈕
+const { trapTab } = useDialogFocus()
 
 const emptySlots = computed(() => Math.max(props.capacity - props.fish.length, 0))
 

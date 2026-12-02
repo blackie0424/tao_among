@@ -2,9 +2,47 @@
   <!-- #238 疊在 3D 畫面上的圖示（設計稿 A 版）：右上網袋（N1）與圖鑑（B3）、左下「？」、右下地圖來源小字。
        對話出現時（prompting）「？」隱藏、來源小字改由上層放在對話上方。
        點網袋發出 open-net、點圖鑑發出 open-collection、點「？」發出 open-help；說明視窗的「關閉」或 Esc 發出 close-help。
+       #296 網袋左邊是聲音開關（設計稿 A 版）：關＝白底喇叭加斜線、開＝重點色底喇叭有聲波，點了發出 toggle-sound。
+       全畫面視窗（記錄、網袋、圖鑑、說明）開著時開關被遮住：Tab 走不到、按了不切換。
        AC 5：角標數字改變時跳一下（網袋同時晃一下）；flight 換新的一次時，照片從 flight.from 飛向網袋圖示，到達（或不能飛）時發出 flight-end -->
   <div class="pointer-events-none absolute inset-0">
     <div class="pointer-events-auto absolute right-3 top-3 flex gap-3">
+      <button
+        type="button"
+        data-testid="sound-toggle"
+        data-island-sound
+        :aria-label="soundOn ? '聲音，開' : '聲音，關'"
+        :aria-pressed="soundOn ? 'true' : 'false'"
+        :inert="soundCovered || null"
+        :tabindex="soundCovered ? -1 : null"
+        :class="[iconShape, soundOn ? 'bg-island-accent text-white' : 'bg-white text-island-muted']"
+        @click="soundCovered || emit('toggle-sound')"
+      >
+        <svg viewBox="0 0 48 48" aria-hidden="true" class="h-10 w-10" fill="none">
+          <path d="M10 19 H17 L26 11 V37 L17 29 H10 Z" fill="currentColor" />
+          <template v-if="soundOn">
+            <path
+              d="M31 18 Q35 24 31 30"
+              stroke="currentColor"
+              stroke-width="3"
+              stroke-linecap="round"
+            />
+            <path
+              d="M35 13 Q42 24 35 35"
+              stroke="currentColor"
+              stroke-width="3"
+              stroke-linecap="round"
+            />
+          </template>
+          <path
+            v-else
+            d="M31 17 L41 31 M41 17 L31 31"
+            stroke="currentColor"
+            stroke-width="3"
+            stroke-linecap="round"
+          />
+        </svg>
+      </button>
       <button
         type="button"
         ref="netButton"
@@ -112,6 +150,7 @@
     aria-labelledby="island-help-title"
     class="fixed inset-0 z-30 flex items-end justify-center bg-black/40 p-3 min-[801px]:items-center"
     @keydown.esc="onHelpEscape"
+    @keydown="trapTab"
   >
     <div class="max-h-full w-full max-w-xl overflow-y-auto rounded-island bg-island-sea p-4">
       <div class="flex items-center justify-between gap-3">
@@ -136,11 +175,7 @@
       </p>
       <!-- #290 只有魚島訪客帳號看得到：登出目前的訪客，回建角色頁建新角色（舊角色與資料都留著，但訪客取不回來）。
            確認區開著時 Esc 只收起確認區，不關說明視窗 -->
-      <div
-        v-if="isGuest"
-        data-testid="leave-area"
-        class="mt-4 border-t-2 border-island-line pt-3"
-      >
+      <div v-if="isGuest" data-testid="leave-area" class="mt-4 border-t-2 border-island-line pt-3">
         <button
           ref="leaveOpen"
           type="button"
@@ -151,10 +186,18 @@
           換個角色重來
         </button>
         <div v-if="leaveStep !== 'idle'" data-testid="leave-confirm" class="mt-3 space-y-3">
-          <p v-if="leaveStep === 'confirm' || leaveStep === 'sending'" role="alert" class="text-elder-body font-bold">
+          <p
+            v-if="leaveStep === 'confirm' || leaveStep === 'sending'"
+            role="alert"
+            class="text-elder-body font-bold"
+          >
             {{ LEAVE_CONFIRM_TEXT }}
           </p>
-          <p v-else-if="leaveStep === 'failed'" role="alert" class="text-elder-body font-bold text-red-700">
+          <p
+            v-else-if="leaveStep === 'failed'"
+            role="alert"
+            class="text-elder-body font-bold text-red-700"
+          >
             {{ LEAVE_FAILED_TEXT }}
           </p>
           <p v-else role="alert" class="text-elder-body font-bold text-red-700">
@@ -203,6 +246,7 @@
 <script setup>
 import { router } from '@inertiajs/vue3'
 import { nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
+import { rememberFocus, trapTab } from '@/composables/useDialogFocus'
 import IslandNetIcon from '@/Components/Island/IslandNetIcon.vue'
 import {
   ISLAND_USAGE_NOTICE,
@@ -226,8 +270,19 @@ const props = defineProps({
   // #290 目前角色是魚島訪客帳號才有「換個角色重來」；characterId 是畫面上目前的角色，送給伺服器核對
   isGuest: { type: Boolean, default: false },
   characterId: { type: Number, default: null },
+  // #296 聲音開著嗎
+  soundOn: { type: Boolean, default: false },
+  // #296 全畫面視窗開著，聲音開關被遮住
+  soundCovered: { type: Boolean, default: false },
 })
-const emit = defineEmits(['open-net', 'open-collection', 'open-help', 'close-help', 'flight-end'])
+const emit = defineEmits([
+  'open-net',
+  'open-collection',
+  'open-help',
+  'close-help',
+  'flight-end',
+  'toggle-sound',
+])
 
 // 飛行約 1.2 秒；animationend 沒來（例如切到背景）時，最晚這麼久當成到達
 const FLIGHT_FALLBACK_MS = 1500
@@ -298,8 +353,8 @@ watch(
 onBeforeUnmount(() => clearTimeout(fallbackTimer))
 
 // 觸控範圍 56px（至少 44px，#238 AC 1）
-const iconButton =
-  'relative flex h-14 w-14 items-center justify-center rounded-island bg-white shadow'
+const iconShape = 'relative flex h-14 w-14 items-center justify-center rounded-island shadow'
+const iconButton = `${iconShape} bg-white`
 const badge =
   'absolute -right-1.5 -top-1.5 rounded-full px-1.5 text-elder-aux font-extrabold leading-snug text-white'
 
@@ -355,12 +410,19 @@ onMounted(() => {
 })
 onBeforeUnmount(() => leaveListeners.forEach((stop) => stop()))
 
-// 說明視窗打開時焦點移到「關閉」（同圖鑑）
+// 說明視窗打開時焦點移到「關閉」（同圖鑑）；#296 規格修訂 1：Tab 在視窗裡循環、關掉後焦點回到「？」
 const helpClose = ref(null)
+let restoreHelpFocus = null
 watch(
   () => props.helpOpen,
   async (open) => {
-    if (!open) return
+    if (!open) {
+      await nextTick()
+      restoreHelpFocus?.()
+      restoreHelpFocus = null
+      return
+    }
+    restoreHelpFocus = rememberFocus()
     await nextTick()
     helpClose.value?.focus()
   }
