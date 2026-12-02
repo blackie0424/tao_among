@@ -3,10 +3,12 @@
 namespace App\Models;
 
 use App\Contracts\StorageServiceInterface;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\SoftDeletes;
+use Illuminate\Support\Facades\DB;
 
 class CaptureRecord extends Model
 {
@@ -57,6 +59,12 @@ class CaptureRecord extends Model
     public function captureSession(): BelongsTo
     {
         return $this->belongsTo(CaptureSession::class, 'session_id');
+    }
+
+    /** 捕獲方式精確比對：去前後空白、不分大小寫、整個值相等（among 白天／晚上清單與魚島 #297 共用） */
+    public function scopeCaptureMethodIn(Builder $query, array $methods): void
+    {
+        $query->whereIn(DB::raw('LOWER(TRIM(capture_method))'), array_map('mb_strtolower', $methods));
     }
 
     // 取得圖片 URL

@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\CaptureRecord;
 use App\Models\Fish;
 use App\Models\FishTribeResponse;
 use App\Models\IslandCharacter;
@@ -261,4 +262,26 @@ it('#232 /island 帶角色編號（手上的魚依角色分開存）', function 
 
 it('#232 /island 帶叫法的字數上限（記錄視窗的補充叫法用）', function () {
     expect(homeProps(collector())['name_max_length'])->toBe(FishTribeResponse::NAME_MAX_LENGTH);
+});
+
+it('#297 AC 5 釣不到的魚（只有網魚、符合的捕獲紀錄已軟刪除）已在圖鑑與網袋：照樣列出，含照片與魚名', function () {
+    $player = collector();
+    $netOnly = Fish::factory()->create(['name' => '網魚']);
+    CaptureRecord::factory()->create(['fish_id' => $netOnly->id, 'capture_method' => '網捕']);
+    $recordGone = Fish::factory()->create(['name' => '釣過的魚']);
+    CaptureRecord::factory()->create(['fish_id' => $recordGone->id, 'capture_method' => 'mamasil']);
+    $character = characterOf($player);
+    $character->putInNet($netOnly);
+    $character->putInNet($recordGone);
+    CaptureRecord::where('fish_id', $recordGone->id)->get()->each->delete();
+
+    $props = homeProps($player);
+    $fish = collect($props['island_fish'])->keyBy('id');
+
+    expect(array_column($props['collection'], 'fish_id'))->toBe([$netOnly->id, $recordGone->id])
+        ->and($props['net'])->toBe([$netOnly->id, $recordGone->id])
+        ->and($fish[$netOnly->id]['name'])->toBe('網魚')
+        ->and($fish[$netOnly->id]['image_url'])->toBe($netOnly->fresh()->display_image_url)
+        ->and($fish[$recordGone->id]['name'])->toBe('釣過的魚')
+        ->and([$fish[$recordGone->id]['day'], $fish[$recordGone->id]['night']])->toBe([false, false]);
 });
