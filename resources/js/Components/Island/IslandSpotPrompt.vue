@@ -180,7 +180,12 @@
                       {{ row.mine ?? NOT_RECORDED }}
                     </td>
                     <td class="rounded-lg bg-island-sea/40 px-2 py-1 font-bold">
-                      {{ row.leaders.length ? row.leaders.join('、') : NOBODY_SAID }}
+                      {{ row.values.length ? row.values.join('、') : NOBODY_SAID
+                      }}<span
+                        v-if="row.source === 'players'"
+                        class="font-normal text-island-muted"
+                        >{{ FROM_PLAYERS }}</span
+                      >
                     </td>
                   </tr>
                 </tbody>
@@ -213,7 +218,7 @@
                 >
                   <span class="text-elder-aux font-bold">{{ QUESTION_LABELS[row.question] }}</span>
                   <button
-                    v-for="leader in row.leaders"
+                    v-for="leader in row.values"
                     :key="leader"
                     type="button"
                     :disabled="answer.busy"
@@ -250,6 +255,15 @@
               </div>
               <div v-if="step === STEPS.answer && askedFish" class="mt-3 flex flex-wrap gap-2">
                 <button
+                  v-if="answer?.failed"
+                  type="button"
+                  data-testid="family-retry"
+                  :class="actionButton"
+                  @click="emit('retry-family')"
+                >
+                  再試一次
+                </button>
+                <button
                   v-if="askedFish.has_detail"
                   ref="whoSaidButton"
                   type="button"
@@ -273,7 +287,7 @@
                   type="button"
                   data-testid="ask-another"
                   :class="actionButton"
-                  @click="step = STEPS.pick"
+                  @click="askAnother"
                 >
                   問別條
                 </button>
@@ -422,7 +436,7 @@ import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import IslandFishPicker from '@/Components/Island/IslandFishPicker.vue'
 import IslandReelPanel from '@/Components/Island/IslandReelPanel.vue'
 import ResultDetailDialog from '@/Components/Island/ResultDetailDialog.vue'
-import { NOBODY_SAID, NOT_RECORDED } from '@/island3d/fishTalk'
+import { FROM_PLAYERS, NOBODY_SAID, NOT_RECORDED } from '@/island3d/fishTalk'
 import { HOOK_WINDOW_SECONDS } from '@/island3d/fishingCast'
 
 const props = defineProps({
@@ -486,6 +500,8 @@ const emit = defineEmits([
   'beach-action',
   'change',
   'record',
+  'retry-family',
+  'leave-answer',
   'write',
   'write-cancel',
   'grab',
@@ -751,6 +767,12 @@ watch(
   { immediate: true }
 )
 onBeforeUnmount(stopHookCells)
+
+// #285 回答步驟按「問別條」：先讓還沒回來的回答作廢，再回到選魚
+function askAnother() {
+  emit('leave-answer')
+  step.value = STEPS.pick
+}
 
 function ask(id) {
   askedId.value = id

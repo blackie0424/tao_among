@@ -3,6 +3,7 @@
 use App\Models\Fish;
 use App\Models\FishTribeResponse;
 use App\Models\IslandCharacter;
+use App\Models\TribalClassification;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
@@ -557,7 +558,7 @@ function panelAnswers(Fish $fish, string $tribe, array $people): void
     }
 }
 
-/** 某部落某條魚的那一筆（家人說的話、有沒有可以看的說法）；#232 起從 fish_speech（依部落、魚編號）取 */
+/** 某部落某條魚的那一筆（有沒有可以看的說法）；#232 起從 fish_speech（依部落、魚編號）取 */
 function panelEntry(array $props, string $tribe, int $fishId): array
 {
     if (! isset($props['fish_speech'][$tribe][$fishId])) {
@@ -602,34 +603,17 @@ it('#216 每條魚帶一次編號、照片、魚名（還沒有名字為空）�
         ->and($props['unknown_processing_method'])->toBe(FishTribeResponse::unknownProcessingMethod());
 });
 
-it('#216 家人說的話用這一戶所在部落的回答，不加問句、不加「這裡的魚都講完了。」；有回答的部落可以看誰說的，沒有的不行', function () {
+it('#285 頁面資料只說這個部落有沒有說法（可以看誰說的），不帶家人說的話與田調', function () {
     $fish = Fish::factory()->create(['id' => 1, 'name' => '魚A']);
     panelAnswers($fish, 'iratay', [['oyod', '去魚鱗'], ['oyod', '去魚鱗'], ['rahet', '剝皮']]);
+    TribalClassification::factory()->create(['fish_id' => 1, 'tribe' => 'yayo', 'food_category' => 'rahet', 'processing_method' => '剝皮', 'notes' => '田調備註']);
     $this->actingAs(islandPlayer());
 
     $props = $this->get('/island')->inertiaProps();
 
-    expect(panelEntry($props, 'iratay', 1))->toBe([
-        'id' => 1,
-        'speech' => '這是 魚A。我們 iratay 多數人說它是 oyod；多數人說抓回來去魚鱗吃。',
-        'has_detail' => true,
-    ])->and(panelEntry($props, 'yayo', 1))->toBe([
-        'id' => 1,
-        'speech' => '這是 魚A。我們 yayo 還沒有分類的答案；怎麼處理還沒有答案。',
-        'has_detail' => false,
-    ]);
-});
-
-it('#216 平手、「不食用」、還沒有名字', function () {
-    $tied = Fish::factory()->create(['id' => 1, 'name' => '魚A']);
-    panelAnswers($tied, 'iratay', [['oyod', '不食用'], ['rahet', '剝皮']]);
-    Fish::factory()->create(['id' => 2, 'name' => FishTribeResponse::UNNAMED_FISH_NAME]);
-    $this->actingAs(islandPlayer());
-
-    $props = $this->get('/island')->inertiaProps();
-
-    expect(panelEntry($props, 'iratay', 1)['speech'])->toBe('這是 魚A。我們 iratay 有人說它是 oyod，也有一樣多人說是 rahet；怎麼處理，有人說剝皮吃，也有一樣多人說不吃。')
-        ->and(panelEntry($props, 'iratay', 2)['speech'])->toBe('這是 這條還沒有名字的魚。我們 iratay 還沒有分類的答案；怎麼處理還沒有答案。');
+    expect(panelEntry($props, 'iratay', 1))->toBe(['id' => 1, 'has_detail' => true])
+        ->and(panelEntry($props, 'yayo', 1))->toBe(['id' => 1, 'has_detail' => false])
+        ->and(json_encode($props))->not->toContain('田調備註');
 });
 
 it('#216 只有一題有回答也可以看誰說的；只有「我不知道」、空值、清單外的值不算', function () {
@@ -645,6 +629,5 @@ it('#216 只有一題有回答也可以看誰說的；只有「我不知道」�
 
     expect(panelEntry($props, 'iratay', 1)['has_detail'])->toBeTrue()
         ->and(panelEntry($props, 'iratay', 2)['has_detail'])->toBeTrue()
-        ->and(panelEntry($props, 'iratay', 3)['has_detail'])->toBeFalse()
-        ->and(panelEntry($props, 'iratay', 3)['speech'])->toBe('這是 魚C。我們 iratay 還沒有分類的答案；怎麼處理還沒有答案。');
+        ->and(panelEntry($props, 'iratay', 3)['has_detail'])->toBeFalse();
 });
