@@ -240,6 +240,8 @@ export function useIslandSound() {
     timers.forEach(clearTimeout)
     document.removeEventListener('visibilitychange', followVisibility)
     stopAmbient()
+    // 釋放這一頁建的 Web Audio，反覆進出首頁不累積
+    context?.close?.().catch((error) => warn('Web Audio 關不掉', error))
   })
 
   return { enabled, toggle, play, setPlace }

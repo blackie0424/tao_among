@@ -6081,10 +6081,18 @@ describe('Island/Home 地圖頁', () => {
         return node
       }
     }
+    const contexts = []
+    let closeResult = () => Promise.resolve()
     class FakeAudioContext {
       constructor() {
         this.currentTime = 0
         this.destination = {}
+        this.closed = 0
+        contexts.push(this)
+      }
+      close() {
+        this.closed += 1
+        return closeResult()
       }
       createGain() {
         return new FakeGain()
@@ -6156,6 +6164,8 @@ describe('Island/Home 地圖頁', () => {
     beforeEach(() => {
       created.length = 0
       gains.clear()
+      contexts.length = 0
+      closeResult = () => Promise.resolve()
       playResult = () => Promise.resolve()
       // 外層只換了 setInterval；淡出後停止、換位置冷卻用 setTimeout，重新換一次（同時保留 setInterval）
       vi.useRealTimers()
@@ -6287,6 +6297,30 @@ describe('Island/Home 地圖頁', () => {
         expect(levelOf(ambient())).toBe(0)
         expect(ambient().paused).toBe(true)
         expect(ambient().plays).toBe(1)
+      })
+
+      it('離開首頁時關掉 Web Audio；關不掉只留警告（review）', async () => {
+        const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+        closeResult = () => Promise.reject(new Error('close failed'))
+        const wrapper = await mountPage()
+        await toggleSound(wrapper)
+        expect(contexts).toHaveLength(1)
+
+        wrapper.unmount()
+        mounted.splice(mounted.indexOf(wrapper), 1)
+        await flushPromises()
+
+        expect(contexts[0].closed).toBe(1)
+        expect(warn).toHaveBeenCalled()
+      })
+
+      it('沒播過背景聲就離開：不建立 Web Audio', async () => {
+        const wrapper = await mountPage()
+
+        wrapper.unmount()
+        mounted.splice(mounted.indexOf(wrapper), 1)
+
+        expect(contexts).toHaveLength(0)
       })
 
       it('瀏覽器沒有 Web Audio：直接切換，背景聲音量比動作聲音小（規格修訂 3）', async () => {
