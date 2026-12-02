@@ -63,10 +63,14 @@ class IslandController extends Controller
      * island_fish：每條魚一次（編號、照片、魚名、各部落結果人數，給細節視窗）；
      * fish_speech（#232）：每個部落每條魚有沒有說法（給「誰說的？」），依部落、魚編號查；
      * 家人說的話（#285 起含田調）問家人時才由 family 給那一條魚。
+     * #297 每條魚另帶白天、晚上釣不釣得到與有田調資料的部落，給前端抽魚；釣不到的魚照樣列（圖鑑、網袋要用）。
      */
     private function householdFishProps(): array
     {
         $fishes = Fish::with('displayCaptureRecord')->orderBy('id')->get();
+        $dayFish = $this->fishCaughtIn('day');
+        $nightFish = $this->fishCaughtIn('night');
+        $fieldTribes = $this->fieldTribesByFish();
         $counts = FishTribeResponse::islandResultCounts($fishes->pluck('id')->all());
         $fishSpeech = [];
         foreach (config('fish_options.tribes') as $tribe) {
@@ -83,9 +87,45 @@ class IslandController extends Controller
                 'name' => $this->displayName($fish->name),
                 'image_url' => $fish->display_image_url,
                 'results' => $counts[$fish->id] ?? ['food_category' => [], 'processing_method' => []],
+                'day' => isset($dayFish[$fish->id]),
+                'night' => isset($nightFish[$fish->id]),
+                'field_tribes' => $fieldTribes[$fish->id] ?? [],
             ])->values(),
             'fish_speech' => $fishSpeech,
         ];
+    }
+
+    /**
+     * #297 這個時段（among 清單的 day／night）釣得到的魚：有一筆未軟刪除、捕獲方式符合的捕獲紀錄，不看部落。
+     *
+     * @return array<int, true> 以魚編號為鍵
+     */
+    private function fishCaughtIn(string $period): array
+    {
+        $methods = config("fish_options.list_views.{$period}.capture_methods");
+
+        return array_fill_keys(
+            Fish::whereHas('captureRecords', fn ($query) => $query->captureMethodIn($methods))->pluck('id')->all(),
+            true,
+        );
+    }
+
+    /**
+     * #297 每條魚有田調資料的部落（依部落設定的順序）；只回答有沒有，不帶田調內容。
+     *
+     * @return array<int, list<string>>
+     */
+    private function fieldTribesByFish(): array
+    {
+        $order = array_flip(config('fish_options.tribes'));
+
+        return TribalClassification::whereIn('tribe', array_keys($order))
+            ->get(['fish_id', 'tribe', 'food_category', 'processing_method'])
+            ->filter(fn (TribalClassification $field) => IslandFamilyKnowledge::hasField($field->only(['food_category', 'processing_method'])))
+            ->sortBy(fn (TribalClassification $field) => $order[$field->tribe])
+            ->groupBy('fish_id')
+            ->map(fn (Collection $fields) => $fields->pluck('tribe')->unique()->values()->all())
+            ->all();
     }
 
     /**

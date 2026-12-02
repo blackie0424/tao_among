@@ -51,6 +51,17 @@ final class IslandFamilyKnowledge
         return ['line' => $line, 'rows' => $rows];
     }
 
+    /**
+     * #297 這個部落的田調有沒有記錄：飲食分類或處理方式至少一題有記錄（判斷同 answer 的田調層）。
+     *
+     * @param  array{food_category: ?string, processing_method: ?string}  $field
+     */
+    public static function hasField(array $field): bool
+    {
+        return self::valid($field['food_category'], config('fish_options.food_categories')) !== null
+            || self::valid($field['processing_method'], config('fish_options.processing_methods')) !== null;
+    }
+
     /** 田調值在選項裡、而且不是佔位值才算有記錄；其餘（空值、佔位、選項外）為 null */
     private static function valid(?string $value, array $options): ?string
     {
