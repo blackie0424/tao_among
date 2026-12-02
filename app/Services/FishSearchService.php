@@ -7,7 +7,6 @@ use App\Contracts\FishServiceInterface;
 use App\Models\Fish;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -425,7 +424,7 @@ class FishSearchService implements FishSearchServiceInterface
     private function paginateByCaptureMethods(array $methods, int $perPage, ?int $lastId): array
     {
         $query = $this->listQuery()
-            ->whereHas('captureRecords', fn ($q) => $this->whereCaptureMethodIn($q, $methods))
+            ->whereHas('captureRecords', fn ($q) => $q->captureMethodIn($methods))
             ->orderByDesc('id');
 
         return $this->pageByIdCursor($query, $perPage, $lastId);
@@ -434,14 +433,8 @@ class FishSearchService implements FishSearchServiceInterface
     private function countByCaptureMethods(array $methods): int
     {
         return Fish::query()
-            ->whereHas('captureRecords', fn ($q) => $this->whereCaptureMethodIn($q, $methods))
+            ->whereHas('captureRecords', fn ($q) => $q->captureMethodIn($methods))
             ->count();
-    }
-
-    /** 捕獲方式精確比對：去前後空白、不分大小寫、整個值相等 */
-    private function whereCaptureMethodIn($query, array $methods): void
-    {
-        $query->whereIn(DB::raw('LOWER(TRIM(capture_method))'), array_map('mb_strtolower', $methods));
     }
 
     private function paginateAlpha(array $filters, int $perPage): array

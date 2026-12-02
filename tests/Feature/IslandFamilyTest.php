@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\CaptureRecord;
 use App\Models\Fish;
 use App\Models\FishTribeResponse;
 use App\Models\IslandCharacter;
@@ -210,4 +211,17 @@ it('沒有魚島角色不能問；用既有 island-response 限流', function ()
         askFamily($this, 1)->assertOk();
     }
     askFamily($this, 1)->assertStatus(429);
+});
+
+it('#297 AC 5 釣不到的魚（只有網魚、符合的捕獲紀錄已軟刪除）已在圖鑑：照樣回答', function () {
+    $player = familyPlayer('iratay');
+    $netOnly = familyFish($player, 1, '網魚');
+    CaptureRecord::factory()->create(['fish_id' => 1, 'capture_method' => '網捕']);
+    familyField($netOnly, 'iratay', 'oyod', '去魚鱗');
+    $recordGone = familyFish($player, 2, '釣過的魚');
+    CaptureRecord::factory()->create(['fish_id' => 2, 'capture_method' => 'mamacik'])->delete();
+    $this->actingAs($player);
+
+    askFamily($this, 1)->assertOk()->assertJsonPath('line', '這是 網魚。我們 iratay 的記錄，它是 oyod；處理方式的記錄是 去魚鱗。');
+    askFamily($this, 2)->assertOk()->assertJsonPath('line', '這是 釣過的魚。這條魚我不太清楚，你回家問問老人家，再回來告訴我。');
 });

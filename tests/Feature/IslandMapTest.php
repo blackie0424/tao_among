@@ -1,5 +1,6 @@
 <?php
 
+use App\Models\CaptureRecord;
 use App\Models\Fish;
 use App\Models\FishTribeResponse;
 use App\Models\IslandCharacter;
@@ -630,4 +631,80 @@ it('#216 只有一題有回答也可以看誰說的；只有「我不知道」�
     expect(panelEntry($props, 'iratay', 1)['has_detail'])->toBeTrue()
         ->and(panelEntry($props, 'iratay', 2)['has_detail'])->toBeTrue()
         ->and(panelEntry($props, 'iratay', 3)['has_detail'])->toBeFalse();
+});
+
+// #297 魚島釣得到哪些魚：白天／晚上釣得到（捕獲紀錄）與哪些部落有田調資料，前端依這些抽魚
+
+/** 一筆捕獲紀錄；$deleted 時軟刪除 */
+function fishingRecord(Fish $fish, string $method, bool $deleted = false, string $tribe = 'iratay'): void
+{
+    $record = CaptureRecord::factory()->create(['fish_id' => $fish->id, 'capture_method' => $method, 'tribe' => $tribe]);
+    if ($deleted) {
+        $record->delete();
+    }
+}
+
+function islandFishById(array $props): array
+{
+    return collect($props['island_fish'])->keyBy('id')->all();
+}
+
+it('#297 AC 1、2 只有白天釣魚（mamasil）或夜間釣魚（mamacik）的紀錄才釣得到，各自標白天、晚上', function () {
+    $day = Fish::factory()->create(['id' => 1]);
+    fishingRecord($day, 'mamasil');
+    $night = Fish::factory()->create(['id' => 2]);
+    fishingRecord($night, 'mamacik', tribe: 'yayo');
+    $both = Fish::factory()->create(['id' => 3]);
+    fishingRecord($both, ' MAMASIL ');
+    fishingRecord($both, 'mamacik');
+    fishingRecord($both, '網捕');
+    $netOnly = Fish::factory()->create(['id' => 4]);
+    fishingRecord($netOnly, '網捕');
+    fishingRecord($netOnly, 'mamasil 船釣');
+    Fish::factory()->create(['id' => 5]);
+    $deletedRecord = Fish::factory()->create(['id' => 6]);
+    fishingRecord($deletedRecord, 'mamasil', deleted: true);
+    fishingRecord($deletedRecord, 'mamacik', deleted: true);
+    $deletedFish = Fish::factory()->create(['id' => 7]);
+    fishingRecord($deletedFish, 'mamasil');
+    $deletedFish->delete();
+    $this->actingAs(islandPlayer());
+
+    $fish = islandFishById($this->get('/island')->inertiaProps());
+
+    expect(array_keys($fish))->toBe([1, 2, 3, 4, 5, 6])
+        ->and([$fish[1]['day'], $fish[1]['night']])->toBe([true, false])
+        ->and([$fish[2]['day'], $fish[2]['night']])->toBe([false, true])
+        ->and([$fish[3]['day'], $fish[3]['night']])->toBe([true, true])
+        ->and([$fish[4]['day'], $fish[4]['night']])->toBe([false, false])
+        ->and([$fish[5]['day'], $fish[5]['night']])->toBe([false, false])
+        ->and([$fish[6]['day'], $fish[6]['night']])->toBe([false, false]);
+});
+
+it('#297 AC 4 有田調資料的部落：飲食分類或處理方式至少一題有記錄；佔位值（?）、空值、軟刪除不算', function () {
+    Fish::factory()->create(['id' => 1]);
+    TribalClassification::factory()->create(['fish_id' => 1, 'tribe' => 'iratay', 'food_category' => 'oyod', 'processing_method' => '?']);
+    TribalClassification::factory()->create(['fish_id' => 1, 'tribe' => 'iraraley', 'food_category' => '', 'processing_method' => '剝皮']);
+    TribalClassification::factory()->create(['fish_id' => 1, 'tribe' => 'yayo', 'food_category' => '?', 'processing_method' => '?']);
+    TribalClassification::factory()->create(['fish_id' => 1, 'tribe' => 'ivalino', 'food_category' => 'rahet', 'processing_method' => '去魚鱗'])->delete();
+    TribalClassification::factory()->create(['fish_id' => 1, 'tribe' => 'iranmeilek', 'food_category' => '', 'processing_method' => '']);
+    Fish::factory()->create(['id' => 2]);
+    $this->actingAs(islandPlayer());
+
+    $fish = islandFishById($this->get('/island')->inertiaProps());
+
+    expect($fish[1]['field_tribes'])->toBe(['iratay', 'iraraley'])
+        ->and($fish[2]['field_tribes'])->toBe([]);
+});
+
+it('#297 AC 6 每條魚只多白天、晚上與有田調資料的部落，不帶田調內容（備註）', function () {
+    $fish = Fish::factory()->create(['id' => 1]);
+    fishingRecord($fish, 'mamasil');
+    TribalClassification::factory()->create(['fish_id' => 1, 'tribe' => 'iratay', 'food_category' => 'rahet', 'processing_method' => '不去魚鱗', 'notes' => '田調備註']);
+    $this->actingAs(islandPlayer());
+
+    $props = $this->get('/island')->inertiaProps();
+
+    expect(array_keys($props['island_fish'][0]))->toBe(['id', 'name', 'image_url', 'results', 'day', 'night', 'field_tribes'])
+        ->and(json_encode($props, JSON_UNESCAPED_UNICODE))->not->toContain('田調備註');
 });

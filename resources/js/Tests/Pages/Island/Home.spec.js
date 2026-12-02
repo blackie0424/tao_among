@@ -76,23 +76,33 @@ const tribeSpots = () =>
   )
 
 // #216：手建的魚與每個部落 12 個地點列的魚（第 hex 戶 × 4 ＋ 第 slot 件）
+// #297 白天、晚上都釣得到，沒有部落有田調資料：照舊從全部的魚平均抽
 const ISLAND_FISH = [
   {
     id: 1,
     name: '魚K',
     image_url: '/k.jpg',
+    day: true,
+    night: true,
+    field_tribes: [],
     results: { food_category: {}, processing_method: {} },
   },
   {
     id: 2,
     name: '魚A',
     image_url: '/a.jpg',
+    day: true,
+    night: true,
+    field_tribes: [],
     results: { food_category: { iratay: [{ value: 'oyod', count: 2 }] }, processing_method: {} },
   },
   {
     id: 14,
     name: null,
     image_url: '/b.jpg',
+    day: true,
+    night: true,
+    field_tribes: [],
     results: { food_category: {}, processing_method: {} },
   },
 ]
@@ -1251,6 +1261,35 @@ describe('Island/Home 地圖頁', () => {
 
       await reachBeach(null)
       expect(prompt(wrapper).exists()).toBe(false)
+    })
+
+    it('#297 AC 2 以釣起來（拉線成功）那一刻的台灣時間為準：17:59:59 上鉤、18:00:00 才釣起是晚上的魚，不用重新載入', async () => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(new Date('2026-12-02T17:59:50+08:00'))
+      fixRandom(0)
+      const wrapper = await mountPage({
+        island_fish: [
+          { ...ISLAND_FISH[0], day: true, night: false },
+          { ...ISLAND_FISH[1], day: false, night: true },
+          { ...ISLAND_FISH[2], day: false, night: false },
+        ],
+      })
+      await reachBeach('iratay')
+      await holdBait()
+      await pressSpace()
+
+      vi.setSystemTime(new Date('2026-12-02T17:59:59+08:00'))
+      sceneOptions().onCastBite()
+      await flushPromises()
+      document.querySelector('[data-testid="hook-button"]').click()
+      await flushPromises()
+      vi.setSystemTime(new Date('2026-12-02T18:00:00+08:00'))
+      wrapper.findComponent({ name: 'IslandReelPanel' }).vm.$emit('end', 'caught')
+      await flushPromises()
+      await finishTyping()
+
+      expect(inertia.post.mock.calls.at(-1)[0]).toBe('/island/collection/2')
+      expect(inertia.reload).not.toHaveBeenCalled()
     })
 
     it('橫條名稱跟著那一格：vanwa 的格子寫「vanwa」（規格修訂 4）', async () => {
