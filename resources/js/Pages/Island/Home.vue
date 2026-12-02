@@ -543,9 +543,10 @@ function loadRecord(id, done = () => {}) {
 }
 
 // 每次甩竿都釣一條新的：上一條還沒選就當成放回海裡（#243 AC 4）；照片出現時記進圖鑑（#247 AC 5）
+// #297 依釣起來這一刻的台灣時間與釣點的部落抽
 function openBeach() {
   beachLimited.value = false
-  const id = pickFish({ fishIds: props.island_fish.map((fish) => fish.id) })
+  const id = pickFish({ fish: props.island_fish, tribe: reachedBeach.value.tribe, now: new Date() })
   showCaught({ id })
   if (id !== null) collectCatch(id)
 }
