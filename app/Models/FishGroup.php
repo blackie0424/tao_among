@@ -14,6 +14,8 @@ class FishGroup extends Model
 
     public const DUPLICATE_NAME_MESSAGE = '這個名稱已經有了（不分大小寫）';
 
+    public const GONE_MESSAGE = '這個總稱已不存在';
+
     /** 前後要去掉的空白：一般空白、全形空白、不換行空白 */
     private const EDGE_WHITESPACE = '/^[\s\x{3000}\x{00A0}]+|[\s\x{3000}\x{00A0}]+$/u';
 

@@ -5,6 +5,7 @@ namespace App\Http\Requests;
 use App\Models\FishGroup;
 use Closure;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Http\Exceptions\HttpResponseException;
 
 /** 總稱建立與改名共用：名稱必填、最多 50 字、不分大小寫不可與其他總稱重複 */
 class FishGroupRequest extends FormRequest
@@ -16,7 +17,19 @@ class FishGroupRequest extends FormRequest
 
     protected function prepareForValidation(): void
     {
+        $this->redirectIfGroupIsGone();
         $this->merge(['name' => FishGroup::normalizeName($this->input('name'))]);
+    }
+
+    /** 改名時總稱已被刪除：不管填了什麼，都導回列表並說明，不先回欄位驗證錯誤 */
+    private function redirectIfGroupIsGone(): void
+    {
+        $id = $this->route('id');
+        if ($id !== null && ! FishGroup::whereKey($id)->exists()) {
+            throw new HttpResponseException(
+                redirect()->route('admin.fish-groups.index')->with('error', FishGroup::GONE_MESSAGE)
+            );
+        }
     }
 
     public function rules(): array

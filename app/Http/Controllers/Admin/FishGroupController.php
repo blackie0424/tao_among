@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\FishGroupRequest;
 use App\Models\Fish;
 use App\Models\FishGroup;
+use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
@@ -18,8 +19,6 @@ use Inertia\Response;
 class FishGroupController extends Controller
 {
     private const SEARCH_LIMIT = 20;
-
-    private const GONE_MESSAGE = '這個總稱已不存在';
 
     public function index(): Response
     {
@@ -72,7 +71,7 @@ class FishGroupController extends Controller
             return back()->withErrors(['name' => FishGroup::DUPLICATE_NAME_MESSAGE])->withInput();
         }
 
-        return redirect()->route('admin.fish-groups.edit', $group->id)->with('success', "已改名為「{$group->name}」");
+        return redirect()->route('admin.fish-groups.index')->with('success', "已改名為「{$group->name}」");
     }
 
     public function destroy(int $id): RedirectResponse
@@ -114,8 +113,7 @@ class FishGroupController extends Controller
 
     public function addFish(Request $request, int $id): RedirectResponse
     {
-        $group = FishGroup::find($id);
-        if (! $group) {
+        if (! FishGroup::whereKey($id)->exists()) {
             return $this->groupGone();
         }
 
@@ -128,23 +126,49 @@ class FishGroupController extends Controller
             'fish_ids.*.integer' => '魚的編號不正確',
         ])['fish_ids'];
 
-        // 整批在同一個交易：先鎖定被選的魚再檢查，任一條不存在或已刪除就整批不加入
-        $missing = DB::transaction(function () use ($group, $fishIds) {
-            $found = Fish::whereIn('id', $fishIds)->lockForUpdate()->pluck('id')->all();
-            $missing = array_values(array_diff($fishIds, $found));
-            if ($missing === []) {
-                DB::table('fish')->whereIn('id', $found)->update(['fish_group_id' => $group->id]);
+        try {
+            $missing = $this->assignFishToGroup($id, $fishIds);
+        } catch (QueryException $e) {
+            // 檢查之後、寫入之前總稱被別人刪除：外鍵擋下寫入，當作總稱已不存在
+            if (! str_contains(strtolower($e->getMessage()), 'foreign key')) {
+                throw $e;
             }
 
-            return $missing;
-        });
+            return $this->groupGone();
+        }
 
+        if ($missing === null) {
+            return $this->groupGone();
+        }
         if ($missing !== []) {
             return back()->withErrors(['fish_ids' => $this->missingFishMessage($missing)]);
         }
 
-        return redirect()->route('admin.fish-groups.edit', $group->id)
-            ->with('success', '已加入 '.count($fishIds).' 條魚');
+        return redirect()->route('admin.fish-groups.edit', $id)->with('success', '已加入 '.count($fishIds).' 條魚');
+    }
+
+    /**
+     * 整批在同一個交易：先鎖住總稱、再鎖住被選的魚並檢查，任一條不存在或已刪除就整批不加入。
+     *
+     * @param  list<int>  $fishIds
+     * @return list<int>|null 不存在的魚編號（空陣列＝成功）；總稱已不存在回 null
+     */
+    private function assignFishToGroup(int $groupId, array $fishIds): ?array
+    {
+        return DB::transaction(function () use ($groupId, $fishIds) {
+            // 鎖住總稱，與另一個正在刪除它的交易互斥
+            if (! FishGroup::whereKey($groupId)->lockForUpdate()->exists()) {
+                return null;
+            }
+
+            $found = Fish::whereIn('id', $fishIds)->lockForUpdate()->pluck('id')->all();
+            $missing = array_values(array_diff($fishIds, $found));
+            if ($missing === []) {
+                DB::table('fish')->whereIn('id', $found)->update(['fish_group_id' => $groupId]);
+            }
+
+            return $missing;
+        });
     }
 
     public function removeFish(int $id, int $fishId): RedirectResponse
@@ -168,7 +192,7 @@ class FishGroupController extends Controller
 
     private function groupGone(): RedirectResponse
     {
-        return redirect()->route('admin.fish-groups.index')->with('error', self::GONE_MESSAGE);
+        return redirect()->route('admin.fish-groups.index')->with('error', FishGroup::GONE_MESSAGE);
     }
 
     /** @param list<int> $missingIds */

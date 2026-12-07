@@ -127,7 +127,7 @@ it('renames a group, allowing a change of case on itself but not another group n
     $this->actingAs(userWithRole('editor'));
 
     $this->put("/admin/fish-groups/{$mine->id}", ['name' => 'tapez'])
-        ->assertRedirect("/admin/fish-groups/{$mine->id}/edit")
+        ->assertRedirect(GROUP_LIST_URL)
         ->assertSessionHas('success', '已改名為「tapez」');
     expect($mine->refresh()->name)->toBe('tapez');
 
@@ -328,6 +328,58 @@ it('answers a missing group with 404 on pages and a redirect with a message on w
     $this->delete("/admin/fish-groups/99999/fish/{$fish->id}")->assertRedirect(GROUP_LIST_URL)->assertSessionHas('error', GROUP_GONE_MESSAGE);
 
     expect(groupIdOf($fish))->toBeNull();
+});
+
+it('answers a rename of a missing group with the redirect even when the name is invalid or taken', function (string $name) {
+    FishGroup::create(['name' => 'Taken']);
+    $this->actingAs(userWithRole('editor'));
+
+    $this->put('/admin/fish-groups/99999', ['name' => $name])
+        ->assertRedirect(GROUP_LIST_URL)
+        ->assertSessionHas('error', GROUP_GONE_MESSAGE)
+        ->assertSessionHasNoErrors();
+})->with(['empty' => [''], 'too long' => [str_repeat('a', 51)], 'taken by another group' => ['taken']]);
+
+it('treats a group deleted after the first check but before the batch starts as gone', function () {
+    $group = FishGroup::create(['name' => 'Target']);
+    $fish = Fish::factory()->create();
+    $this->actingAs(userWithRole('editor'));
+    $deleted = false;
+    DB::listen(function ($query) use (&$deleted, $group) {
+        // 第一次確認總稱存在的查詢一結束，另一個人就把它刪了
+        if (! $deleted && stripos($query->sql, 'fish_groups') !== false) {
+            $deleted = true;
+            DB::table('fish_groups')->where('id', $group->id)->delete();
+        }
+    });
+
+    $this->post("/admin/fish-groups/{$group->id}/fish", ['fish_ids' => [$fish->id]])
+        ->assertRedirect(GROUP_LIST_URL)
+        ->assertSessionHas('error', GROUP_GONE_MESSAGE);
+
+    expect(groupIdOf($fish))->toBeNull();
+});
+
+it('treats a group deleted while the batch is running as gone when the foreign key refuses the write', function () {
+    $group = FishGroup::create(['name' => 'Target']);
+    $fish = Fish::factory()->create();
+    $this->actingAs(userWithRole('editor'));
+    $deleted = false;
+    DB::listen(function ($query) use (&$deleted, $group) {
+        // 批次已確認總稱存在、正在查魚時，另一個人把總稱刪了
+        $isFishSelect = stripos($query->sql, 'select') === 0 && preg_match('/from\s+[`"]fish[`"]/i', $query->sql);
+        if (! $deleted && $isFishSelect) {
+            $deleted = true;
+            DB::table('fish_groups')->where('id', $group->id)->delete();
+        }
+    });
+
+    $this->post("/admin/fish-groups/{$group->id}/fish", ['fish_ids' => [$fish->id]])
+        ->assertRedirect(GROUP_LIST_URL)
+        ->assertSessionHas('error', GROUP_GONE_MESSAGE);
+
+    expect($deleted)->toBeTrue()
+        ->and(groupIdOf($fish))->toBeNull();
 });
 
 it('enforces name uniqueness ignoring case in the schema itself', function () {
