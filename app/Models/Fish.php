@@ -4,7 +4,9 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 // 1. 引入 Attribute
@@ -64,6 +66,10 @@ class Fish extends Model
             $fish->audios->each->delete();
             $fish->tribalClassifications()->delete();
             $fish->captureRecords->each->delete();
+
+            // 離開總稱。軟刪除只會寫入 deleted_at／updated_at，改 Model 屬性不會存進資料庫，
+            // 所以直接下更新語句；它和刪除在同一個交易裡（見 FishController::destroy、FishMergeService）
+            DB::table($fish->getTable())->where($fish->getKeyName(), $fish->getKey())->update(['fish_group_id' => null]);
         });
     }
 
@@ -82,6 +88,12 @@ class Fish extends Model
     public function audios()
     {
         return $this->hasMany(FishAudio::class, 'fish_id');
+    }
+
+    // 所屬總稱；空值＝未分組
+    public function fishGroup(): BelongsTo
+    {
+        return $this->belongsTo(FishGroup::class);
     }
 
     // 一對多關聯：一隻魚有多個部落分類

@@ -78,6 +78,12 @@
           <div class="flex-1 min-w-0"><div class="hub-card__title">地名管理</div><div class="hub-card__desc">管理地名、族語名稱與使用狀態</div></div>
         </Link>
 
+        <!-- 魚類分組 -->
+        <Link href="/admin/fish-groups" class="hub-card">
+          <div class="hub-card__icon hub-card__icon--indigo"><span class="text-xl" aria-hidden="true">⑂</span></div>
+          <div class="flex-1 min-w-0"><div class="hub-card__title">魚類分組</div><div class="hub-card__desc">管理總稱與底下的魚</div></div>
+        </Link>
+
         <!-- 魚類報表 -->
         <Link href="/fish-report" class="hub-card">
           <div class="hub-card__icon hub-card__icon--orange">

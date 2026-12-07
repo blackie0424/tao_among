@@ -43,3 +43,20 @@ describe('後台控制台', () => {
       .toBeLessThan(links.findIndex(link => link.attributes('href') === '/fish-report'))
   })
 })
+
+describe('後台控制台：魚類分組入口（#315）', () => {
+  it('管理者看得到「魚類分組」卡片，連到管理頁', () => {
+    const wrapper = mount(AdminHub, {
+      props: {
+        stats: { fishCount: 0, audioCoverage: 0, pendingAudio: 0, monthlyNew: 0, topicCount: 0 },
+        pendingUsers: 0,
+      },
+    })
+
+    const card = wrapper.findAll('a').find((link) => link.attributes('href') === '/admin/fish-groups')
+
+    expect(card).toBeTruthy()
+    expect(card.text()).toContain('魚類分組')
+    expect(card.text()).toContain('管理總稱與底下的魚')
+  })
+})

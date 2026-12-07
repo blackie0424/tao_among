@@ -125,8 +125,8 @@ describe('各角色選單項目', () => {
 
   it.each([
     ['viewer', makeUser(), ['登出']],
-    ['editor', makeEditor(), ['田調工作區', '登出']],
-    ['admin', makeAdmin(), ['田調工作區', '系統管理後台', '登出']],
+    ['editor', makeEditor(), ['田調工作區', '魚類分組', '登出']],
+    ['admin', makeAdmin(), ['田調工作區', '魚類分組', '系統管理後台', '登出']],
   ])('%s 只顯示角色可用項目且沒有新增魚種', (_role, user, expectedItems) => {
     const wrapper = mountDropdown({ user })
     const itemTexts = wrapper.findAll('a').map((link) => link.text().trim())
@@ -154,5 +154,25 @@ describe('關閉行為', () => {
     const wrapper = mountDropdown({ user: makeAdmin() })
     await wrapper.find('[data-testid="link-admin-hub"]').trigger('click')
     expect(wrapper.emitted('close')).toBeTruthy()
+  })
+})
+
+// ────────────────────────────────────────────────────
+// 魚類分組入口（#315）
+// ────────────────────────────────────────────────────
+describe('魚類分組入口', () => {
+  it.each([
+    ['田調人員', makeEditor],
+    ['管理員', makeAdmin],
+  ])('%s：看得到「魚類分組」連到管理頁', (_label, makeUserFor) => {
+    const link = mountDropdown({ user: makeUserFor() }).find('[data-testid="link-fish-groups"]')
+
+    expect(link.exists()).toBe(true)
+    expect(link.text()).toBe('魚類分組')
+    expect(link.attributes('href')).toBe('/admin/fish-groups')
+  })
+
+  it('使用者（viewer）看不到「魚類分組」', () => {
+    expect(mountDropdown({ user: makeUser() }).find('[data-testid="link-fish-groups"]').exists()).toBe(false)
   })
 })

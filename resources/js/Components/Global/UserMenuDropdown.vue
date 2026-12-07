@@ -30,6 +30,14 @@
         >
           田調工作區
         </Link>
+        <Link
+          href="/admin/fish-groups"
+          data-testid="link-fish-groups"
+          class="flex min-h-touch-primary w-full items-center px-4 text-elder-body text-elder-text hover:bg-paper-raised hover:text-brand transition"
+          @click="$emit('close')"
+        >
+          魚類分組
+        </Link>
       </template>
 
       <!-- Admin Links -->

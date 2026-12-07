@@ -22,7 +22,7 @@ vi.mock('@/Components/Global/AppNavBar.vue', () => ({
   },
 }))
 
-vi.mock('@/Components/Global/FlashMessage.vue', () => ({ default: { template: '<div />' } }))
+vi.mock('@/Components/Global/FlashMessage.vue', () => ({ default: { template: '<div data-testid="flash-message" />' } }))
 vi.mock('@/Components/Global/AppFooter.vue', () => ({ default: { template: '<footer />' } }))
 
 describe('FishAppLayout 導覽 props', () => {
@@ -56,5 +56,15 @@ it('editor 且頁面有 fish 仍不注入編輯選單，保留返回導覽與固
   expect(wrapper.getComponent({ name: 'AppNavBar' }).props()).toMatchObject({
     mobileBackUrl: '/fish/42',
     mobileBackText: '返回魚頁',
+  })
+})
+
+describe('FishAppLayout 全域提示', () => {
+  it('預設顯示全域提示', () => {
+    expect(mount(FishAppLayout).find('[data-testid="flash-message"]').exists()).toBe(true)
+  })
+
+  it('showFlash 設為 false 時不顯示全域提示，由頁面自己顯示', () => {
+    expect(mount(FishAppLayout, { props: { showFlash: false } }).find('[data-testid="flash-message"]').exists()).toBe(false)
   })
 })

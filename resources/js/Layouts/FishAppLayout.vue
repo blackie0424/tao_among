@@ -20,7 +20,7 @@
     </AppNavBar>
 
     <!-- 全局 Flash Message -->
-    <FlashMessage />
+    <FlashMessage v-if="showFlash" />
 
     <!-- 主要內容區域 -->
     <main class="container mx-auto max-w-7xl px-4 py-6">
@@ -65,6 +65,11 @@ defineProps({
     default: true,
   },
   showHeader: {
+    type: Boolean,
+    default: true,
+  },
+  // 預設顯示全域提示；頁面要自己用 role=status／alert 顯示提示時設為 false
+  showFlash: {
     type: Boolean,
     default: true,
   },
