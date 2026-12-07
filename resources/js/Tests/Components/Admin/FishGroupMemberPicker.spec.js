@@ -306,6 +306,48 @@ describe('FishGroupMemberPicker 過時的搜尋結果', () => {
     expect(wrapper.get('[data-testid="member-search-failure"]').text()).toContain('搜尋失敗')
   })
 
+  it('重新確認還在等時又送出加入、這次回應也遺失：較早的確認完成後，不清掉較新的「還不確定」提示', async () => {
+    const wrapper = mountPicker()
+    await loseAddResponse(wrapper)
+    let finishSearch
+    h.get.mockReturnValueOnce(new Promise((resolve) => (finishSearch = resolve)))
+    await recheckButton(wrapper).trigger('click')
+    finishReload(true) // 成員已重新載入，搜尋回應還在等
+
+    await wrapper.get('[data-testid="member-add"]').trigger('click') // 再次加入
+    expect(h.post).toHaveBeenCalledTimes(2)
+    h.post.mock.calls[1][2].onFinish() // 這次回應也遺失
+    await flushPromises()
+    expect(wrapper.get('[data-testid="member-add-failure"]').text()).toContain(
+      '還不確定有沒有加入成功'
+    )
+
+    finishSearch({ data: { data: fishRows, has_more: false } }) // 較早的確認現在才完成
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="member-add-failure"]').text()).toContain(
+      '還不確定有沒有加入成功'
+    )
+  })
+
+  it('連按兩次「重新確認」，只有最新一次確認完成才清掉提示', async () => {
+    const wrapper = mountPicker()
+    await loseAddResponse(wrapper)
+    let finishFirstSearch
+    h.get.mockReturnValueOnce(new Promise((resolve) => (finishFirstSearch = resolve)))
+    await recheckButton(wrapper).trigger('click')
+    finishReload(true)
+    h.get.mockReturnValueOnce(new Promise(() => {})) // 第二次確認的查詢一直沒回來
+    await recheckButton(wrapper).trigger('click')
+
+    finishFirstSearch({ data: { data: fishRows, has_more: false } })
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="member-add-failure"]').text()).toContain(
+      '還不確定有沒有加入成功'
+    )
+  })
+
   it('重新查詢成功、但成員重新載入失敗：保留「還不確定」提示', async () => {
     const wrapper = mountPicker()
     await loseAddResponse(wrapper)

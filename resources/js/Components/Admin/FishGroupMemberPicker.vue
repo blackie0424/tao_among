@@ -145,6 +145,7 @@ const {
 
 let timer = null
 let latestSearch = 0
+let latestOperation = 0 // 加入與重新確認的序號：只有最新一次操作的確認，才能清掉「還不確定」提示
 
 watch(query, (value) => {
   clearTimeout(timer)
@@ -203,6 +204,7 @@ function ownerText(fish) {
 
 function add() {
   addError.value = ''
+  latestOperation++
   router.post(
     `/admin/fish-groups/${props.groupId}/fish`,
     { fish_ids: [...selected.value] },
@@ -241,7 +243,9 @@ function reloadMembers() {
 
 // 加入的回應可能遺失：同時重新查詢（「目前屬於」）與重新載入成員，兩個都確認了才清掉「還不確定」提示
 async function recheck() {
+  const thisOperation = ++latestOperation
   const [searched, reloaded] = await Promise.all([runSearch(), reloadMembers()])
-  if (searched && reloaded) clearAddFailure()
+  // 確認期間又加入了一次（可能又遺失回應），較早的確認不能把新的提示清掉
+  if (searched && reloaded && thisOperation === latestOperation) clearAddFailure()
 }
 </script>
