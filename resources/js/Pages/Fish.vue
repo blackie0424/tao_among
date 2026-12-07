@@ -3,8 +3,8 @@
 
   <FishAppLayout
     :pageTitle="fish.name"
-    mobileBackUrl="/fishs"
-    mobileBackText="魚類列表"
+    :mobileBackUrl="back.url"
+    :mobileBackText="back.text"
     :stickyMobile="false"
     :showMobileTitle="false"
   >
@@ -170,6 +170,13 @@ const visibleTabs = computed(() =>
 )
 
 const activeTab = ref('basic')
+
+// 從依總稱分組頁進來（網址帶 from=fish-groups）時返回分組頁；只認這一個值，其他照舊回魚類列表
+const FROM_FISH_GROUPS = 'fish-groups'
+const back =
+  new URLSearchParams(window.location.search).get('from') === FROM_FISH_GROUPS
+    ? { url: '/fish-groups', text: '依總稱分組' }
+    : { url: '/fishs', text: '魚類列表' }
 
 function confirmDelete() {
   if (confirm('確定要刪除這隻魚類資料嗎？此動作無法復原。')) {

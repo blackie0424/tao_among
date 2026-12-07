@@ -35,6 +35,23 @@
           @clear-all="clearAllFilters"
         />
 
+        <div
+          v-if="viewPageFailure"
+          data-testid="fish-groups-failure"
+          role="alert"
+          class="mb-4 rounded-xl border-2 border-brand bg-paper-raised px-4 py-3 text-elder-body text-elder-text"
+        >
+          <p>{{ viewPageFailure }}</p>
+          <button
+            type="button"
+            data-testid="fish-groups-retry"
+            class="mt-3 min-h-touch-secondary rounded-lg border-2 border-brand px-4 text-elder-body font-bold text-brand hover:bg-paper"
+            @click="openViewPage(viewPageHref)"
+          >
+            再試一次
+          </button>
+        </div>
+
         <FishViewBar
           v-if="currentView !== ALL_VIEW"
           :label="activeViewLabel"
@@ -113,7 +130,7 @@
 </template>
 
 <script setup>
-import { Head, usePage } from '@inertiajs/vue3'
+import { Head, router, usePage } from '@inertiajs/vue3'
 import { ref, onMounted, onBeforeUnmount, watch, computed, nextTick } from 'vue'
 import { canAccessLocation, isActivated } from '@/constants/roles'
 
@@ -135,6 +152,8 @@ import { useFishList } from '@/composables/useFishList'
 import { useFishListCache } from '@/composables/useFishListCache'
 import { useFishSearch } from '@/composables/useFishSearch'
 import { useFishViewPicker } from '@/composables/useFishViewPicker'
+import { useRequestFailure } from '@/composables/useRequestFailure'
+import { clearFishGroupExpansion } from '@/composables/useFishGroupExpansion'
 
 const PAGE_TITLE = 'among no tao'
 const ALL_VIEW = 'all'
@@ -292,12 +311,26 @@ const activeViewHint = computed(() => viewLabels.value[currentView.value]?.hint 
 // 選了看法：清掉搜尋條件，從第一頁重取；選的就是目前的不分類清單時不用重取
 const chooseView = (key) => {
   closeViewPicker()
+  const href = viewOptions.value?.find((option) => option.key === key)?.href
+  if (href) {
+    openViewPage(href)
+    return
+  }
   if (key === currentView.value && appliedFilters.value.length === 0) return
   currentView.value = key
   currentFilters.value = emptyFilters()
   nameQuery.value = ''
   doSearch()
   scrollToTop()
+}
+
+// 前往另一頁的看法（依總稱分組）：首頁清單與看法不動；斷線時留在首頁顯示提示與再試一次
+const viewPageHref = ref('')
+const { failure: viewPageFailure, track: trackViewPage } = useRequestFailure('沒有打開分組頁，請再試一次')
+const openViewPage = (href) => {
+  viewPageHref.value = href
+  clearFishGroupExpansion()
+  router.visit(href, trackViewPage())
 }
 
 // 依連續相同的段標題分段；沒有段標題（一般清單）就是一整段

@@ -191,6 +191,41 @@ describe('詳細頁導覽行為', () => {
     })
   })
 
+  describe('從依總稱分組頁進來（#318）', () => {
+    afterEach(() => window.history.replaceState({}, '', '/fish/1'))
+
+    const backProps = (wrapper) => {
+      const { mobileBackUrl, mobileBackText } = wrapper.getComponent({ name: 'FishAppLayout' }).props()
+      return { mobileBackUrl, mobileBackText }
+    }
+
+    it('網址帶 from=fish-groups 時返回鈕回分組頁，切換分頁後仍是', async () => {
+      window.history.replaceState({}, '', '/fish/1?from=fish-groups')
+      const wrapper = mountFish()
+      expect(backProps(wrapper)).toEqual({ mobileBackUrl: '/fish-groups', mobileBackText: '依總稱分組' })
+
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === '地方知識')
+        .trigger('click')
+
+      const params = new URLSearchParams(window.location.search)
+      expect(params.get('from')).toBe('fish-groups')
+      expect(params.get('tab')).toBe('local')
+      wrapper.unmount()
+      expect(backProps(mountFish())).toEqual({ mobileBackUrl: '/fish-groups', mobileBackText: '依總稱分組' })
+    })
+
+    it.each([
+      ['沒帶 from', '/fish/1'],
+      ['from 是其他值', '/fish/1?from=https://evil.example'],
+      ['from 大小寫不同', '/fish/1?from=Fish-Groups'],
+    ])('%s時維持返回魚類列表', (_name, url) => {
+      window.history.replaceState({}, '', url)
+      expect(backProps(mountFish())).toEqual({ mobileBackUrl: '/fishs', mobileBackText: '魚類列表' })
+    })
+  })
+
   it('分頁列在手機固定 top-0、桌機維持 top-20', () => {
     const wrapper = mountFish()
     const tabBar = wrapper.find('.sticky')

@@ -72,11 +72,11 @@
 import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 
 const ALL_VIEW_KEY = 'all'
-const GROUP_UNIT_VIEWS = ['same_name']
+const GROUP_UNIT_VIEWS = ['same_name', 'fish_groups']
 
 const props = defineProps({
   show: { type: Boolean, default: false },
-  // [{ key, label, hint, count }]，由後端依序給
+  // [{ key, label, hint, count, href? }]，由後端依序給；有 href 的選項前往另一頁
   options: { type: Array, default: () => [] },
 })
 
