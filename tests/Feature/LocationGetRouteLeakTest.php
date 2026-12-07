@@ -75,6 +75,9 @@ it('classifies every GET route and scans viewer data routes for location leaks',
 
     $excluded = [
         'admin' => 'admin only',
+        'admin/fish-groups' => 'editor only group manager; viewer and guest 403 covered by FishGroupControllerTest',
+        'admin/fish-groups/{id}/edit' => 'editor only group editor; viewer and guest 403 covered by FishGroupControllerTest',
+        'admin/fish-groups/{id}/fish-options' => 'editor only fish search for groups; viewer and guest 403 covered by FishGroupControllerTest',
         'admin/places' => 'admin only place manager',
         'admin/places/create' => 'admin only place creation form; non-admin access covered by AdminPlaceCreateTest',
         'admin/places/{place}/edit' => 'admin only place editor',
