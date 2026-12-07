@@ -238,21 +238,84 @@ describe('FishGroupMemberPicker 過時的搜尋結果', () => {
     expect(wrapper.text()).toContain('搜尋中…')
   })
 
-  it('加入的回應遺失時，不說「沒有成功」，並提供「重新確認」重新查詢與重新載入頁面', async () => {
-    const wrapper = mountPicker()
+  // 加入已經在伺服器成功但回應遺失：重新確認要同時重新查詢（目前屬於）與重新載入成員
+  const loseAddResponse = async (wrapper) => {
     await search(wrapper, 'tapez')
-    await wrapper.get('input[value="11"]').setValue(true)
+    await wrapper.get('input[value="12"]').setValue(true)
     await wrapper.get('[data-testid="member-add"]').trigger('click')
     h.post.mock.calls[0][2].onFinish()
     await flushPromises()
+  }
+  const recheckButton = (wrapper) =>
+    wrapper.get('[data-testid="member-add-failure"] [data-testid="failure-recheck"]')
+  const finishReload = (ok) => {
+    const options = h.reload.mock.calls.at(-1)[0]
+    if (ok) options.onSuccess()
+    options.onFinish()
+  }
+
+  it('加入的回應遺失時，不說「沒有成功」，並提供「重新確認」', async () => {
+    const wrapper = mountPicker()
+    await loseAddResponse(wrapper)
 
     const notice = wrapper.get('[data-testid="member-add-failure"]')
     expect(notice.text()).toContain('操作有可能已經完成')
     expect(notice.text()).not.toContain('沒有加入成功，')
+    expect(recheckButton(wrapper).exists()).toBe(true)
+  })
 
-    await notice.get('[data-testid="failure-recheck"]').trigger('click')
+  it('重新確認期間，舊的搜尋結果先收起來，不顯示可能已經過時的「目前屬於」', async () => {
+    const wrapper = mountPicker()
+    await loseAddResponse(wrapper)
+    h.get.mockReturnValueOnce(new Promise(() => {}))
+
+    await recheckButton(wrapper).trigger('click')
+
+    expect(wrapper.findAll('[data-testid="member-option"]')).toHaveLength(0)
+    expect(wrapper.text()).toContain('搜尋中…')
+  })
+
+  it('成員重新載入成功、重新查詢也成功，才清掉「還不確定」提示，並顯示新的歸屬', async () => {
+    const wrapper = mountPicker()
+    await loseAddResponse(wrapper)
+    h.get.mockResolvedValueOnce({
+      data: { data: [{ ...fishRows[1], group_name: '總稱甲' }], has_more: false },
+    })
+
+    await recheckButton(wrapper).trigger('click')
+    finishReload(true)
     await flushPromises()
-    expect(h.reload).toHaveBeenCalledTimes(1)
-    expect(h.get).toHaveBeenCalledTimes(2)
+
+    expect(wrapper.find('[data-testid="member-add-failure"] p').exists()).toBe(false)
+    expect(wrapper.get('[data-testid="member-option"]').text()).toContain('已在這個總稱')
+  })
+
+  it('成員重新載入成功、但重新查詢失敗：保留「還不確定」提示，舊歸屬不顯示，搜尋失敗可再試', async () => {
+    const wrapper = mountPicker()
+    await loseAddResponse(wrapper)
+    h.get.mockRejectedValueOnce(new Error('Network Error'))
+
+    await recheckButton(wrapper).trigger('click')
+    finishReload(true)
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="member-add-failure"]').text()).toContain(
+      '還不確定有沒有加入成功'
+    )
+    expect(wrapper.findAll('[data-testid="member-option"]')).toHaveLength(0)
+    expect(wrapper.get('[data-testid="member-search-failure"]').text()).toContain('搜尋失敗')
+  })
+
+  it('重新查詢成功、但成員重新載入失敗：保留「還不確定」提示', async () => {
+    const wrapper = mountPicker()
+    await loseAddResponse(wrapper)
+
+    await recheckButton(wrapper).trigger('click')
+    finishReload(false)
+    await flushPromises()
+
+    expect(wrapper.get('[data-testid="member-add-failure"]').text()).toContain(
+      '還不確定有沒有加入成功'
+    )
   })
 })

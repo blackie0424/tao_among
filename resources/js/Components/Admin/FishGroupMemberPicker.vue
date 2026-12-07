@@ -165,27 +165,31 @@ function clearResults() {
   stale.value = false
 }
 
+/** @returns {Promise<boolean>} 這次查詢確實完成（沒有被新的輸入取代、也沒有失敗） */
 async function runSearch() {
   const keyword = query.value.trim()
   const thisSearch = ++latestSearch
   if (!keyword) {
     clearResults()
     searchFailed.value = false
-    return
+    return true
   }
 
   searchFailed.value = false
+  stale.value = true // 查詢期間與失敗時，都不顯示可能已經過時的舊結果與歸屬
   try {
     const { data } = await axios.get(`/admin/fish-groups/${props.groupId}/fish-options`, {
       params: { q: keyword },
     })
-    if (thisSearch !== latestSearch) return // 輸入或查詢已經換了
+    if (thisSearch !== latestSearch) return false // 輸入或查詢已經換了
     results.value = data.data
     hasMore.value = data.has_more
     searched.value = keyword
     stale.value = false
+    return true
   } catch {
     if (thisSearch === latestSearch) searchFailed.value = true
+    return false
   }
 }
 
@@ -221,9 +225,23 @@ function add() {
   )
 }
 
-// 加入的回應可能遺失：重新查詢（「目前屬於」）並重新載入這個總稱的成員，讓人看實際狀態
-function recheck() {
-  runSearch()
-  router.reload({ only: ['group', 'fish'], onSuccess: clearAddFailure })
+// 重新載入這個總稱的成員；回傳是否成功
+function reloadMembers() {
+  return new Promise((resolve) => {
+    let ok = false
+    router.reload({
+      only: ['group', 'fish'],
+      onSuccess: () => {
+        ok = true
+      },
+      onFinish: () => resolve(ok),
+    })
+  })
+}
+
+// 加入的回應可能遺失：同時重新查詢（「目前屬於」）與重新載入成員，兩個都確認了才清掉「還不確定」提示
+async function recheck() {
+  const [searched, reloaded] = await Promise.all([runSearch(), reloadMembers()])
+  if (searched && reloaded) clearAddFailure()
 }
 </script>
