@@ -67,13 +67,23 @@ describe('FishGroupDeleteDialog 刪除確認視窗', () => {
 
   it('失敗原因放在 role=alert，視窗保持開啟可重試；處理中停用確認鈕', async () => {
     const wrapper = mountDialog({
-      failure: '沒有刪除成功，可能是網路中斷或逾時，請再試一次。',
+      failure: '還不確定有沒有刪除成功：總稱有可能已經刪除。',
       processing: true,
     })
 
     expect(wrapper.get('[data-testid="delete-failure"]').attributes('role')).toBe('alert')
-    expect(wrapper.get('[data-testid="delete-failure"]').text()).toContain('沒有刪除成功')
+    expect(wrapper.get('[data-testid="delete-failure"]').text()).toContain('還不確定有沒有刪除成功')
     expect(wrapper.get('[data-testid="delete-confirm"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('失敗提示附「回到列表確認」，按了送出 recheck', async () => {
+    const wrapper = mountDialog({ failure: '還不確定有沒有刪除成功：總稱有可能已經刪除。' })
+
+    const button = wrapper.get('[data-testid="delete-failure"] [data-testid="failure-recheck"]')
+    expect(button.text()).toBe('回到列表確認')
+    await button.trigger('click')
+
+    expect(wrapper.emitted('recheck')).toHaveLength(1)
   })
 
   it('關掉（卸載）後焦點回到打開前的按鈕', async () => {

@@ -6,6 +6,8 @@ import Edit from '@/Pages/Admin/FishGroups/Edit.vue'
 const h = vi.hoisted(() => ({
   put: vi.fn(),
   del: vi.fn(),
+  reload: vi.fn(),
+  visit: vi.fn(),
   page: { props: { flash: {} } },
   errors: {},
 }))
@@ -14,7 +16,7 @@ vi.mock('@inertiajs/vue3', async () => {
   const { reactive } = await import('vue')
   return {
     Head: { template: '<div />' },
-    router: { delete: h.del },
+    router: { delete: h.del, reload: h.reload, visit: h.visit },
     usePage: () => h.page,
     useForm: (data) => {
       const form = reactive({ ...data, errors: { ...h.errors }, processing: false })
@@ -58,6 +60,8 @@ const mountEdit = (props = { group, fish }) =>
 beforeEach(() => {
   h.put.mockReset()
   h.del.mockReset()
+  h.reload.mockReset()
+  h.visit.mockReset()
   h.page.props = { flash: {} }
   h.errors = {}
   document.body.innerHTML = ''
@@ -143,9 +147,7 @@ describe('Admin/FishGroups/Edit 移出', () => {
     await nextTick()
 
     expect(wrapper.get('[data-testid="remove-failure"]').attributes('role')).toBe('alert')
-    expect(wrapper.get('[data-testid="remove-failure"]').text()).toContain(
-      '沒有移出成功，可能是網路中斷或逾時'
-    )
+    expect(wrapper.get('[data-testid="remove-failure"]').text()).toContain('還不確定有沒有移出成功')
     expect(wrapper.findAll('[data-testid="member-row"]')).toHaveLength(2)
   })
 })
@@ -189,9 +191,7 @@ describe('Admin/FishGroups/Edit 改名', () => {
     await nextTick()
 
     expect(wrapper.get('[data-testid="rename-failure"]').attributes('role')).toBe('alert')
-    expect(wrapper.get('[data-testid="rename-failure"]').text()).toContain(
-      '沒有改名成功，可能是網路中斷或逾時'
-    )
+    expect(wrapper.get('[data-testid="rename-failure"]').text()).toContain('還不確定有沒有改名成功')
     expect(wrapper.get('#group-name').element.value).toBe('總稱丁')
   })
 })
@@ -235,11 +235,56 @@ describe('Admin/FishGroups/Edit 刪除總稱', () => {
     h.del.mock.calls[0][1].onFinish()
     await nextTick()
     expect(wrapper.find('[role="alertdialog"]').exists()).toBe(true)
-    expect(wrapper.get('[data-testid="delete-failure"]').text()).toContain(
-      '沒有刪除成功，可能是網路中斷或逾時'
-    )
+    expect(wrapper.get('[data-testid="delete-failure"]').text()).toContain('還不確定有沒有刪除成功')
 
     await wrapper.get('[data-testid="delete-confirm"]').trigger('click')
     expect(h.del).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('Admin/FishGroups/Edit 回應遺失時的重新確認', () => {
+  it('移出：提示不說「沒有成功」，「重新確認」重新載入這個總稱與成員', async () => {
+    const wrapper = mountEdit()
+    await wrapper.findAll('[data-testid="member-row"] button')[0].trigger('click')
+    h.del.mock.calls[0][1].onFinish()
+    await nextTick()
+
+    const notice = wrapper.get('[data-testid="remove-failure"]')
+    expect(notice.text()).toContain('操作有可能已經完成')
+    expect(notice.text()).not.toContain('沒有移出成功，')
+
+    await notice.get('[data-testid="failure-recheck"]').trigger('click')
+    expect(h.reload.mock.calls[0][0]).toMatchObject({ only: ['group', 'fish'] })
+  })
+
+  it('改名：「重新確認」重新載入，輸入的名稱還在', async () => {
+    const wrapper = mountEdit()
+    await wrapper.get('#group-name').setValue('總稱丁')
+    await wrapper.get('#rename-form').trigger('submit')
+    h.put.mock.calls[0][1].onFinish()
+    await nextTick()
+
+    await wrapper
+      .get('[data-testid="rename-failure"] [data-testid="failure-recheck"]')
+      .trigger('click')
+
+    expect(h.reload).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('#group-name').element.value).toBe('總稱丁')
+  })
+
+  it('刪除：伺服器可能已經刪掉，所以引導回列表確認，不去重新載入已不存在的編輯頁', async () => {
+    const wrapper = mountEdit()
+    await wrapper.get('[data-testid="delete-group"]').trigger('click')
+    await wrapper.get('[data-testid="delete-confirm"]').trigger('click')
+    h.del.mock.calls[0][1].onFinish()
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="delete-failure"]').text()).toContain('總稱有可能已經刪除')
+    await wrapper
+      .get('[data-testid="delete-failure"] [data-testid="failure-recheck"]')
+      .trigger('click')
+
+    expect(h.visit).toHaveBeenCalledWith('/admin/fish-groups')
+    expect(h.reload).not.toHaveBeenCalled()
   })
 })

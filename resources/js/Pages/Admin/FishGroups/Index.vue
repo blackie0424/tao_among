@@ -49,7 +49,7 @@
         {{ form.errors.name }}
       </p>
       <div role="alert" data-testid="new-group-failure" class="mt-2">
-        <p v-if="submitFailure" class="text-elder-aux text-red-700">{{ submitFailure }}</p>
+        <FishGroupFailureNotice v-if="submitFailure" :message="submitFailure" @recheck="recheck" />
       </div>
       <div class="mt-3 flex gap-3">
         <button
@@ -100,10 +100,11 @@
 
 <script setup>
 import { nextTick, ref } from 'vue'
-import { Head, Link, useForm } from '@inertiajs/vue3'
+import { Head, Link, router, useForm } from '@inertiajs/vue3'
 import FishAppLayout from '@/Layouts/FishAppLayout.vue'
 import FishGroupFlash from '@/Components/Admin/FishGroupFlash.vue'
-import { useRequestFailure } from '@/composables/useRequestFailure'
+import FishGroupFailureNotice from '@/Components/Admin/FishGroupFailureNotice.vue'
+import { unconfirmedMessage, useRequestFailure } from '@/composables/useRequestFailure'
 
 defineProps({
   groups: { type: Array, required: true },
@@ -113,7 +114,13 @@ const {
   failure: submitFailure,
   track,
   clear: clearFailure,
-} = useRequestFailure('沒有建立成功，可能是網路中斷或逾時。你輸入的名稱還在，請再按一次「建立」。')
+} = useRequestFailure(
+  unconfirmedMessage(
+    '建立成功',
+    '請按「重新確認」看目前的列表；你輸入的名稱還在，要重送也可以。',
+    '總稱可能已經建立'
+  )
+)
 
 const form = useForm({ name: '' })
 const formOpen = ref(false)
@@ -149,5 +156,10 @@ function submit() {
       onError: () => nameInput.value?.focus(),
     })
   )
+}
+
+// 重新載入列表看實際狀態；表單與輸入的名稱保留
+function recheck() {
+  router.reload({ only: ['groups'], onSuccess: clearFailure })
 }
 </script>

@@ -5,6 +5,7 @@ import Index from '@/Pages/Admin/FishGroups/Index.vue'
 
 const h = vi.hoisted(() => ({
   post: vi.fn(),
+  reload: vi.fn(),
   page: { props: { flash: {} } },
   errors: {},
 }))
@@ -13,6 +14,7 @@ vi.mock('@inertiajs/vue3', async () => {
   const { reactive } = await import('vue')
   return {
     Head: { template: '<div />' },
+    router: { reload: h.reload },
     Link: {
       template: '<a :href="href" :aria-label="$attrs[\'aria-label\']"><slot /></a>',
       props: ['href'],
@@ -49,6 +51,7 @@ const mountIndex = (props = { groups }) => mount(Index, { props, attachTo: docum
 
 beforeEach(() => {
   h.post.mockReset()
+  h.reload.mockReset()
   h.page.props = { flash: {} }
   h.errors = {}
   document.body.innerHTML = ''
@@ -193,7 +196,7 @@ describe('Admin/FishGroups/Index 新增總稱表單', () => {
   })
 
   describe('斷線或逾時', () => {
-    const FAILURE = '沒有建立成功，可能是網路中斷或逾時。你輸入的名稱還在，請再按一次「建立」。'
+    const FAILURE_START = '還不確定有沒有建立成功'
 
     // 請求結束時既沒有成功、也沒有驗證錯誤，就是斷線、逾時或伺服器錯誤
     const finishWithoutResult = (callIndex = 0) => h.post.mock.calls[callIndex][1].onFinish()
@@ -208,7 +211,11 @@ describe('Admin/FishGroups/Index 新增總稱表單', () => {
       await nextTick()
 
       expect(wrapper.get('[data-testid="new-group-failure"]').attributes('role')).toBe('alert')
-      expect(wrapper.get('[data-testid="new-group-failure"]').text()).toBe(FAILURE)
+      expect(wrapper.get('[data-testid="new-group-failure"]').text()).toContain(FAILURE_START)
+      expect(wrapper.get('[data-testid="new-group-failure"]').text()).toContain('可能已經建立')
+      expect(wrapper.get('[data-testid="new-group-failure"]').text()).not.toContain(
+        '沒有建立成功，'
+      )
       expect(wrapper.find('#new-group-form').exists()).toBe(true)
       expect(wrapper.get('#new-group-name').element.value).toBe('總稱丙')
     })
@@ -226,12 +233,31 @@ describe('Admin/FishGroups/Index 新增總稱表單', () => {
 
       expect(h.post).toHaveBeenCalledTimes(2)
       expect(h.post.mock.calls[1][2].name).toBe('總稱丙')
-      expect(wrapper.get('[data-testid="new-group-failure"]').text()).toBe('')
+      expect(wrapper.find('[data-testid="new-group-failure"] p').exists()).toBe(false)
 
       h.post.mock.calls[1][1].onSuccess()
       h.post.mock.calls[1][1].onFinish()
       await nextTick()
       expect(wrapper.find('#new-group-form').exists()).toBe(false)
+    })
+
+    it('「重新確認」重新載入列表，名稱還在，確認後清掉提示', async () => {
+      const wrapper = mountIndex()
+      await toggle(wrapper).trigger('click')
+      await wrapper.get('#new-group-name').setValue('總稱丙')
+      await wrapper.get('#new-group-form').trigger('submit')
+      finishWithoutResult()
+      await nextTick()
+
+      await wrapper
+        .get('[data-testid="new-group-failure"] [data-testid="failure-recheck"]')
+        .trigger('click')
+
+      expect(h.reload.mock.calls[0][0]).toMatchObject({ only: ['groups'] })
+      h.reload.mock.calls[0][0].onSuccess()
+      await nextTick()
+      expect(wrapper.find('[data-testid="new-group-failure"] p').exists()).toBe(false)
+      expect(wrapper.get('#new-group-name').element.value).toBe('總稱丙')
     })
 
     it('成功或驗證失敗後的結束不算斷線，不顯示失敗訊息', async () => {
@@ -242,7 +268,7 @@ describe('Admin/FishGroups/Index 新增總稱表單', () => {
       h.post.mock.calls[0][1].onFinish()
       await nextTick()
 
-      expect(wrapper.get('[data-testid="new-group-failure"]').text()).toBe('')
+      expect(wrapper.find('[data-testid="new-group-failure"] p').exists()).toBe(false)
     })
 
     it('收合表單後再展開，不留著舊的失敗訊息', async () => {
@@ -256,7 +282,7 @@ describe('Admin/FishGroups/Index 新增總稱表單', () => {
       await toggle(wrapper).trigger('click')
       await nextTick()
 
-      expect(wrapper.get('[data-testid="new-group-failure"]').text()).toBe('')
+      expect(wrapper.find('[data-testid="new-group-failure"] p').exists()).toBe(false)
     })
   })
 })

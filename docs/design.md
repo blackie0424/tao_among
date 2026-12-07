@@ -409,8 +409,8 @@ chung 於 Discord 確認（2026-11-26）。參考 puma.taipei/heart-island 的�
 - 畫面（前台版面 `FishAppLayout`，頁面自己用 `role="status"`／`role="alert"` 顯示提示，所以關掉版面內建的全域提示）：
   - `Pages/Admin/FishGroups/Index.vue`：列表、展開式新增表單。
   - `Pages/Admin/FishGroups/Edit.vue`：改名、底下的魚（移出）、加入魚、刪除；單頁往下排。
-  - `Components/Admin/`：`FishGroupFlash`（提示區）、`FishGroupMemberPicker`（搜尋與勾選加入）、`FishGroupDeleteDialog`（刪除確認，沿用 `useDialogFocus` 的 Tab 循環與還焦點）。
-  - `composables/useRequestFailure.js`：Inertia 2.0 沒有網路錯誤回呼，用「結束時既沒成功也沒驗證錯誤」判斷斷線、逾時、伺服器錯誤，保留輸入讓人重試。
+  - `Components/Admin/`：`FishGroupFlash`（提示區）、`FishGroupMemberPicker`（搜尋與勾選加入；輸入一變動，舊查詢就作廢、舊結果收起來不能再勾）、`FishGroupDeleteDialog`（刪除確認，沿用 `useDialogFocus` 的 Tab 循環與還焦點）、`FishGroupFailureNotice`（結果未確認的提示與「重新確認」按鈕）。
+  - `composables/useRequestFailure.js`：Inertia 2.0 沒有網路錯誤回呼，用「結束時既沒成功也沒驗證錯誤」判斷請求失敗。沒收到回應不代表伺服器沒做（可能處理完、回應遺失），所以提示寫「還不確定有沒有…成功」，保留輸入，並提供「重新確認」重新載入實際狀態（刪除則回列表確認），重送也安全：重複建立會被唯一索引擋下，改名、加入、移出、刪除都是重送不改變結果。
 
 ### 10.4 切分
 

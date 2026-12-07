@@ -16,7 +16,12 @@
         底下 {{ fishCount }} 條魚會變成未分組。魚本身、照片和紀錄都不會動。
       </p>
       <div role="alert" data-testid="delete-failure">
-        <p v-if="failure" class="text-elder-aux text-red-700">{{ failure }}</p>
+        <FishGroupFailureNotice
+          v-if="failure"
+          :message="failure"
+          recheck-label="回到列表確認"
+          @recheck="$emit('recheck')"
+        />
       </div>
       <div class="mt-3 flex gap-3">
         <button
@@ -44,6 +49,7 @@
 
 <script setup>
 import { onMounted, ref } from 'vue'
+import FishGroupFailureNotice from '@/Components/Admin/FishGroupFailureNotice.vue'
 import { useDialogFocus } from '@/composables/useDialogFocus'
 
 defineProps({
@@ -52,7 +58,7 @@ defineProps({
   failure: { type: String, default: '' },
   processing: { type: Boolean, default: false },
 })
-defineEmits(['cancel', 'confirm'])
+defineEmits(['cancel', 'confirm', 'recheck'])
 
 // 開啟（setup）時記下焦點、關掉（卸載）後還給「刪除這個總稱」；Tab 只在視窗內循環
 const { trapTab } = useDialogFocus()

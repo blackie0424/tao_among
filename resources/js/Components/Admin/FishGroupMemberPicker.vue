@@ -27,14 +27,18 @@
       </div>
     </div>
 
-    <p v-if="!searched && !searchFailed" class="mt-2 text-elder-aux text-elder-subtext">
+    <p v-if="stale && !searchFailed" class="mt-2 text-elder-aux text-elder-subtext">搜尋中…</p>
+    <p v-else-if="!searched && !searchFailed" class="mt-2 text-elder-aux text-elder-subtext">
       輸入魚名開始搜尋
     </p>
-    <p v-else-if="searched && !results.length" class="mt-2 text-elder-aux text-elder-subtext">
+    <p
+      v-else-if="searched && !results.length && !stale"
+      class="mt-2 text-elder-aux text-elder-subtext"
+    >
       找不到名稱含有「{{ searched }}」的魚
     </p>
 
-    <ul v-if="results.length" class="mt-2">
+    <ul v-if="results.length && !stale" class="mt-2">
       <li
         v-for="fish in results"
         :key="fish.id"
@@ -52,7 +56,13 @@
             :disabled="isMember(fish)"
             class="h-7 w-7 shrink-0 accent-brand"
           />
-          <img :src="fish.image_url" alt="" class="h-14 w-14 shrink-0 rounded object-cover" />
+          <img
+            :src="fish.image_url"
+            alt=""
+            width="56"
+            height="56"
+            class="h-14 w-14 shrink-0 rounded object-cover"
+          />
           <span class="min-w-0">
             <span class="block break-words font-serif text-elder-name text-elder-text">{{
               fish.name
@@ -62,7 +72,9 @@
         </label>
       </li>
     </ul>
-    <p v-if="hasMore" class="mt-2 text-elder-aux text-elder-subtext">還有更多，請輸入更多字</p>
+    <p v-if="hasMore && !stale" class="mt-2 text-elder-aux text-elder-subtext">
+      還有更多，請輸入更多字
+    </p>
 
     <div class="sticky bottom-0 mt-3 border-t border-rule bg-paper-raised py-2">
       <p
@@ -73,9 +85,8 @@
         已選 {{ selected.length }} 條
       </p>
       <div role="alert" data-testid="member-add-failure">
-        <p v-if="addError || addFailure" class="text-elder-aux text-red-700">
-          {{ addError || addFailure }}
-        </p>
+        <p v-if="addError" class="text-elder-aux text-red-700">{{ addError }}</p>
+        <FishGroupFailureNotice v-else-if="addFailure" :message="addFailure" @recheck="recheck" />
       </div>
       <button
         type="button"
@@ -102,7 +113,8 @@
 import { ref, watch } from 'vue'
 import axios from 'axios'
 import { router } from '@inertiajs/vue3'
-import { useRequestFailure } from '@/composables/useRequestFailure'
+import FishGroupFailureNotice from '@/Components/Admin/FishGroupFailureNotice.vue'
+import { unconfirmedMessage, useRequestFailure } from '@/composables/useRequestFailure'
 
 const SEARCH_DEBOUNCE_MS = 300
 
@@ -116,29 +128,48 @@ const results = ref([])
 const hasMore = ref(false)
 const searched = ref('') // 目前結果是用哪個關鍵字查的
 const searchFailed = ref(false)
+const stale = ref(false) // 輸入已經變了，眼前的結果不是這個輸入的
 const selected = ref([])
 const adding = ref(false)
 const addError = ref('')
-const { failure: addFailure, track } = useRequestFailure(
-  () =>
-    `沒有加入成功，可能是網路中斷或逾時。你勾選的魚還在，請再按一次「加入已選的 ${selected.value.length} 條」。`
+const {
+  failure: addFailure,
+  track,
+  clear: clearAddFailure,
+} = useRequestFailure(() =>
+  unconfirmedMessage(
+    '加入成功',
+    `請按「重新確認」看目前的狀態；你勾選的 ${selected.value.length} 條還在，要重送也可以。`
+  )
 )
 
 let timer = null
 let latestSearch = 0
 
-watch(query, () => {
+watch(query, (value) => {
   clearTimeout(timer)
+  latestSearch++ // 輸入一變，已經送出的舊查詢就作廢，晚回來也不顯示
+  searchFailed.value = false
+  if (!value.trim()) {
+    clearResults()
+    return
+  }
+  stale.value = true // 舊結果先收起來，不能再勾，等新結果
   timer = setTimeout(runSearch, SEARCH_DEBOUNCE_MS)
 })
+
+function clearResults() {
+  results.value = []
+  hasMore.value = false
+  searched.value = ''
+  stale.value = false
+}
 
 async function runSearch() {
   const keyword = query.value.trim()
   const thisSearch = ++latestSearch
   if (!keyword) {
-    results.value = []
-    hasMore.value = false
-    searched.value = ''
+    clearResults()
     searchFailed.value = false
     return
   }
@@ -148,10 +179,11 @@ async function runSearch() {
     const { data } = await axios.get(`/admin/fish-groups/${props.groupId}/fish-options`, {
       params: { q: keyword },
     })
-    if (thisSearch !== latestSearch) return // 比較晚送出的查詢已經取代它
+    if (thisSearch !== latestSearch) return // 輸入或查詢已經換了
     results.value = data.data
     hasMore.value = data.has_more
     searched.value = keyword
+    stale.value = false
   } catch {
     if (thisSearch === latestSearch) searchFailed.value = true
   }
@@ -187,5 +219,11 @@ function add() {
       },
     })
   )
+}
+
+// 加入的回應可能遺失：重新查詢（「目前屬於」）並重新載入這個總稱的成員，讓人看實際狀態
+function recheck() {
+  runSearch()
+  router.reload({ only: ['group', 'fish'], onSuccess: clearAddFailure })
 }
 </script>

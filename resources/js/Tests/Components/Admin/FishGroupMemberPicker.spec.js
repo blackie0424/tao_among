@@ -2,10 +2,10 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import FishGroupMemberPicker from '@/Components/Admin/FishGroupMemberPicker.vue'
 
-const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn() }))
+const h = vi.hoisted(() => ({ get: vi.fn(), post: vi.fn(), reload: vi.fn() }))
 
 vi.mock('axios', () => ({ default: { get: h.get } }))
-vi.mock('@inertiajs/vue3', () => ({ router: { post: h.post } }))
+vi.mock('@inertiajs/vue3', () => ({ router: { post: h.post, reload: h.reload } }))
 
 const OPTIONS_URL = '/admin/fish-groups/7/fish-options'
 const ADD_URL = '/admin/fish-groups/7/fish'
@@ -32,6 +32,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   h.get.mockReset()
   h.post.mockReset()
+  h.reload.mockReset()
   h.get.mockResolvedValue({ data: { data: fishRows, has_more: false } })
   document.body.innerHTML = ''
 })
@@ -174,7 +175,7 @@ describe('FishGroupMemberPicker 勾選與加入', () => {
     await flushPromises()
 
     expect(wrapper.get('[data-testid="member-add-failure"]').text()).toContain(
-      '沒有加入成功，可能是網路中斷或逾時'
+      '還不確定有沒有加入成功'
     )
     expect(wrapper.get('[data-testid="member-selected-count"]').text()).toBe('已選 2 條')
 
@@ -182,5 +183,76 @@ describe('FishGroupMemberPicker 勾選與加入', () => {
     expect(h.post).toHaveBeenCalledTimes(2)
     expect(h.post.mock.calls[1][1]).toEqual({ fish_ids: [11, 12] })
     expect(wrapper.get('[data-testid="member-add-failure"]').text()).toBe('')
+  })
+})
+
+describe('FishGroupMemberPicker 過時的搜尋結果', () => {
+  const deferred = () => {
+    let resolve
+    const promise = new Promise((r) => (resolve = r))
+    return { promise, resolve }
+  }
+
+  it('輸入清空後，先前送出的查詢才回來也不顯示，回到「輸入魚名開始搜尋」', async () => {
+    const wrapper = mountPicker()
+    const slow = deferred()
+    h.get.mockReturnValueOnce(slow.promise)
+    await wrapper.get('#member-search').setValue('tapez')
+    await vi.advanceTimersByTimeAsync(400)
+
+    await wrapper.get('#member-search').setValue('')
+    slow.resolve({ data: { data: fishRows, has_more: false } })
+    await flushPromises()
+
+    expect(wrapper.findAll('[data-testid="member-option"]')).toHaveLength(0)
+    expect(wrapper.text()).toContain('輸入魚名開始搜尋')
+  })
+
+  it('輸入改成別的字後，舊關鍵字的結果不顯示，只顯示新關鍵字的結果', async () => {
+    const wrapper = mountPicker()
+    const slow = deferred()
+    h.get.mockReturnValueOnce(slow.promise)
+    await wrapper.get('#member-search').setValue('tapez')
+    await vi.advanceTimersByTimeAsync(400)
+
+    await wrapper.get('#member-search').setValue('veras')
+    slow.resolve({ data: { data: fishRows, has_more: false } })
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="member-option"]')).toHaveLength(0)
+
+    h.get.mockResolvedValueOnce({ data: { data: [fishRows[1]], has_more: false } })
+    await vi.advanceTimersByTimeAsync(400)
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="member-option"]')).toHaveLength(1)
+    expect(h.get).toHaveBeenLastCalledWith(OPTIONS_URL, { params: { q: 'veras' } })
+  })
+
+  it('輸入一變動，舊結果馬上收起來不能再勾，並寫「搜尋中…」', async () => {
+    const wrapper = mountPicker()
+    await search(wrapper, 'tapez')
+    expect(wrapper.findAll('[data-testid="member-option"]')).toHaveLength(3)
+
+    await wrapper.get('#member-search').setValue('tapezz')
+
+    expect(wrapper.findAll('[data-testid="member-option"]')).toHaveLength(0)
+    expect(wrapper.text()).toContain('搜尋中…')
+  })
+
+  it('加入的回應遺失時，不說「沒有成功」，並提供「重新確認」重新查詢與重新載入頁面', async () => {
+    const wrapper = mountPicker()
+    await search(wrapper, 'tapez')
+    await wrapper.get('input[value="11"]').setValue(true)
+    await wrapper.get('[data-testid="member-add"]').trigger('click')
+    h.post.mock.calls[0][2].onFinish()
+    await flushPromises()
+
+    const notice = wrapper.get('[data-testid="member-add-failure"]')
+    expect(notice.text()).toContain('操作有可能已經完成')
+    expect(notice.text()).not.toContain('沒有加入成功，')
+
+    await notice.get('[data-testid="failure-recheck"]').trigger('click')
+    await flushPromises()
+    expect(h.reload).toHaveBeenCalledTimes(1)
+    expect(h.get).toHaveBeenCalledTimes(2)
   })
 })

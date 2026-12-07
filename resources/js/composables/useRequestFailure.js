@@ -36,3 +36,11 @@ export function useRequestFailure(message) {
 
   return { failure, track, clear }
 }
+
+/**
+ * 沒收到回應，不代表伺服器沒做：可能已經處理完、只是回應在途中遺失。
+ * 所以提示不能斷言「沒有成功」，要說「還不確定」，並引導人重新確認實際狀態。
+ */
+export function unconfirmedMessage(action, next, done = '操作有可能已經完成') {
+  return `還不確定有沒有${action}：可能是網路中斷或逾時，${done}。${next}`
+}

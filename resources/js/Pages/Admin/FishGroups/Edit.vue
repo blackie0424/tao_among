@@ -27,7 +27,11 @@
           {{ form.errors.name }}
         </p>
         <div role="alert" data-testid="rename-failure" class="mt-1">
-          <p v-if="renameFailure" class="text-elder-aux text-red-700">{{ renameFailure }}</p>
+          <FishGroupFailureNotice
+            v-if="renameFailure"
+            :message="renameFailure"
+            @recheck="recheck(clearRenameFailure)"
+          />
         </div>
         <div class="mt-2 text-right">
           <button
@@ -56,7 +60,11 @@
         底下的魚（{{ fish.length }}）
       </h2>
       <div role="alert" data-testid="remove-failure" class="mt-1">
-        <p v-if="removeFailure" class="text-elder-aux text-red-700">{{ removeFailure }}</p>
+        <FishGroupFailureNotice
+          v-if="removeFailure"
+          :message="removeFailure"
+          @recheck="recheck(clearRemoveFailure)"
+        />
       </div>
       <ul v-if="fish.length" ref="memberList">
         <li
@@ -66,7 +74,13 @@
           class="flex min-h-[4.5rem] items-center justify-between gap-3 border-b border-rule py-2"
         >
           <div class="flex min-w-0 items-center gap-3">
-            <img :src="item.image_url" alt="" class="h-14 w-14 shrink-0 rounded object-cover" />
+            <img
+              :src="item.image_url"
+              alt=""
+              width="56"
+              height="56"
+              class="h-14 w-14 shrink-0 rounded object-cover"
+            />
             <span class="break-words font-serif text-elder-name text-elder-text">{{
               item.name
             }}</span>
@@ -107,6 +121,7 @@
       :processing="deleting"
       @cancel="cancelDelete"
       @confirm="confirmDelete"
+      @recheck="router.visit('/admin/fish-groups')"
     />
   </FishAppLayout>
 </template>
@@ -116,9 +131,10 @@ import { nextTick, ref } from 'vue'
 import { Head, router, useForm } from '@inertiajs/vue3'
 import FishAppLayout from '@/Layouts/FishAppLayout.vue'
 import FishGroupFlash from '@/Components/Admin/FishGroupFlash.vue'
+import FishGroupFailureNotice from '@/Components/Admin/FishGroupFailureNotice.vue'
 import FishGroupMemberPicker from '@/Components/Admin/FishGroupMemberPicker.vue'
 import FishGroupDeleteDialog from '@/Components/Admin/FishGroupDeleteDialog.vue'
-import { useRequestFailure } from '@/composables/useRequestFailure'
+import { unconfirmedMessage, useRequestFailure } from '@/composables/useRequestFailure'
 
 const props = defineProps({
   group: { type: Object, required: true },
@@ -134,17 +150,26 @@ const memberList = ref(null)
 const confirmOpen = ref(false)
 const deleting = ref(false)
 
-const { failure: renameFailure, track: trackRename } = useRequestFailure(
-  '沒有改名成功，可能是網路中斷或逾時。你輸入的名稱還在，請再按一次「改名」。'
+const RECHECK_HINT = '請按「重新確認」看目前的狀態。'
+const {
+  failure: renameFailure,
+  track: trackRename,
+  clear: clearRenameFailure,
+} = useRequestFailure(
+  unconfirmedMessage('改名成功', `${RECHECK_HINT}你輸入的名稱還在，要重送也可以。`)
 )
-const { failure: removeFailure, track: trackRemove } = useRequestFailure(
-  '沒有移出成功，可能是網路中斷或逾時，請再試一次。'
-)
+const {
+  failure: removeFailure,
+  track: trackRemove,
+  clear: clearRemoveFailure,
+} = useRequestFailure(unconfirmedMessage('移出成功', RECHECK_HINT))
 const {
   failure: deleteFailure,
   track: trackDelete,
   clear: clearDeleteFailure,
-} = useRequestFailure('沒有刪除成功，可能是網路中斷或逾時，請再試一次。')
+} = useRequestFailure(
+  unconfirmedMessage('刪除成功', '請按「回到列表確認」。', '總稱有可能已經刪除')
+)
 
 function rename() {
   form.put(groupUrl, trackRename({ preserveScroll: true, onError: () => nameInput.value?.focus() }))
@@ -163,6 +188,11 @@ function remove(item, index) {
       },
     })
   )
+}
+
+// 重新載入這個總稱與底下的魚，看實際狀態；輸入的名稱保留
+function recheck(clearFailure) {
+  router.reload({ only: ['group', 'fish'], onSuccess: clearFailure })
 }
 
 function cancelDelete() {
