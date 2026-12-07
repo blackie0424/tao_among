@@ -26,14 +26,19 @@
               data-testid="basic-management-actions"
               class="flex flex-wrap items-start gap-6 mb-4"
             >
-              <TabEditActions
-                :items="[
-                  { label: '編輯名稱', href: `/fish/${fish.id}/edit` },
-                ]"
-              />
+              <TabEditActions :items="[{ label: '編輯名稱', href: `/fish/${fish.id}/edit` }]" />
               <div aria-label="魚類刪除與合併" class="flex flex-wrap gap-3">
-                <Link :href="`/fish/${fish.id}/merge`" class="inline-flex items-center rounded-lg border border-red-600 px-4 min-h-touch-secondary text-elder-body text-red-700 hover:bg-red-50">合併魚類</Link>
-                <button @click="confirmDelete" class="inline-flex items-center rounded-lg bg-red-600 px-4 min-h-touch-secondary text-elder-body text-white hover:bg-red-700">刪除魚類</button>
+                <Link
+                  :href="`/fish/${fish.id}/merge`"
+                  class="inline-flex items-center rounded-lg border border-red-600 px-4 min-h-touch-secondary text-elder-body text-red-700 hover:bg-red-50"
+                  >合併魚類</Link
+                >
+                <button
+                  @click="confirmDelete"
+                  class="inline-flex items-center rounded-lg bg-red-600 px-4 min-h-touch-secondary text-elder-body text-white hover:bg-red-700"
+                >
+                  刪除魚類
+                </button>
               </div>
             </div>
             <FishGridLayout>
