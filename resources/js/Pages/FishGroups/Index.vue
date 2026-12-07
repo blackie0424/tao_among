@@ -2,9 +2,15 @@
   <Head title="依總稱分組 | among" />
   <FishAppLayout pageTitle="依總稱分組" mobileBackUrl="/" mobileBackText="首頁">
     <h1 class="font-serif text-elder-title text-elder-text">依總稱分組</h1>
-    <p class="mb-4 mt-1 text-elder-body text-elder-subtext">叫法相同或相近的魚放在一起。點總稱展開。</p>
+    <p class="mb-4 mt-1 text-elder-body text-elder-subtext">
+      叫法相同或相近的魚放在一起。點總稱展開。
+    </p>
 
-    <p v-if="!groups.length" data-testid="groups-empty" class="mb-4 text-elder-body text-elder-text">
+    <p
+      v-if="!groups.length"
+      data-testid="groups-empty"
+      class="mb-4 text-elder-body text-elder-text"
+    >
       還沒有分組，田調人員建立後會出現在這裡
     </p>
 

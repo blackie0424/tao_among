@@ -40,7 +40,13 @@ const NIGHT_META = { key: 'night', label: NIGHT_LABEL, hint: '有人記錄在晚
 // failure：none 正常、network 網路中斷（沒有回應）、http500 伺服器錯誤（非 Inertia 的網頁）
 // optionsFailed：第一頁選項計算失敗（viewOptions 為 null）
 // groupsFailure：none 正常、network 網路中斷、error 伺服器回 Inertia 的 Error 頁（500）
-const server = { failure: 'none', optionsFailed: false, loads: 0, groupsFailure: 'none', groupsLoads: 0 }
+const server = {
+  failure: 'none',
+  optionsFailed: false,
+  loads: 0,
+  groupsFailure: 'none',
+  groupsLoads: 0,
+}
 
 const baseProps = () => ({
   filters: {},
@@ -108,7 +114,12 @@ const fishGroupsResponse = (url, config) => {
     throw Object.assign(new Error('Network Error'), { isAxiosError: true, code: 'ERR_NETWORK' })
   }
   if (server.groupsFailure === 'error') {
-    const page = { component: 'Error', url: url.pathname, version: VERSION, props: { ...baseProps(), status: 500 } }
+    const page = {
+      component: 'Error',
+      url: url.pathname,
+      version: VERSION,
+      props: { ...baseProps(), status: 500 },
+    }
     throw Object.assign(new Error('Request failed with status code 500'), {
       isAxiosError: true,
       response: inertiaResponse(page, config, 500),
@@ -166,7 +177,8 @@ const startApp = async () => {
   await inertia.createInertiaApp({
     id: 'app',
     page: inertiaPage(new URL('http://localhost/'), listProps(new URLSearchParams())),
-    resolve: (name) => PAGES[name] ?? (name === 'Fishs' ? Fishs : { render: () => h('p', '其他頁面') }),
+    resolve: (name) =>
+      PAGES[name] ?? (name === 'Fishs' ? Fishs : { render: () => h('p', '其他頁面') }),
     setup({ el, App, props, plugin }) {
       createApp({ render: () => h(App, props) })
         .use(plugin)
@@ -204,7 +216,13 @@ describe('清單看法：實際請求失敗與歷史返回（真的 Inertia）',
     localStorage.clear()
     window.history.replaceState(null, '', '/')
     document.body.innerHTML = '<div id="app"></div>'
-    Object.assign(server, { failure: 'none', optionsFailed: false, loads: 0, groupsFailure: 'none', groupsLoads: 0 })
+    Object.assign(server, {
+      failure: 'none',
+      optionsFailed: false,
+      loads: 0,
+      groupsFailure: 'none',
+      groupsLoads: 0,
+    })
     stopSwallowing = swallowInertiaFailureEvents()
   })
 

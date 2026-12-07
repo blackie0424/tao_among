@@ -326,7 +326,8 @@ const chooseView = (key) => {
 
 // 前往另一頁的看法（依總稱分組）：首頁清單與看法不動；斷線時留在首頁顯示提示與再試一次
 const viewPageHref = ref('')
-const { failure: viewPageFailure, track: trackViewPage } = useRequestFailure('沒有打開分組頁，請再試一次')
+const { failure: viewPageFailure, track: trackViewPage } =
+  useRequestFailure('沒有打開分組頁，請再試一次')
 const openViewPage = (href) => {
   viewPageHref.value = href
   clearFishGroupExpansion()

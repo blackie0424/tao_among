@@ -53,9 +53,12 @@ describe('FishGroups/Index 樹狀頁', () => {
       mobileBackUrl: '/',
       mobileBackText: '首頁',
     })
-    const summaries = wrapper
-      .findAll('summary')
-      .map((s) => s.findAll('span').map((span) => span.text()).join(' '))
+    const summaries = wrapper.findAll('summary').map((s) =>
+      s
+        .findAll('span')
+        .map((span) => span.text())
+        .join(' ')
+    )
     expect(summaries).toEqual(['arayo 2 條', 'ilek 1 條', '未分組（2 條）'])
     expect(isOpen(wrapper, 'group-3')).toBe(false)
     expect(isOpen(wrapper, 'group-7')).toBe(false)
@@ -72,10 +75,11 @@ describe('FishGroups/Index 樹狀頁', () => {
     expect(img.attributes('alt')).toBe('')
     expect(img.attributes('src')).toBe('https://img.example/31.jpg')
     expect(img.attributes('loading')).toBe('lazy')
-    expect(sectionOf(wrapper, 'group-ungrouped').findAll('a').map((a) => a.attributes('href'))).toEqual([
-      '/fish/91?from=fish-groups',
-      '/fish/92?from=fish-groups',
-    ])
+    expect(
+      sectionOf(wrapper, 'group-ungrouped')
+        .findAll('a')
+        .map((a) => a.attributes('href'))
+    ).toEqual(['/fish/91?from=fish-groups', '/fish/92?from=fish-groups'])
   })
 
   it('報讀：每列 summary 念出名稱與條數，展開狀態由原生 details 提供', () => {
