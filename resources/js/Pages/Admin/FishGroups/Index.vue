@@ -36,6 +36,7 @@
       >
       <input
         id="new-group-name"
+        name="name"
         ref="nameInput"
         v-model="form.name"
         type="text"
@@ -47,6 +48,9 @@
       <p v-if="form.errors.name" id="new-group-name-error" class="mt-1 text-elder-aux text-red-700">
         {{ form.errors.name }}
       </p>
+      <div role="alert" data-testid="new-group-failure" class="mt-2">
+        <p v-if="submitFailure" class="text-elder-aux text-red-700">{{ submitFailure }}</p>
+      </div>
       <div class="mt-3 flex gap-3">
         <button
           type="submit"
@@ -104,8 +108,12 @@ defineProps({
   groups: { type: Array, required: true },
 })
 
+const SUBMIT_FAILURE_MESSAGE =
+  '沒有建立成功，可能是網路中斷或逾時。你輸入的名稱還在，請再按一次「建立」。'
+
 const form = useForm({ name: '' })
 const formOpen = ref(false)
+const submitFailure = ref('')
 const toggleButton = ref(null)
 const nameInput = ref(null)
 
@@ -122,6 +130,7 @@ async function toggleForm() {
 // 收合後把焦點還給「新增總稱」按鈕
 async function closeForm() {
   formOpen.value = false
+  submitFailure.value = ''
   form.reset()
   form.clearErrors()
   await nextTick()
@@ -129,10 +138,22 @@ async function closeForm() {
 }
 
 function submit() {
+  submitFailure.value = ''
+  // 結束時既沒有成功、也沒有驗證錯誤，就是斷線、逾時或伺服器錯誤：保留輸入，讓人重試
+  let gotResult = false
   form.post('/admin/fish-groups', {
     preserveScroll: true,
-    onSuccess: closeForm,
-    onError: () => nameInput.value?.focus(),
+    onSuccess: () => {
+      gotResult = true
+      closeForm()
+    },
+    onError: () => {
+      gotResult = true
+      nameInput.value?.focus()
+    },
+    onFinish: () => {
+      if (!gotResult) submitFailure.value = SUBMIT_FAILURE_MESSAGE
+    },
   })
 }
 </script>
