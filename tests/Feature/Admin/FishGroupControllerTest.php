@@ -230,7 +230,7 @@ it('removes a fish from its group and leaves a fish of another group alone', fun
 
     $this->delete("/admin/fish-groups/{$group->id}/fish/{$mine->id}")
         ->assertRedirect("/admin/fish-groups/{$group->id}/edit")
-        ->assertSessionHas('success');
+        ->assertSessionHas('success', "已將「{$mine->name}」移出");
     $this->delete("/admin/fish-groups/{$group->id}/fish/{$theirs->id}");
 
     expect(groupIdOf($mine))->toBeNull()

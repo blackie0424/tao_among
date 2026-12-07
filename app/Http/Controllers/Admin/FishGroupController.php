@@ -181,7 +181,9 @@ class FishGroupController extends Controller
         // 只移出屬於這個總稱的魚，別組的魚不動
         DB::table('fish')->where('id', $fishId)->where('fish_group_id', $group->id)->update(['fish_group_id' => null]);
 
-        return redirect()->route('admin.fish-groups.edit', $group->id)->with('success', '已移出');
+        $name = Fish::withTrashed()->whereKey($fishId)->value('name') ?? "編號 {$fishId}";
+
+        return redirect()->route('admin.fish-groups.edit', $group->id)->with('success', "已將「{$name}」移出");
     }
 
     /** @return array{id:int,name:string,image_url:string} */

@@ -1,0 +1,191 @@
+<template>
+  <section aria-labelledby="picker-heading" class="mt-6 border-t border-rule pt-4">
+    <h2 id="picker-heading" class="text-elder-body font-bold text-elder-text">加入魚</h2>
+
+    <label for="member-search" class="sr-only">搜尋魚名</label>
+    <input
+      id="member-search"
+      v-model="query"
+      type="search"
+      name="q"
+      autocomplete="off"
+      placeholder="搜尋魚名…"
+      class="mt-2 min-h-touch-primary w-full rounded-lg border border-rule-strong bg-paper-raised px-4 text-elder-body text-elder-text"
+    />
+
+    <div role="alert" data-testid="member-search-failure" class="mt-2">
+      <div v-if="searchFailed" class="text-elder-aux text-red-700">
+        搜尋失敗，可能是網路中斷或逾時。你輸入的字還在。
+        <button
+          type="button"
+          data-testid="member-search-retry"
+          class="ml-2 min-h-touch-secondary px-2 text-brand underline"
+          @click="runSearch"
+        >
+          再試一次
+        </button>
+      </div>
+    </div>
+
+    <p v-if="!searched && !searchFailed" class="mt-2 text-elder-aux text-elder-subtext">
+      輸入魚名開始搜尋
+    </p>
+    <p v-else-if="searched && !results.length" class="mt-2 text-elder-aux text-elder-subtext">
+      找不到名稱含有「{{ searched }}」的魚
+    </p>
+
+    <ul v-if="results.length" class="mt-2">
+      <li
+        v-for="fish in results"
+        :key="fish.id"
+        data-testid="member-option"
+        class="border-b border-rule"
+      >
+        <label
+          class="flex min-h-touch-primary items-center gap-3 py-2"
+          :class="isMember(fish) ? 'opacity-60' : ''"
+        >
+          <input
+            v-model="selected"
+            type="checkbox"
+            :value="fish.id"
+            :disabled="isMember(fish)"
+            class="h-7 w-7 shrink-0 accent-brand"
+          />
+          <img :src="fish.image_url" alt="" class="h-14 w-14 shrink-0 rounded object-cover" />
+          <span class="min-w-0">
+            <span class="block break-words font-serif text-elder-name text-elder-text">{{
+              fish.name
+            }}</span>
+            <span class="block text-elder-aux text-elder-subtext">{{ ownerText(fish) }}</span>
+          </span>
+        </label>
+      </li>
+    </ul>
+    <p v-if="hasMore" class="mt-2 text-elder-aux text-elder-subtext">還有更多，請輸入更多字</p>
+
+    <div class="sticky bottom-0 mt-3 border-t border-rule bg-paper-raised py-2">
+      <p
+        aria-live="polite"
+        data-testid="member-selected-count"
+        class="text-elder-aux text-elder-subtext"
+      >
+        已選 {{ selected.length }} 條
+      </p>
+      <div role="alert" data-testid="member-add-failure">
+        <p v-if="addError || addFailure" class="text-elder-aux text-red-700">
+          {{ addError || addFailure }}
+        </p>
+      </div>
+      <button
+        type="button"
+        data-testid="member-add"
+        :disabled="!selected.length || adding"
+        :aria-describedby="selected.length ? undefined : 'member-add-hint'"
+        class="mt-1 flex min-h-touch-primary w-full items-center justify-center rounded-lg bg-brand px-4 text-elder-body font-bold text-white disabled:opacity-60"
+        @click="add"
+      >
+        加入已選的 {{ selected.length }} 條
+      </button>
+      <p
+        v-if="!selected.length"
+        id="member-add-hint"
+        class="mt-1 text-elder-aux text-elder-subtext"
+      >
+        請先勾選要加入的魚
+      </p>
+    </div>
+  </section>
+</template>
+
+<script setup>
+import { ref, watch } from 'vue'
+import axios from 'axios'
+import { router } from '@inertiajs/vue3'
+import { useRequestFailure } from '@/composables/useRequestFailure'
+
+const SEARCH_DEBOUNCE_MS = 300
+
+const props = defineProps({
+  groupId: { type: Number, required: true },
+  groupName: { type: String, required: true },
+})
+
+const query = ref('')
+const results = ref([])
+const hasMore = ref(false)
+const searched = ref('') // 目前結果是用哪個關鍵字查的
+const searchFailed = ref(false)
+const selected = ref([])
+const adding = ref(false)
+const addError = ref('')
+const { failure: addFailure, track } = useRequestFailure(
+  () =>
+    `沒有加入成功，可能是網路中斷或逾時。你勾選的魚還在，請再按一次「加入已選的 ${selected.value.length} 條」。`
+)
+
+let timer = null
+let latestSearch = 0
+
+watch(query, () => {
+  clearTimeout(timer)
+  timer = setTimeout(runSearch, SEARCH_DEBOUNCE_MS)
+})
+
+async function runSearch() {
+  const keyword = query.value.trim()
+  const thisSearch = ++latestSearch
+  if (!keyword) {
+    results.value = []
+    hasMore.value = false
+    searched.value = ''
+    searchFailed.value = false
+    return
+  }
+
+  searchFailed.value = false
+  try {
+    const { data } = await axios.get(`/admin/fish-groups/${props.groupId}/fish-options`, {
+      params: { q: keyword },
+    })
+    if (thisSearch !== latestSearch) return // 比較晚送出的查詢已經取代它
+    results.value = data.data
+    hasMore.value = data.has_more
+    searched.value = keyword
+  } catch {
+    if (thisSearch === latestSearch) searchFailed.value = true
+  }
+}
+
+// 已經在這個總稱裡的魚不能再勾
+const isMember = (fish) => fish.group_name === props.groupName
+
+function ownerText(fish) {
+  if (isMember(fish)) return '已在這個總稱'
+  return `目前：${fish.group_name ?? '未分組'}`
+}
+
+function add() {
+  addError.value = ''
+  router.post(
+    `/admin/fish-groups/${props.groupId}/fish`,
+    { fish_ids: [...selected.value] },
+    track({
+      preserveScroll: true,
+      onStart: () => {
+        adding.value = true
+      },
+      onSuccess: () => {
+        selected.value = []
+        runSearch() // 「目前屬於」已經變了，重新查
+      },
+      onError: (errors) => {
+        addError.value = errors.fish_ids ?? errors['fish_ids.0'] ?? '加入失敗，請稍後再試。'
+      },
+      onFinish: () => {
+        adding.value = false
+      },
+    })
+  )
+}
+</script>
