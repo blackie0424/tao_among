@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Contracts\FishSearchServiceInterface;
 use App\Contracts\FishServiceInterface;
 use App\Models\Fish;
+use App\Models\FishGroup;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Schema;
@@ -373,6 +374,9 @@ class FishSearchService implements FishSearchServiceInterface
     /** 字母段以外的魚（空白、數字、符號、中文、帶重音字母開頭）歸此段，排在最後 */
     private const OTHER_SEGMENT = '其他';
 
+    /** 「依總稱分組」排在這個看法之前 */
+    private const GROUP_OPTION_BEFORE = 'alpha';
+
     /**
      * 小視窗的選項與數字。optional 的看法數字為 0 時不列出。
      * 數字與該看法清單所有頁合計的條數一致。
@@ -384,6 +388,9 @@ class FishSearchService implements FishSearchServiceInterface
 
         $options = [];
         foreach (config('fish_options.list_views') as $key => $view) {
+            if ($key === self::GROUP_OPTION_BEFORE && ($groupOption = $this->groupViewOption()) !== null) {
+                $options[] = $groupOption;
+            }
             $count = match ($key) {
                 'night', 'day' => $this->countByCaptureMethods($view['capture_methods']),
                 'same_name' => count($this->sameNameGroups($nameIndex)),
@@ -401,6 +408,23 @@ class FishSearchService implements FishSearchServiceInterface
         }
 
         return $options;
+    }
+
+    /**
+     * 「依總稱分組」選項：前往獨立的樹狀頁，不是首頁清單的看法（不在 list_views 裡）。
+     * 數字是至少有一條未刪除的魚的總稱數；0 時不列出。
+     */
+    private function groupViewOption(): ?array
+    {
+        $count = FishGroup::has('fish')->count();
+
+        return $count === 0 ? null : [
+            'key' => 'fish_groups',
+            'label' => '依總稱分組',
+            'hint' => '叫法相同或相近的魚放在一起',
+            'count' => $count,
+            'href' => '/fish-groups',
+        ];
     }
 
     /** 不是看法請求時回 null，由一般清單處理 */
