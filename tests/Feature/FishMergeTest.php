@@ -368,3 +368,74 @@ it('合併失敗時會 rollback 所有變更', function () {
     expect(FishNote::where('fish_id', $target->id)->count())->toBe($initialNoteCount);
     expect(Fish::find($source->id))->not->toBeNull(); // 來源魚類沒被刪除
 });
+
+// ==================== 魚類分組（#315 AC 5） ====================
+
+function mergeGroupOf(Fish $fish): ?int
+{
+    return \Illuminate\Support\Facades\DB::table('fish')->where('id', $fish->id)->value('fish_group_id');
+}
+
+function mergePutInGroup(Fish $fish, \App\Models\FishGroup $group): Fish
+{
+    \Illuminate\Support\Facades\DB::table('fish')->where('id', $fish->id)->update(['fish_group_id' => $group->id]);
+
+    return $fish;
+}
+
+it('合併後來源魚離開總稱，留下的魚維持原本的總稱', function () {
+    $keep = \App\Models\FishGroup::create(['name' => 'Keep']);
+    $other = \App\Models\FishGroup::create(['name' => 'Other']);
+    $target = mergePutInGroup(Fish::factory()->create(), $keep);
+    $sameGroup = mergePutInGroup(Fish::factory()->create(), $keep);
+    $otherGroup = mergePutInGroup(Fish::factory()->create(), $other);
+    $ungrouped = Fish::factory()->create();
+
+    $this->postJson('/prefix/api/fish/merge', [
+        'target_fish_id' => $target->id,
+        'source_fish_ids' => [$sameGroup->id, $otherGroup->id, $ungrouped->id],
+    ])->assertStatus(200);
+
+    expect(mergeGroupOf($target))->toBe($keep->id)
+        ->and(mergeGroupOf($sameGroup))->toBeNull()
+        ->and(mergeGroupOf($otherGroup))->toBeNull()
+        ->and(mergeGroupOf($ungrouped))->toBeNull()
+        ->and(Fish::onlyTrashed()->count())->toBe(3);
+});
+
+it('合併時留下的魚原本未分組，不會繼承來源魚的總稱', function () {
+    $group = \App\Models\FishGroup::create(['name' => 'Source group']);
+    $target = Fish::factory()->create();
+    $source = mergePutInGroup(Fish::factory()->create(), $group);
+
+    $this->postJson('/prefix/api/fish/merge', [
+        'target_fish_id' => $target->id,
+        'source_fish_ids' => [$source->id],
+    ])->assertStatus(200);
+
+    expect(mergeGroupOf($target))->toBeNull()
+        ->and(mergeGroupOf($source))->toBeNull();
+});
+
+it('合併中途失敗時整體回滾，所有魚的總稱都和合併前相同', function () {
+    $group = \App\Models\FishGroup::create(['name' => 'Group']);
+    $target = mergePutInGroup(Fish::factory()->create(), $group);
+    $first = mergePutInGroup(Fish::factory()->create(), $group);
+    $second = mergePutInGroup(Fish::factory()->create(), $group);
+    // 第二條來源魚刪除時失敗；第一條已經先被清掉歸屬
+    Fish::deleting(function (Fish $fish) use ($second) {
+        if ($fish->id === $second->id) {
+            throw new \RuntimeException('simulated failure');
+        }
+    });
+
+    $this->postJson('/prefix/api/fish/merge', [
+        'target_fish_id' => $target->id,
+        'source_fish_ids' => [$first->id, $second->id],
+    ]);
+
+    expect(mergeGroupOf($target))->toBe($group->id)
+        ->and(mergeGroupOf($first))->toBe($group->id)
+        ->and(mergeGroupOf($second))->toBe($group->id)
+        ->and(Fish::onlyTrashed()->count())->toBe(0);
+});

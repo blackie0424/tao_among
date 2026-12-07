@@ -304,8 +304,8 @@ class FishController extends Controller
             $fish = Fish::findOrFail($id);
             $fishName = $fish->name;
 
-            // 執行軟刪除（會自動觸發級聯刪除）
-            $fish->delete();
+            // 執行軟刪除（會自動觸發級聯刪除）；包進交易，離開總稱與刪除同成功或同失敗
+            DB::transaction(fn () => $fish->delete());
 
             Log::info('魚類刪除成功', [
                 'fish_id' => $id,
