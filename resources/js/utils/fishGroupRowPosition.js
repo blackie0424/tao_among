@@ -4,7 +4,8 @@ const TOLERANCE_PX = 1
 const overlap = (card, start, end) =>
   Math.max(0, Math.min(card.left + card.width, end) - Math.max(card.left, start))
 
-const isFullyVisible = (card, start, end) =>
+/** 卡的左右兩邊都在可視範圍 [start, end] 內（容許 1px） */
+export const isFullyVisible = (card, start, end) =>
   card.left >= start - TOLERANCE_PX && card.left + card.width <= end + TOLERANCE_PX
 
 /**
@@ -27,7 +28,8 @@ export function rowPosition({ viewportWidth, scrollLeft, cards }) {
     lastIndex = visible[visible.length - 1]
   } else {
     firstIndex = cards.reduce(
-      (best, card, index) => (overlap(card, start, end) > overlap(cards[best], start, end) ? index : best),
+      (best, card, index) =>
+        overlap(card, start, end) > overlap(cards[best], start, end) ? index : best,
       0
     )
     lastIndex = firstIndex
