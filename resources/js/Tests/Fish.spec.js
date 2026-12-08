@@ -576,7 +576,15 @@ describe('同組的魚分頁（#319）', () => {
   const fishGroup = {
     id: 7,
     name: '飛魚類',
-    fish: [{ id: 2, name: '甲', image_url: null, display_image_position: null, display_image_scale: null }],
+    fish: [
+      {
+        id: 2,
+        name: '甲',
+        image_url: null,
+        display_image_position: null,
+        display_image_scale: null,
+      },
+    ],
   }
   const tabLabels = (wrapper) =>
     wrapper.findAll('[data-testid="fish-tab-bar"] button').map((b) => b.text())
@@ -589,7 +597,12 @@ describe('同組的魚分頁（#319）', () => {
   afterEach(() => window.history.replaceState({}, '', '/fish/1'))
 
   it('已分組：「同組的魚」排在「地方知識」後面', () => {
-    expect(tabLabels(mountFish({ fishGroup }))).toEqual(['基本', '地方知識', '同組的魚', '捕獲紀錄'])
+    expect(tabLabels(mountFish({ fishGroup }))).toEqual([
+      '基本',
+      '地方知識',
+      '同組的魚',
+      '捕獲紀錄',
+    ])
   })
 
   it('已分組的田調人員：七個分頁，同組的魚仍在地方知識後面', () => {
@@ -632,7 +645,10 @@ describe('同組的魚分頁（#319）', () => {
 
   it('點分頁切換並把 tab=group 寫進網址', async () => {
     const wrapper = mountFish({ fishGroup })
-    await wrapper.findAll('button').find((b) => b.text() === '同組的魚').trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '同組的魚')
+      .trigger('click')
 
     expect(wrapper.get('[data-testid="group-tab"]').isVisible()).toBe(true)
     expect(new URLSearchParams(window.location.search).get('tab')).toBe('group')

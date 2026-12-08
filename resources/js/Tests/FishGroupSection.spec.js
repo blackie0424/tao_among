@@ -7,7 +7,10 @@ vi.mock('@inertiajs/vue3', () => ({
   usePage: () => ({ props: {} }),
 }))
 vi.mock('@/Components/UI/LazyImage.vue', () => ({
-  default: { props: ['src', 'alt', 'imgStyle'], template: '<img :src="src" :alt="alt" :style="imgStyle" />' },
+  default: {
+    props: ['src', 'alt', 'imgStyle'],
+    template: '<img :src="src" :alt="alt" :style="imgStyle" />',
+  },
 }))
 vi.mock('@/Components/UI/Volume.vue', () => ({
   default: { template: '<span data-testid="volume" />' },
@@ -41,7 +44,9 @@ const accessibleName = (link) => {
 
 describe('FishGroupSection 內容', () => {
   it('標題是「總稱：<名稱>」，說明的 N 是其他魚的條數（不含自己）', () => {
-    const wrapper = mountSection(makeGroup([photoFish(2, '甲'), photoFish(3, '乙'), photoFish(4, '丙')]))
+    const wrapper = mountSection(
+      makeGroup([photoFish(2, '甲'), photoFish(3, '乙'), photoFish(4, '丙')])
+    )
 
     const heading = wrapper.get('h2')
     expect(heading.text()).toBe('總稱：飛魚類')
@@ -62,11 +67,17 @@ describe('FishGroupSection 內容', () => {
   })
 
   it('兩欄照片卡依傳入順序排列，每張連到 /fish/{編號}，同名的魚各一張', () => {
-    const wrapper = mountSection(makeGroup([photoFish(2, '同名'), photoFish(9, '同名'), photoFish(5, '乙')]))
+    const wrapper = mountSection(
+      makeGroup([photoFish(2, '同名'), photoFish(9, '同名'), photoFish(5, '乙')])
+    )
 
     const grid = wrapper.get('[data-testid="group-fish-grid"]')
     expect(grid.classes()).toContain('grid-cols-2')
-    expect(grid.findAll('a').map((a) => a.attributes('href'))).toEqual(['/fish/2', '/fish/9', '/fish/5'])
+    expect(grid.findAll('a').map((a) => a.attributes('href'))).toEqual([
+      '/fish/2',
+      '/fish/9',
+      '/fish/5',
+    ])
   })
 
   it('照片位置與縮放套在卡片照片上', () => {
@@ -109,12 +120,16 @@ describe('FishGroupSection 無障礙', () => {
     const wrapper = mountSection(makeGroup([photoFish(2, '乙', { image_url: null })]))
 
     expect(wrapper.find('img').exists()).toBe(false)
-    expect(wrapper.get('[data-testid="item-image-placeholder"]').attributes('aria-hidden')).toBe('true')
+    expect(wrapper.get('[data-testid="item-image-placeholder"]').attributes('aria-hidden')).toBe(
+      'true'
+    )
     expect(accessibleName(wrapper.get('[data-testid="group-fish-grid"] a').element)).toBe('乙')
   })
 
   it('「管理分組」在第一張卡片之前，Tab 順序先管理再卡片', () => {
-    const wrapper = mountSection(makeGroup([photoFish(2, '甲'), photoFish(3, '乙')]), { canManage: true })
+    const wrapper = mountSection(makeGroup([photoFish(2, '甲'), photoFish(3, '乙')]), {
+      canManage: true,
+    })
 
     expect(wrapper.findAll('a').map((a) => a.attributes('href'))).toEqual([
       '/admin/fish-groups/7/edit',
