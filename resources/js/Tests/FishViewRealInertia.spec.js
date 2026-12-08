@@ -238,7 +238,7 @@ describe('清單看法：實際請求失敗與歷史返回（真的 Inertia）',
     expect(find('view-bar')).toBeNull()
   })
 
-  it('選看法 → 翻頁 → 詳細頁 → 返回，重取時選項計算失敗：清單照常、沒有右下角換看法鈕', async () => {
+  it('選看法 → 翻頁 → 詳細頁 → 返回，重取時選項計算失敗：清單照常，右下角仍可回到全部', async () => {
     stopSwallowing() // 這個情境不該有失敗事件；有的話要看得到
     await startApp()
     await vi.waitFor(() => expect(find('view-picker')).not.toBeNull())
@@ -265,8 +265,15 @@ describe('清單看法：實際請求失敗與歷史返回（真的 Inertia）',
     window.history.back()
 
     await vi.waitFor(() => expect(bodyText()).toContain('夜釣魚一'), { timeout: 3000 })
-    expect(find('floating-view')).toBeNull()
     expect(find('view-bar')).toBeNull()
+    // 選項取不到時仍有出口：右下角只剩「全部都看」，沒有數字，點了回到全部
+    find('floating-view').click()
+    await vi.waitFor(() => expect(find('view-picker')).not.toBeNull())
+    expect(find('view-option-all').textContent).not.toMatch(/\d/)
+    expect(find('view-option-night')).toBeNull()
+    server.optionsFailed = false
+    find('view-option-all').click()
+    await vi.waitFor(() => expect(bodyText()).toContain('全部魚一'))
   })
 
   describe('依總稱分組看法（#327）', () => {

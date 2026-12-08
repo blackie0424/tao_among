@@ -42,7 +42,7 @@
           :tribe-count="props.tribe_count"
         />
 
-        <template v-if="!isGroupView">
+        <template v-if="!isGroupView && !showViewFailure">
           <section v-for="(section, sectionIndex) in sections" :key="sectionIndex">
             <h2
               v-if="section.label !== null"
@@ -73,7 +73,7 @@
         </p>
 
         <div
-          v-if="showCursorError && currentView !== ALL_VIEW"
+          v-if="showViewFailure"
           data-testid="view-error"
           role="alert"
           class="my-4 text-elder-body text-elder-text"
@@ -108,7 +108,7 @@
     <FishViewPicker
       v-if="viewEnabled"
       :show="showViewPicker"
-      :options="viewOptions"
+      :options="pickerOptions"
       :current="currentView"
       @select="chooseView"
       @close="closeViewPicker"
@@ -278,16 +278,29 @@ watch(
   },
   { immediate: true }
 )
-const viewEnabled = computed(
-  () =>
-    hasActivatedAccount.value && Array.isArray(viewOptions.value) && viewOptions.value.length > 0
-)
+// 選項計算失敗（null）時，正在看某個看法的人仍要有出口：小視窗只放「全部都看」，不放任何數字
+const FALLBACK_OPTIONS = [
+  {
+    key: ALL_VIEW,
+    label: '全部都看（不分類）',
+    hint: '其他看法暫時讀不到，請稍後再試',
+    count: null,
+  },
+]
+const pickerOptions = computed(() => {
+  if (Array.isArray(viewOptions.value)) return viewOptions.value
+  return viewOptions.value === null && currentView.value !== ALL_VIEW ? FALLBACK_OPTIONS : []
+})
+const viewEnabled = computed(() => hasActivatedAccount.value && pickerOptions.value.length > 0)
 const {
   show: showViewPicker,
   openFirstTime: openViewPickerFirstTime,
   open: openViewPicker,
   close: closeViewPicker,
 } = useFishViewPicker(usePage().props.auth?.user?.id)
+
+// 非「全部」的看法載入失敗：不留上一個看法的魚或載到一半的清單，只留失敗提示與重試
+const showViewFailure = computed(() => showCursorError.value && currentView.value !== ALL_VIEW)
 
 // 依總稱分組：資料還沒回來（props.groups 沒有）或載入失敗時不顯示
 const isGroupView = computed(() => currentView.value === GROUP_VIEW)

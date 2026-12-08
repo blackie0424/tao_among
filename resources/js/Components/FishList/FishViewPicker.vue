@@ -74,9 +74,11 @@
                 }}</span>
               </span>
             </span>
-            <span class="ml-3 flex-shrink-0 text-elder-aux font-normal">{{
-              countText(option)
-            }}</span>
+            <span
+              v-if="option.count !== null"
+              class="ml-3 flex-shrink-0 text-elder-aux font-normal"
+              >{{ countText(option) }}</span
+            >
           </button>
         </div>
       </div>

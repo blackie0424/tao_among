@@ -399,7 +399,77 @@ describe('清單頁看法：小視窗、橫條、右下角鈕', () => {
       expect(routerGet.mock.calls[1][1].view).toBe('night')
     })
 
-    it('先成功、切換看法後第一頁選項計算失敗：右下角換看法鈕消失、清單照常', async () => {
+    it('正在看「全部」時選項計算失敗：沒有右下角換看法鈕（沒有可恢復的對象）', async () => {
+      await showPage(VIEWER, { viewOptions: null })
+
+      expect(find('floating-view')).toBeNull()
+      expect(find('view-picker')).toBeNull()
+    })
+
+    it('全部已有魚，切換看法第一頁失敗：不留前一個看法的魚，只有失敗提示；重試成功恢復', async () => {
+      await showPage(VIEWER)
+      find('view-picker-close').click()
+      await flushPromises()
+      find('floating-view').click()
+      await flushPromises()
+      find('view-option-night').click()
+      await flushPromises()
+      routerGet.mock.calls[0][2].onError({})
+      await flushPromises()
+
+      expect(find('view-error')).not.toBeNull()
+      expect(document.body.textContent).not.toContain('rahet')
+
+      find('view-error-retry').click()
+      await flushPromises()
+      respond(1, { items: NIGHT_ITEMS, pageInfo: PAGE_INFO, view: 'night', viewOptions: OPTIONS })
+      await flushPromises()
+
+      expect(find('view-error')).toBeNull()
+      expect(document.body.textContent).toContain('mamacik-fish')
+    })
+
+    it('往下載入失敗：不留載到一半的清單，只有失敗提示；重試從第一頁取得並恢復', async () => {
+      let onIntersect
+      global.IntersectionObserver = class {
+        constructor(callback) {
+          onIntersect = callback
+        }
+        observe() {}
+        disconnect() {}
+        unobserve() {}
+      }
+      await showPage(VIEWER)
+      find('view-option-night').click()
+      await flushPromises()
+      respond(0, {
+        items: NIGHT_ITEMS,
+        pageInfo: { hasMore: true, nextCursor: 2 },
+        view: 'night',
+        viewOptions: OPTIONS,
+      })
+      await flushPromises()
+      expect(document.body.textContent).toContain('mamacik-fish')
+
+      onIntersect([{ isIntersecting: true }])
+      await vi.waitFor(() => expect(routerGet).toHaveBeenCalledTimes(2))
+      expect(routerGet.mock.calls[1][1].last_id).toBe(2)
+      routerGet.mock.calls[1][2].onError({})
+      await flushPromises()
+
+      expect(find('view-error')).not.toBeNull()
+      expect(document.body.textContent).not.toContain('mamacik-fish')
+
+      find('view-error-retry').click()
+      await flushPromises()
+      expect(routerGet.mock.calls[2][1].last_id).toBeUndefined()
+      respond(2, { items: NIGHT_ITEMS, pageInfo: PAGE_INFO, view: 'night', viewOptions: OPTIONS })
+      await flushPromises()
+      expect(find('view-error')).toBeNull()
+      expect(document.body.textContent).toContain('mamacik-fish')
+    })
+
+    it('先成功、切換看法後第一頁選項計算失敗：清單照常，右下角鈕只剩「全部都看」且沒有數字，可回到全部', async () => {
       const wrapper = await showPage(VIEWER)
       find('view-option-night').click()
       await flushPromises()
@@ -414,8 +484,18 @@ describe('清單頁看法：小視窗、橫條、右下角鈕', () => {
       await wrapper.setProps(failedProps)
       await flushPromises()
 
-      expect(find('floating-view')).toBeNull()
       expect(document.body.textContent).toContain('mamacik-fish')
+      find('floating-view').click()
+      await flushPromises()
+      const optionKeys = [...document.body.querySelectorAll('[data-testid^="view-option-"]')].map(
+        (el) => el.getAttribute('data-testid')
+      )
+      expect(optionKeys).toEqual(['view-option-all'])
+      expect(find('view-option-all').textContent).not.toMatch(/\d/)
+
+      find('view-option-all').click()
+      await flushPromises()
+      expect(routerGet.mock.calls[1][1].view).toBeUndefined()
     })
 
     it('往下載入的回應沒有選項欄位：保留原本的選項，不當作失敗', async () => {
