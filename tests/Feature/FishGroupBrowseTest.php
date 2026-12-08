@@ -3,6 +3,7 @@
 use App\Models\CaptureRecord;
 use App\Models\Fish;
 use App\Models\FishGroup;
+use App\Models\TribalClassification;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -113,7 +114,7 @@ it('lists only groups with live fish, sorted case-insensitively, with fish sorte
     expect(array_column($props['groups'], 'name'))->toBe(['Alpha', 'beta', 'zeta']);
     expect(array_column($props['groups'], 'fish_count'))->toBe([2, 1, 1]);
     expect(array_column($props['groups'][0]['fish'], 'name'))->toBe(['Arayo', 'mavaheng']);
-    expect(array_keys($props['groups'][0]['fish'][0]))->toBe(['id', 'name', 'image_url']);
+    expect(array_keys($props['groups'][0]['fish'][0]))->toBe(['id', 'name', 'image_url', 'tribal_classifications']);
     expect(collect($props['groups'])->pluck('id'))->not->toContain($empty->id);
 });
 
@@ -159,6 +160,7 @@ it('loads the page with a query count that does not grow with the number of fish
                 $fish = browseFish("{$name}-{$i}-".uniqid(), $group);
                 $record = CaptureRecord::factory()->create(['fish_id' => $fish->id]);
                 $fish->forceFill(['display_capture_record_id' => $record->id])->save();
+                browseClassify($fish, 'yayo', 'oyod', '去魚鱗');
             }
         }
         for ($i = 0; $i < $perGroup; $i++) {
@@ -186,7 +188,7 @@ it('lists live ungrouped fish sorted by name', function () {
     $props = browseAsViewer($this);
 
     expect(array_column($props['ungrouped'], 'name'))->toBe(['Acipalapa', 'sosowen']);
-    expect(array_keys($props['ungrouped'][0]))->toBe(['id', 'name', 'image_url']);
+    expect(array_keys($props['ungrouped'][0]))->toBe(['id', 'name', 'image_url', 'tribal_classifications']);
 });
 
 it('returns empty groups and ungrouped lists when there is nothing to show', function () {
@@ -200,4 +202,61 @@ it('returns empty groups and ungrouped lists when there is nothing to show', fun
     $props = browseAsViewer($this);
     expect($props['groups'])->toBe([]);
     expect(array_column($props['ungrouped'], 'name'))->toBe(['grouped']);
+});
+
+// ==================== #325 AC 4：便利貼的部落分類 ====================
+
+function browseClassify(Fish $fish, string $tribe, string $food, string $processing, ?string $notes = null): TribalClassification
+{
+    return TribalClassification::factory()->create([
+        'fish_id' => $fish->id,
+        'tribe' => $tribe,
+        'food_category' => $food,
+        'processing_method' => $processing,
+        'notes' => $notes,
+    ]);
+}
+
+it('sends only tribes with a recorded value, in config order, without notes', function () {
+    $group = FishGroup::create(['name' => 'Alpha']);
+    $fish = browseFish('arayo', $group);
+    browseClassify($fish, 'iraraley', '', '剝皮', 'secret note');
+    browseClassify($fish, 'ivalino', 'oyod', '去魚鱗', 'secret note');
+    browseClassify($fish, 'imowrod', 'rahet', '');
+    browseClassify($fish, 'iratay', '', '', 'only a note');
+    browseClassify($fish, 'yayo', '?', '?');
+    browseClassify($fish, 'iranmeilek', 'oyod', '不去魚鱗')->delete();
+
+    $props = browseAsViewer($this);
+
+    expect($props['tribe_count'])->toBe(6);
+    expect($props['groups'][0]['fish'][0]['tribal_classifications'])->toBe([
+        ['tribe' => 'ivalino', 'food_category' => 'oyod', 'processing_method' => '去魚鱗'],
+        ['tribe' => 'imowrod', 'food_category' => 'rahet', 'processing_method' => ''],
+        ['tribe' => 'yayo', 'food_category' => '?', 'processing_method' => '?'],
+        ['tribe' => 'iraraley', 'food_category' => '', 'processing_method' => '剝皮'],
+    ]);
+});
+
+it('sends an empty classification list for fish without records, grouped or not', function () {
+    $group = FishGroup::create(['name' => 'Alpha']);
+    browseFish('plain', $group);
+    $loose = browseFish('loose');
+    browseClassify($loose, 'yayo', '', '', 'only a note');
+
+    $props = browseAsViewer($this);
+
+    expect($props['groups'][0]['fish'][0]['tribal_classifications'])->toBe([]);
+    expect($props['ungrouped'][0]['tribal_classifications'])->toBe([]);
+});
+
+it('sends all six tribes when every tribe has a record', function () {
+    $loose = browseFish('loose');
+    foreach (['yayo', 'iraraley', 'iratay', 'imowrod', 'iranmeilek', 'ivalino'] as $tribe) {
+        browseClassify($loose, $tribe, 'oyod', '不去魚鱗');
+    }
+
+    $tribes = array_column(browseAsViewer($this)['ungrouped'][0]['tribal_classifications'], 'tribe');
+
+    expect($tribes)->toBe(['ivalino', 'iranmeilek', 'imowrod', 'iratay', 'yayo', 'iraraley']);
 });
