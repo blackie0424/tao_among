@@ -6,7 +6,7 @@
     <!-- Loading 狀態使用絕對定位覆蓋，不影響圖片佈局 -->
     <div
       v-if="loading && !error"
-      aria-hidden="true"
+      :aria-hidden="hideLoadingHint ? 'true' : null"
       class="absolute inset-0 flex items-center justify-center bg-gray-100 z-10"
     >
       <LoadingBar :loading="true" :error="false" type="image" loading-text="資料載入中..." />
@@ -74,6 +74,8 @@ const props = defineProps({
   imgClass: { type: String, default: '' },
   imgStyle: { type: [String, Object], default: '' },
   imgIndex: { type: Number, default: 0 }, // 新增：圖片在列表中的索引
+  // 載入中提示不給報讀軟體念（呼叫端旁邊已有同名文字時用）；預設維持原行為
+  hideLoadingHint: { type: Boolean, default: false },
   defaultSrc: {
     type: String,
     default: '/images/default.png', // 預設圖片路徑

@@ -18,6 +18,7 @@
         <LazyImage
           :src="imageUrl"
           :alt="imageAlt ?? title"
+          :hideLoadingHint="imageAlt !== null"
           :imgIndex="index"
           :wrapperClass="
             isFish

@@ -131,3 +131,20 @@ describe('ItemCard 照片說明（imageAlt）', () => {
     expect(wrapper.get('[data-testid="item-title"]').text()).toBe('飛魚')
   })
 })
+
+describe('ItemCard 載入中提示的報讀（只在 imageAlt 設定時隱藏）', () => {
+  const loadingHint = (wrapper) => wrapper.find('.absolute.inset-0')
+
+  it('不傳 imageAlt（魚類列表、主題頁）：載入中提示維持原樣，不隱藏', () => {
+    const wrapper = mountFish({ imageUrl: '/fish.jpg' })
+
+    expect(wrapper.text()).toContain('資料載入中...')
+    expect(loadingHint(wrapper).attributes('aria-hidden')).toBeUndefined()
+  })
+
+  it('傳 imageAlt=""（同組的魚卡）：載入中提示對報讀隱藏', () => {
+    const wrapper = mountFish({ imageUrl: '/fish.jpg', imageAlt: '' })
+
+    expect(loadingHint(wrapper).attributes('aria-hidden')).toBe('true')
+  })
+})
