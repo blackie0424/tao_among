@@ -49,6 +49,11 @@ const mountEdit = (props = { group, fish }) =>
     attachTo: document.body,
     global: {
       stubs: {
+        FishGroupSuggestions: {
+          template: '<div data-testid="suggestions-stub" />',
+          props: ['groupId', 'groupName', 'suggestions', 'excluded'],
+          emits: ['adopted', 'recheck'],
+        },
         FishGroupMemberPicker: {
           template: '<div data-testid="picker-stub" />',
           props: ['groupId', 'groupName'],
@@ -79,6 +84,35 @@ describe('Admin/FishGroups/Edit 版面與成員', () => {
       groupId: 7,
       groupName: '總稱甲',
     })
+  })
+
+  it('把推薦與已排除的魚交給推薦區，位置在底下的魚與加入魚之間', () => {
+    const suggestions = [{ id: 31, name: 'abc', image_url: '/i.jpg', reason: '名字完全一樣' }]
+    const excluded = [{ id: 32, name: 'abc x', image_url: '/j.jpg' }]
+    const wrapper = mountEdit({ group, fish, suggestions, excluded })
+
+    expect(wrapper.getComponent('[data-testid="suggestions-stub"]').props()).toEqual({
+      groupId: 7,
+      groupName: '總稱甲',
+      suggestions,
+      excluded,
+    })
+    const order = wrapper
+      .findAll(
+        '[data-testid="section-members"], [data-testid="suggestions-stub"], [data-testid="picker-stub"]'
+      )
+      .map((el) => el.attributes('data-testid'))
+    expect(order).toEqual(['section-members', 'suggestions-stub', 'picker-stub'])
+  })
+
+  it('採用有加入魚時，焦點移到「底下的魚」標題', async () => {
+    const wrapper = mountEdit()
+
+    wrapper.getComponent('[data-testid="suggestions-stub"]').vm.$emit('adopted')
+    await nextTick()
+    await nextTick()
+
+    expect(document.activeElement).toBe(wrapper.get('[data-testid="members-heading"]').element)
   })
 
   it('依序顯示標題、名稱、底下的魚、加入魚、刪除（單頁往下排）', () => {
@@ -254,7 +288,9 @@ describe('Admin/FishGroups/Edit 回應遺失時的重新確認', () => {
     expect(notice.text()).not.toContain('沒有移出成功，')
 
     await notice.get('[data-testid="failure-recheck"]').trigger('click')
-    expect(h.reload.mock.calls[0][0]).toMatchObject({ only: ['group', 'fish'] })
+    expect(h.reload.mock.calls[0][0]).toMatchObject({
+      only: ['group', 'fish', 'suggestions', 'excluded'],
+    })
   })
 
   it('改名：「重新確認」重新載入，輸入的名稱還在', async () => {
