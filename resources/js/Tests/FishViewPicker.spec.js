@@ -163,6 +163,50 @@ describe('清單頁看法：小視窗、橫條、右下角鈕', () => {
     })
   })
 
+  describe('小視窗標記目前所在（#327 驗收 3）', () => {
+    const currentKeys = () =>
+      [...document.body.querySelectorAll('[aria-current="true"]')].map((el) =>
+        el.getAttribute('data-testid')
+      )
+
+    it('一開始看全部：只有「全部都看」帶 aria-current 與打勾圖示，圖示對報讀隱藏', async () => {
+      await showPage(VIEWER)
+
+      expect(currentKeys()).toEqual(['view-option-all'])
+      const mark = find('view-option-all').querySelector('[data-testid="view-current-mark"]')
+      expect(mark.getAttribute('aria-hidden')).toBe('true')
+      expect(find('view-option-all').className).toContain('ring-4')
+      expect(document.body.querySelectorAll('[data-testid="view-current-mark"]')).toHaveLength(1)
+    })
+
+    it('選了別的看法後再開小視窗，標記換到那一項', async () => {
+      await showPage(VIEWER, { view: 'all' })
+      find('view-option-night').click()
+      await flushPromises()
+      respond(0, {
+        items: NIGHT_ITEMS,
+        pageInfo: PAGE_INFO,
+        view: 'night',
+        viewMeta: { key: 'night', label: '晚上釣魚會遇到的魚', hint: '' },
+      })
+      await flushPromises()
+      find('floating-view').click()
+      await flushPromises()
+
+      expect(currentKeys()).toEqual(['view-option-night'])
+    })
+
+    it('目前看法不在選項裡（數量為 0 沒列出）時不標任何一項', async () => {
+      await showPage(VIEWER, {
+        view: 'night',
+        viewOptions: OPTIONS.filter((option) => option.key !== 'night'),
+        viewMeta: { key: 'night', label: '晚上釣魚會遇到的魚', hint: '' },
+      })
+
+      expect(currentKeys()).toEqual([])
+    })
+  })
+
   describe('橫條與右下角鈕（驗收 6）', () => {
     it('選了晚上：送出只帶 view 的請求，橫條顯示標題與數字，並有換一個與看全部', async () => {
       await showPage(VIEWER)
