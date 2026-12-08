@@ -74,10 +74,20 @@ defineEmits(['toggle'])
 const scroller = ref(null)
 const cardElements = () => [...scroller.value.querySelectorAll('[data-testid^="fish-card-"]')]
 
+// 卡在「捲動區內容」裡的位置：畫面位置減去捲動區的畫面位置，再加回已捲動的距離。
+// 不用 offsetLeft：它的基準是有定位的祖先（版面），會帶進頁面左側的位移
+const cardBox = (el) => {
+  const rect = el.getBoundingClientRect()
+  return {
+    left: rect.left - scroller.value.getBoundingClientRect().left + scroller.value.scrollLeft,
+    width: rect.width,
+  }
+}
+
 const readLayout = () => ({
   viewportWidth: scroller.value.clientWidth,
   scrollLeft: scroller.value.scrollLeft,
-  cards: cardElements().map((el) => ({ left: el.offsetLeft, width: el.offsetWidth })),
+  cards: cardElements().map(cardBox),
 })
 
 const position = ref(
@@ -100,8 +110,8 @@ const scrollToLeft = (left) => {
 const revealFocused = (event) => {
   const cardEl = event.target.closest('[data-testid^="fish-card-"]')
   if (!cardEl) return
-  const { viewportWidth, scrollLeft } = readLayout()
-  const card = { left: cardEl.offsetLeft, width: cardEl.offsetWidth }
+  const { clientWidth: viewportWidth, scrollLeft } = scroller.value
+  const card = cardBox(cardEl)
   if (!isFullyVisible(card, scrollLeft, scrollLeft + viewportWidth)) scrollToLeft(card.left)
 }
 

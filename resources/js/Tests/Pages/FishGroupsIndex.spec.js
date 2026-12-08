@@ -64,14 +64,28 @@ const toggleUngrouped = async (wrapper) => {
 }
 const stored = () => JSON.parse(sessionStorage.getItem(FISH_GROUP_EXPANSION_KEY))
 
-// jsdom 沒有版面：給捲動區與卡片固定尺寸，再觸發 scroll
-const layoutRow = async (wrapper, groupId, { viewportWidth, scrollLeft, cardWidth, gap }) => {
+// jsdom 沒有版面：給捲動區與卡片固定的畫面位置，再觸發 scroll。
+// 捲動區本身離頁面左邊 pageOffset（版面的 px-4 等），卡片的畫面位置會隨捲動往左移，
+// 程式要換算成「捲動區內容」的座標，不能直接用 offsetLeft（基準是有定位的祖先，不是捲動區）
+const layoutRow = async (
+  wrapper,
+  groupId,
+  { viewportWidth, scrollLeft, cardWidth, gap, pageOffset = 16 }
+) => {
   const scroller = get(wrapper, `group-${groupId}`).get('[data-testid="row-scroller"]').element
   Object.defineProperty(scroller, 'clientWidth', { configurable: true, value: viewportWidth })
   scroller.scrollLeft = scrollLeft
+  scroller.getBoundingClientRect = () => ({ left: pageOffset, width: viewportWidth })
   scroller.querySelectorAll('[data-testid^="fish-card-"]').forEach((el, i) => {
-    Object.defineProperty(el, 'offsetLeft', { configurable: true, value: i * (cardWidth + gap) })
+    Object.defineProperty(el, 'offsetLeft', {
+      configurable: true,
+      value: pageOffset + i * (cardWidth + gap),
+    })
     Object.defineProperty(el, 'offsetWidth', { configurable: true, value: cardWidth })
+    el.getBoundingClientRect = () => ({
+      left: pageOffset + i * (cardWidth + gap) - scroller.scrollLeft,
+      width: cardWidth,
+    })
   })
   scroller.scrollTo = vi.fn()
   scroller.dispatchEvent(new Event('scroll'))
@@ -448,6 +462,20 @@ describe('FishGroups/Index 無障礙（AC 6）', () => {
     const scroller = await layoutRow(wrapper, 3, {
       viewportWidth: 352,
       scrollLeft: 0,
+      cardWidth: 304,
+      gap: 12,
+    })
+
+    await toggleOf(wrapper, 33).trigger('focusin')
+
+    expect(scroller.scrollTo).toHaveBeenCalledWith({ left: 632, behavior: 'smooth' })
+  })
+
+  it('已捲動一張後 Tab 到第 3 張，捲到它在捲動區內容的開頭', async () => {
+    const wrapper = mountIndex()
+    const scroller = await layoutRow(wrapper, 3, {
+      viewportWidth: 352,
+      scrollLeft: 316,
       cardWidth: 304,
       gap: 12,
     })
