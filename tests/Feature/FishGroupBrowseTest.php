@@ -11,7 +11,7 @@ use Inertia\Testing\AssertableInertia as Assert;
 
 uses(RefreshDatabase::class);
 
-const BROWSE_URL = '/fish-groups';
+const BROWSE_URL = '/?view=fish_groups';
 
 function browseFish(string $name, ?FishGroup $group = null, array $attributes = []): Fish
 {
@@ -30,27 +30,42 @@ function browseAsViewer($test): array
     return browseProps($test->get(BROWSE_URL)->assertOk());
 }
 
-// ==================== AC 1：權限 ====================
+// ==================== 權限 ====================
 
-it('lets viewer, editor and admin open the tree page', function (string $state) {
+it('sends group data to viewer, editor and admin on the fish_groups view', function (string $state) {
     $this->actingAs(User::factory()->{$state}()->create());
+    $group = FishGroup::create(['name' => 'Alpha']);
+    browseFish('a1', $group);
 
     $this->get(BROWSE_URL)
         ->assertOk()
-        ->assertInertia(fn (Assert $page) => $page->component('FishGroups/Index', false));
+        ->assertInertia(fn (Assert $page) => $page
+            ->component('Fishs', false)
+            ->where('view', 'fish_groups')
+            ->where('items', [])
+            ->has('groups', 1)
+            ->where('groups.0.name', 'Alpha'));
 })->with(['lineViewer', 'lineEditor', 'admin']);
 
-it('forbids guest and redirects visitors to login', function () {
+it('gives guest and visitors the public list without any group data', function () {
+    $group = FishGroup::create(['name' => 'Alpha']);
+    $fish = browseFish('a1', $group);
+    browseClassify($fish, 'yayo', 'oyod', '去魚鱗');
     $this->actingAs(User::factory()->lineGuest()->create());
-    $this->get(BROWSE_URL)->assertForbidden();
 
+    $guestProps = browseProps($this->get(BROWSE_URL)->assertOk());
     auth()->logout();
-    $this->get(BROWSE_URL)->assertRedirect('/login');
+    $visitorProps = browseProps($this->get(BROWSE_URL)->assertOk());
+
+    foreach ([$guestProps, $visitorProps] as $props) {
+        expect($props)->not->toHaveKeys(['groups', 'ungrouped', 'tribe_count']);
+        expect(array_column($props['items'], 'name'))->toBe(['a1']);
+    }
 });
 
-// ==================== AC 2：入口選項 ====================
+// ==================== 看法選項 ====================
 
-it('offers the group view with the number of groups that have fish, linking to the tree page', function () {
+it('offers the group view with the number of groups that have fish, as a view on the home page', function () {
     $alpha = FishGroup::create(['name' => 'Alpha']);
     $beta = FishGroup::create(['name' => 'Beta']);
     FishGroup::create(['name' => 'Empty']);
@@ -69,7 +84,6 @@ it('offers the group view with the number of groups that have fish, linking to t
         'label' => '依總稱分組',
         'hint' => '叫法相同或相近的魚放在一起',
         'count' => 2,
-        'href' => '/fish-groups',
     ]);
     expect($options->keys()->all())->toBe(['fish_groups', 'alpha', 'all']);
 });
@@ -84,16 +98,24 @@ it('hides the group view when no group has fish', function () {
     expect($keys)->not->toContain('fish_groups');
 });
 
-it('does not treat fish_groups as a list view on the home page', function () {
+it('sends no group data on other views', function () {
     $group = FishGroup::create(['name' => 'Alpha']);
     browseFish('a1', $group);
-    browseFish('loose');
     $this->actingAs(User::factory()->lineViewer()->create());
 
-    $props = browseProps($this->get('/?view=fish_groups'));
+    expect(browseProps($this->get('/?view=alpha')))->not->toHaveKeys(['groups', 'ungrouped']);
+});
 
-    expect($props['view'])->toBe('all');
-    expect(count($props['items']))->toBe(2);
+it('ignores search filters on the group view', function () {
+    $group = FishGroup::create(['name' => 'Alpha']);
+    browseFish('a1', $group);
+    browseFish('zzz');
+    $this->actingAs(User::factory()->lineViewer()->create());
+
+    $props = browseProps($this->get('/?view=fish_groups&name=zzz'));
+
+    expect(array_column($props['groups'], 'name'))->toBe(['Alpha']);
+    expect($props['items'])->toBe([]);
 });
 
 // ==================== AC 3：總稱列 ====================

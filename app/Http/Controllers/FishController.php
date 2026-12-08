@@ -12,6 +12,7 @@ use App\Models\Fish;
 use App\Models\FishTribeResponse;
 use App\Services\AudioVisibilityService;
 use App\Services\CaptureRecordBatchService;
+use App\Services\FishGroupBrowseService;
 use App\Services\LocationVisibilityService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -87,7 +88,7 @@ class FishController extends Controller
         return Inertia::render('Fish', $details);
     }
 
-    public function getFishs(FishSearchRequest $request)
+    public function getFishs(FishSearchRequest $request, FishGroupBrowseService $groupBrowse)
     {
         // Trace: FR-001 多條件後端搜尋, FR-003 比對規則, FR-007 perPage 正規化, FR-005 游標分頁, FR-002 精簡欄位
         // Trace: SC-004 首屏 payload 降幅（僅回傳白名單欄位給前端無限滾動）, SC-006 游標契約一致性（last_id 明碼, nextCursor 派生）
@@ -128,6 +129,8 @@ class FishController extends Controller
             'viewGroupCounts' => $paginated['groupCounts'] ?? null,
             // 目前看法的名稱：不依賴選項計算，往下載入的回應也帶，歷史返回時橫條仍有名稱
             'viewMeta' => $this->viewMeta($filters['view']),
+            // 依總稱分組的看法：每組一排的資料（不分頁），其他看法不帶
+            ...($filters['view'] === 'fish_groups' ? $groupBrowse->payload() : []),
             // 選項只在第一頁計算：往下載入（帶游標）不帶這個欄位；第一頁計算失敗則為 null
             ...(isset($filters['last_id']) ? [] : ['viewOptions' => $this->viewOptionsOrNull()]),
         ]);

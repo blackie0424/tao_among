@@ -158,6 +158,11 @@ return [
             'hint' => '名字相同但不是同一條魚，可以並排比較',
             'optional' => true,
         ],
+        'fish_groups' => [
+            'label' => '依總稱分組',
+            'hint' => '叫法相同或相近的魚放在一起',
+            'optional' => true,
+        ],
         'alpha' => [
             'label' => '依字母順序看',
             'hint' => '從 A 到 Z 一個一個翻',
