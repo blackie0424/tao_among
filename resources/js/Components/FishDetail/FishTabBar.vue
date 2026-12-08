@@ -36,7 +36,8 @@ defineEmits(['select'])
 
 function mobileGridClass(index) {
   if (props.tabs.length === 4) return 'col-span-3'
-  if (props.tabs.length === 5) return index < 3 ? 'col-span-2' : 'col-span-3'
+  // 5 個排 3＋2；7 個（田調人員以上、已分組）排 3＋2＋2
+  if ([5, 7].includes(props.tabs.length)) return index < 3 ? 'col-span-2' : 'col-span-3'
   if ([3, 6].includes(props.tabs.length)) return 'col-span-2'
 
   return 'col-span-6'

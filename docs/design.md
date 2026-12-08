@@ -409,10 +409,12 @@ chung 於 Discord 確認（2026-11-26）。參考 puma.taipei/heart-island 的�
 | 分組頁改成每個總稱一排、左右滑的大照片卡（#325）；卡片後面疊一張便利貼顯示各部落的飲食分類與處理方式，點露出的一條換位；整頁同時只有一張便利貼在前、不記憶；總稱不再點開，只有未分組保留展開（#327 起不再記憶） | #318 實測後縮圖太小、不易讀，也看不到各部落怎麼分類；疊在一起的便利貼不必另加按鈕，露出的一條本身就是提示 | 點總稱展開的清單（#318 版）、卡片翻面、摺角 |
 | 便利貼只列「有紀錄」的部落：飲食分類、處理方式至少一項有值（只有 notes 不算），計算「其他 N 個部落還沒有紀錄」；「?」照原樣、算有紀錄（chung 確認） | 兩欄都空卻列出來，會讓人以為沒有缺漏 | 有分類列就算 |
 | 卡片上不放發音（chung 確認） | 發音權限只給田調人員與管理者，卡片上要依角色變化；聽發音進魚頁 | 依角色在卡片放播放鈕 |
+| 魚頁多一個「同組的魚」分頁（#319，chung 選方式三：基本分頁已有「大家怎麼說」，不再加一塊）：已分組才有，放在「捕獲紀錄」後面（有「發音」時在發音前面，規格修訂 2），網址 `?tab=group`；上方總稱名稱與一行說明，下面兩欄照片卡（照片框固定成手機版魚類列表卡片的寬高比，避免桌機寬欄把魚裁掉，規格修訂 1）；說明寫「同屬總稱「X」的還有 N 條魚（不一定是同一種）」，N 不含自己與已刪除的魚（chung 裁決，避免被讀成整組總數）；田調人員以上有「管理分組」連到後台編輯頁 | 讓使用者在魚頁就能比對「叫法一樣、長得不一樣」的魚，不必回首頁；分組仍只在後台改 | 放在基本分頁、放最後、總稱標題連到首頁看法；照片框沿用魚類列表 1／2／4 欄網格、完整顯示不裁切 |
 
 ### 10.3 架構
 
 - 依總稱看法：`GET /?view=fish_groups`（`FishController::getFishs`），`App\Services\FishGroupBrowseService::payload` 一次回傳有魚的總稱與其魚、以及未分組的魚（編號、名稱、照片網址、有紀錄的部落分類；預載展示用捕獲紀錄與部落分類）與部落總數；`items` 為空。畫面 `Pages/Fishs.vue` 依看法放 `Components/FishGroups/FishGroupList.vue`，每排 `Components/FishGroups/FishGroupRow.vue`（原生捲動＋`scroll-snap`；第 X–Y 條與上一條／下一條由 `utils/fishGroupRowPosition.js` 計算），魚卡 `Components/FishGroups/FishStackCard.vue`（照片卡＋便利貼，切換按鈕在兩面之外）；未分組用原生 `details`／`summary`。入口：右下角「換看法」小視窗（`FishSearchService::getViewOptions` 的 `fish_groups`，`FishViewPicker` 以 `current` 標示目前看法）。舊網址 `GET /fish-groups` 以 301 轉到 `/?view=fish_groups`。
+- 魚頁同組的魚：`GET /fish/{id}`（`FishController::getFish`）多帶 `fishGroup` prop（總稱編號、名稱、同組其他魚；未分組為 null），由 `FishGroupBrowseService::forFish` 產生（排除自己與軟刪除的魚、依名稱不分大小寫排序，每條帶編號、名稱、展示照片網址與位置／縮放，不帶部落分類）。畫面 `Pages/Fish.vue` 在 `fishGroup` 不為空時於「捕獲紀錄」後多一個分頁（有「發音」時在發音前面），內容是 `Components/FishDetail/FishGroupSection.vue`（卡片沿用 `Components/UI/ItemCard.vue` 的 `fish` 版，新增 `imageAlt` 讓照片 alt 可設為空，避免魚名被念兩次）。
 - 網址：`/admin/fish-groups` 系列（列表、新增、編輯頁、改名、刪除、搜尋可加入的魚、加入、移出），`App\Http\Controllers\Admin\FishGroupController`，驗證 `FishGroupRequest`。
 - 資料：`fish_groups(id, name, name_key UNIQUE)`；`fish.fish_group_id`（可為空，`nullOnDelete`）。魚數與清單一律排除軟刪除的魚。
 - 畫面（前台版面 `FishAppLayout`，頁面自己用 `role="status"`／`role="alert"` 顯示提示，所以關掉版面內建的全域提示）：
@@ -429,7 +431,7 @@ chung 於 Discord 確認（2026-11-26）。參考 puma.taipei/heart-island 的�
 | 2 | #318 (A2) | 給使用者以上看的唯讀樹狀分組頁（可展開、收合） | 完成 |
 | 2b | #325 (A2b) | 分組頁改成每排左右滑的大照片卡＋便利貼部落分類 | 完成（PR #326） |
 | 2c | #327 (A3) | 「依總稱」改成首頁看法、小視窗標示目前看法 | 完成（PR #331） |
-| 3 | #319 (A3) | 魚頁顯示所屬總稱與同組的魚 | 未開始（要先完成 #315） |
+| 3 | #319 (A3) | 魚頁顯示所屬總稱與同組的魚 | 完成 |
 | 4 | #316 (B) | 依名字推薦分組與「採用」（按了才寫入資料） | 未開始（要先完成 #315） |
 | 5 | #317 (C) | 總稱自己記各部落分類，底下的魚未記時顯示總稱的並標「沿用」；魚島不沿用 | 未開始（要先完成 #315） |
 

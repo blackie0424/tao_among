@@ -571,3 +571,102 @@ describe('大家怎麼說卡片放在基本頁（#146）', () => {
     expect(wrapper.findComponent({ name: 'FishResponses' }).exists()).toBe(false)
   })
 })
+
+describe('同組的魚分頁（#319）', () => {
+  const fishGroup = {
+    id: 7,
+    name: '飛魚類',
+    fish: [
+      {
+        id: 2,
+        name: '甲',
+        image_url: null,
+        display_image_position: null,
+        display_image_scale: null,
+      },
+    ],
+  }
+  const tabLabels = (wrapper) =>
+    wrapper.findAll('[data-testid="fish-tab-bar"] button').map((b) => b.text())
+  const asRole = (role) => mockUsePage.mockReturnValue({ props: { auth: { user: { role } } } })
+
+  beforeEach(() => {
+    window.history.replaceState({}, '', '/fish/1')
+    asRole('viewer')
+  })
+  afterEach(() => window.history.replaceState({}, '', '/fish/1'))
+
+  it('已分組：「同組的魚」排在「捕獲紀錄」後面', () => {
+    expect(tabLabels(mountFish({ fishGroup }))).toEqual([
+      '基本',
+      '地方知識',
+      '捕獲紀錄',
+      '同組的魚',
+    ])
+  })
+
+  it('已分組的田調人員：七個分頁，同組的魚在捕獲紀錄後面、發音前面', () => {
+    asRole('editor')
+    expect(tabLabels(mountFish({ fishGroup }))).toEqual([
+      '基本',
+      '地方知識',
+      '進階知識',
+      '文獻知識',
+      '捕獲紀錄',
+      '同組的魚',
+      '發音',
+    ])
+  })
+
+  it('未分組：沒有「同組的魚」分頁與內容', () => {
+    const wrapper = mountFish({ fishGroup: null })
+
+    expect(tabLabels(wrapper)).not.toContain('同組的魚')
+    expect(wrapper.find('[data-testid="group-tab"]').exists()).toBe(false)
+  })
+
+  it('未分組但網址帶 ?tab=group：留在基本分頁', async () => {
+    window.history.replaceState({}, '', '/fish/1?tab=group')
+    const wrapper = mountFish({ fishGroup: null })
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="basic-tab"]').isVisible()).toBe(true)
+  })
+
+  it('已分組且網址帶 ?tab=group：直接打開同組的魚分頁', async () => {
+    window.history.replaceState({}, '', '/fish/1?tab=group')
+    const wrapper = mountFish({ fishGroup })
+    await nextTick()
+
+    expect(wrapper.get('[data-testid="group-tab"]').isVisible()).toBe(true)
+    expect(wrapper.get('[data-testid="basic-tab"]').isVisible()).toBe(false)
+    expect(wrapper.get('[data-testid="group-tab"]').text()).toContain('總稱：飛魚類')
+  })
+
+  it('點分頁切換並把 tab=group 寫進網址', async () => {
+    const wrapper = mountFish({ fishGroup })
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === '同組的魚')
+      .trigger('click')
+
+    expect(wrapper.get('[data-testid="group-tab"]').isVisible()).toBe(true)
+    expect(new URLSearchParams(window.location.search).get('tab')).toBe('group')
+  })
+
+  it.each([
+    ['viewer', false],
+    ['editor', true],
+    ['admin', true],
+  ])('%s：「管理分組」顯示為 %s', (role, shown) => {
+    asRole(role)
+    const group = mountFish({ fishGroup }).get('[data-testid="group-tab"]')
+
+    expect(group.text().includes('管理分組')).toBe(shown)
+    if (shown) {
+      expect(group.get('[data-testid="tab-edit-actions"] a').attributes('href')).toBe(
+        '/admin/fish-groups/7/edit'
+      )
+    }
+  })
+})

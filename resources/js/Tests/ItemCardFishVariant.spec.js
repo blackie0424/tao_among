@@ -116,3 +116,57 @@ describe('ItemCard 需登入時攔截點擊（AC 7–9）', () => {
     expect(wrapper.emitted('blocked')).toBeUndefined()
   })
 })
+
+describe('ItemCard 照片說明（imageAlt）', () => {
+  it('不傳時照片說明維持魚名，魚類列表與主題頁不受影響', () => {
+    const wrapper = mountFish({ imageUrl: '/fish.jpg' })
+
+    expect(wrapper.get('img').attributes('alt')).toBe('飛魚')
+  })
+
+  it('傳空字串時照片說明為空，連結的無障礙名稱只剩魚名一次', () => {
+    const wrapper = mountFish({ imageUrl: '/fish.jpg', imageAlt: '' })
+
+    expect(wrapper.get('img').attributes('alt')).toBe('')
+    expect(wrapper.get('[data-testid="item-title"]').text()).toBe('飛魚')
+  })
+})
+
+describe('ItemCard 載入中提示的報讀（只在 imageAlt 設定時隱藏）', () => {
+  const loadingHint = (wrapper) => wrapper.find('.absolute.inset-0')
+
+  it('不傳 imageAlt（魚類列表、主題頁）：載入中提示維持原樣，不隱藏', () => {
+    const wrapper = mountFish({ imageUrl: '/fish.jpg' })
+
+    expect(wrapper.text()).toContain('資料載入中...')
+    expect(loadingHint(wrapper).attributes('aria-hidden')).toBeUndefined()
+  })
+
+  it('傳 imageAlt=""（同組的魚卡）：載入中提示對報讀隱藏', () => {
+    const wrapper = mountFish({ imageUrl: '/fish.jpg', imageAlt: '' })
+
+    expect(loadingHint(wrapper).attributes('aria-hidden')).toBe('true')
+  })
+})
+
+describe('ItemCard 照片框寬高比（imageAspect）', () => {
+  const frame = (wrapper) => wrapper.get('[data-testid="item-image-wrapper"]')
+
+  it('不傳時照片框固定 190px 高（魚類列表、主題頁不變）', () => {
+    const wrapper = mountFish({ imageUrl: '/fish.jpg' })
+
+    expect(frame(wrapper).classes()).toContain('h-[190px]')
+    expect(frame(wrapper).classes().some((c) => c.startsWith('aspect-'))).toBe(false)
+  })
+
+  it('傳入比例時，照片框與佔位區塊改用該比例、不再固定 190px 高', () => {
+    const withImage = mountFish({ imageUrl: '/fish.jpg', imageAspect: 'aspect-[358/190]' })
+    const placeholder = mountFish({ imageUrl: null, imageAspect: 'aspect-[358/190]' })
+
+    expect(frame(withImage).classes()).toContain('aspect-[358/190]')
+    expect(frame(withImage).classes()).not.toContain('h-[190px]')
+    const hole = placeholder.get('[data-testid="item-image-placeholder"]')
+    expect(hole.classes()).toContain('aspect-[358/190]')
+    expect(hole.classes()).not.toContain('h-[190px]')
+  })
+})

@@ -85,3 +85,20 @@ describe('FishTabBar', () => {
     expect(buttons.every((button) => button.classes().includes('md:w-auto'))).toBe(true)
   })
 })
+
+describe('FishTabBar 七個分頁（田調人員以上、已分組）', () => {
+  const sevenTabs = [
+    ...tabs.slice(0, 2),
+    { key: 'group', label: '同組的魚' },
+    ...tabs.slice(2),
+  ]
+
+  it('手機排成三行：第一行 3 格各佔 1/3、第二與第三行各 2 格各佔半列', () => {
+    const buttons = mountTabBar({ tabs: sevenTabs }).findAll('button')
+
+    expect(buttons).toHaveLength(7)
+    expect(buttons.slice(0, 3).every((b) => b.classes().includes('col-span-2'))).toBe(true)
+    expect(buttons.slice(3).every((b) => b.classes().includes('col-span-3'))).toBe(true)
+    expect(buttons.some((b) => b.classes().includes('col-span-6'))).toBe(false)
+  })
+})
