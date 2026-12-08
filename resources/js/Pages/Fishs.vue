@@ -35,19 +35,6 @@
           @clear-all="clearAllFilters"
         />
 
-        <FishViewBar
-          v-if="currentView !== ALL_VIEW"
-          :label="activeViewLabel"
-          :count="activeViewCount"
-          :hint="activeViewHint"
-          :empty="showViewEmpty"
-          :failed="showViewFailed"
-          :can-change="viewEnabled"
-          @change="openViewPicker"
-          @all="chooseView(ALL_VIEW)"
-          @retry="retryFromStart"
-        />
-
         <FishGroupList
           v-if="showGroupList"
           :groups="props.groups"
@@ -78,12 +65,29 @@
         </template>
 
         <p
-          v-if="showEmptyState && currentView === ALL_VIEW"
+          v-if="showEmptyState && !isGroupView"
           data-testid="fish-list-empty"
           class="py-12 text-center text-elder-body text-elder-subtext"
         >
           找不到符合的魚
         </p>
+
+        <div
+          v-if="showCursorError && currentView !== ALL_VIEW"
+          data-testid="view-error"
+          role="alert"
+          class="my-4 text-elder-body text-elder-text"
+        >
+          <p>載入失敗，請重試。</p>
+          <button
+            type="button"
+            data-testid="view-error-retry"
+            class="mt-3 min-h-touch-secondary rounded-lg border-2 border-brand px-4 text-elder-body font-bold text-brand hover:bg-paper-raised"
+            @click="retryFromStart"
+          >
+            重試
+          </button>
+        </div>
 
         <FishSearchLoading :show="isLoading" />
         <div ref="sentinel" class="h-8"></div>
@@ -135,7 +139,6 @@ import FishSearchLoading from '@/Components/FishList/FishSearchLoading.vue'
 import FishSearchCursorErrorBanner from '@/Components/FishList/FishSearchCursorErrorBanner.vue'
 import FishCard from '@/Components/FishList/FishCard.vue'
 import FishGroupList from '@/Components/FishGroups/FishGroupList.vue'
-import FishViewBar from '@/Components/FishList/FishViewBar.vue'
 import FishViewPicker from '@/Components/FishList/FishViewPicker.vue'
 import GuestLoginSheet from '@/Components/FishList/GuestLoginSheet.vue'
 import BackToTopButton from '@/Components/UI/BackToTopButton.vue'
@@ -188,8 +191,6 @@ const props = defineProps({
   view: { type: String, default: 'all' },
   // 沒有這個欄位＝往下載入的回應；null＝第一頁選項計算失敗；陣列＝這次回應的選項
   viewOptions: { type: Array, default: undefined },
-  // 目前看法的名稱：每次回應都帶（含往下載入），不依賴選項
-  viewMeta: { type: Object, default: null },
   // 依總稱分組看法的資料（其他看法沒有）：每組一排、未分組、全部部落數
   groups: { type: Array, default: undefined },
   ungrouped: { type: Array, default: () => [] },
@@ -261,10 +262,9 @@ const {
   removeFilter,
 } = useFishSearch(currentFilters, nameQuery, searchAndShowAll)
 
-// ── 清單看法：小視窗、橫條、分段標題 ───────────────────────────
+// ── 清單看法：小視窗、分段標題 ───────────────────────────
 const viewOptions = ref(props.viewOptions)
-const viewLabels = ref({})
-// 選項只在第一頁回應給；往下載入的回應沒有，要保留最後一份。標題另外記下，選項變成 0 筆被拿掉時橫條仍有名稱
+// 選項只在第一頁回應給；往下載入的回應沒有，要保留最後一份
 watch(
   () => props.viewOptions,
   (options) => {
@@ -275,16 +275,6 @@ watch(
       return
     }
     viewOptions.value = options
-    options.forEach(({ key, label, hint }) => {
-      viewLabels.value[key] = { label, hint }
-    })
-  },
-  { immediate: true }
-)
-watch(
-  () => props.viewMeta,
-  (meta) => {
-    if (meta) viewLabels.value[meta.key] = { label: meta.label, hint: meta.hint }
   },
   { immediate: true }
 )
@@ -304,16 +294,6 @@ const isGroupView = computed(() => currentView.value === GROUP_VIEW)
 const showGroupList = computed(
   () => isGroupView.value && Array.isArray(props.groups) && !showCursorError.value
 )
-
-const activeViewOption = computed(() =>
-  viewOptions.value?.find((option) => option.key === currentView.value)
-)
-// 依總稱分組成功載入後以實際組數為準（0 組時選項被隱藏，仍要顯示 0）；載入中或失敗時用選項的數字，沒有就不顯示
-const activeViewCount = computed(() =>
-  showGroupList.value ? props.groups.length : (activeViewOption.value?.count ?? null)
-)
-const activeViewLabel = computed(() => viewLabels.value[currentView.value]?.label ?? '')
-const activeViewHint = computed(() => viewLabels.value[currentView.value]?.hint ?? '')
 
 // 選了看法：清掉搜尋條件，從第一頁重取；選的就是目前的不分類清單時不用重取
 const chooseView = (key) => {
@@ -418,18 +398,6 @@ const initialized = ref(false)
 const showEmptyState = computed(
   () => initialized.value && !isLoading.value && !showCursorError.value && items.value.length === 0
 )
-
-// 選了看法後：清單是 0 條（資料之後被刪除）或載入失敗，橫條改顯示對應提示
-// 依總稱分組沒有清單條目，空狀態由 FishGroupList 自己顯示
-const showViewEmpty = computed(
-  () =>
-    initialized.value &&
-    !isLoading.value &&
-    !showCursorError.value &&
-    !isGroupView.value &&
-    items.value.length === 0
-)
-const showViewFailed = computed(() => showCursorError.value)
 
 // ── 初始化 ─────────────────────────────────────────────────────
 const initList = async () => {

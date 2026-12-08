@@ -33,9 +33,7 @@ const OPTIONS = [
   },
   { key: 'all', label: '全部都看（不分類）', hint: '', count: 5 },
 ]
-const GROUPS_META = { key: 'fish_groups', label: '依總稱分組', hint: '叫法相同或相近的魚放在一起' }
 const GROUP_FISH = { id: 31, name: '總稱魚一', image_url: 'f', tribal_classifications: [] }
-const NIGHT_META = { key: 'night', label: NIGHT_LABEL, hint: '有人記錄在晚上用釣的方式捕到' }
 
 // ── 假伺服器 ────────────────────────────────────────────────
 // failure：none 正常、network 網路中斷（沒有回應）、http500 伺服器錯誤（非 Inertia 的網頁）
@@ -67,7 +65,6 @@ const listProps = (params) => {
       items: [],
       pageInfo: { hasMore: false, nextCursor: null },
       view: 'fish_groups',
-      viewMeta: GROUPS_META,
       viewOptions: options,
       groups: server.noGroups ? [] : [{ id: 3, name: 'arayo', fish_count: 1, fish: [GROUP_FISH] }],
       ungrouped: server.noGroups
@@ -82,7 +79,6 @@ const listProps = (params) => {
           items: [{ id: 11, name: '夜釣魚一', image_url: 'a' }],
           pageInfo: { hasMore: true, nextCursor: 11 },
           view: 'night',
-          viewMeta: NIGHT_META,
           viewOptions: options,
         }
       : {
@@ -90,14 +86,12 @@ const listProps = (params) => {
           items: [{ id: 10, name: '夜釣魚二', image_url: 'b' }],
           pageInfo: { hasMore: false, nextCursor: null },
           view: 'night',
-          viewMeta: NIGHT_META,
         }
   }
   return {
     items: [{ id: 1, name: '全部魚一', image_url: 'c' }],
     pageInfo: { hasMore: false, nextCursor: null },
     view: 'all',
-    viewMeta: null,
     viewOptions: options,
   }
 }
@@ -226,7 +220,7 @@ describe('清單看法：實際請求失敗與歷史返回（真的 Inertia）',
   it.each([
     ['網路中斷', 'network'],
     ['伺服器 500 錯誤', 'http500'],
-  ])('選看法時遇到%s：解除載入並顯示重試與看全部，重試成功後顯示該看法', async (_name, failure) => {
+  ])('選看法時遇到%s：解除載入並顯示重試，重試成功後顯示該看法', async (_name, failure) => {
     await startApp()
     await vi.waitFor(() => expect(find('view-picker')).not.toBeNull())
     server.failure = failure
@@ -235,17 +229,16 @@ describe('清單看法：實際請求失敗與歷史返回（真的 Inertia）',
 
     await vi.waitFor(() => expect(find('view-error')).not.toBeNull())
     expect(find('view-error').textContent).toContain('載入失敗')
-    expect(find('view-error-all')).not.toBeNull()
 
     server.failure = 'none'
     find('view-error-retry').click()
 
     await vi.waitFor(() => expect(bodyText()).toContain('夜釣魚一'))
     expect(find('view-error')).toBeNull()
-    expect(find('view-bar').textContent).toContain(`${NIGHT_LABEL}（2）`)
+    expect(find('view-bar')).toBeNull()
   })
 
-  it('選看法 → 翻頁 → 詳細頁 → 返回，重取時選項計算失敗：橫條仍有名稱、沒有數字與換一個', async () => {
+  it('選看法 → 翻頁 → 詳細頁 → 返回，重取時選項計算失敗：清單照常、沒有右下角換看法鈕', async () => {
     stopSwallowing() // 這個情境不該有失敗事件；有的話要看得到
     await startApp()
     await vi.waitFor(() => expect(find('view-picker')).not.toBeNull())
@@ -262,7 +255,6 @@ describe('清單看法：實際請求失敗與歷史返回（真的 Inertia）',
     )
     expect(secondPage.props.items[0].name).toBe('夜釣魚二')
     expect(secondPage.props).not.toHaveProperty('viewOptions')
-    expect(secondPage.props.viewMeta.label).toBe(NIGHT_LABEL)
 
     await new Promise((resolve) => setTimeout(resolve, 100)) // 讓上一個請求先收尾
     inertia.router.visit('/other')
@@ -273,15 +265,7 @@ describe('清單看法：實際請求失敗與歷史返回（真的 Inertia）',
     window.history.back()
 
     await vi.waitFor(() => expect(bodyText()).toContain('夜釣魚一'), { timeout: 3000 })
-    const bar = find('view-bar')
-    expect(bar.textContent).toContain(NIGHT_LABEL)
-    expect(bar.textContent).not.toContain('（')
-    expect(find('view-bar-change')).toBeNull()
     expect(find('floating-view')).toBeNull()
-
-    // 沒有小視窗可用時，仍能用「看全部」回去
-    find('view-bar-all').click()
-    await vi.waitFor(() => expect(bodyText()).toContain('全部魚一'))
     expect(find('view-bar')).toBeNull()
   })
 
@@ -296,7 +280,7 @@ describe('清單看法：實際請求失敗與歷史返回（真的 Inertia）',
       expect(window.location.pathname).toBe('/')
       expect(find('group-3').textContent).toContain('arayo')
       expect(find('group-ungrouped').textContent).toContain('未分組（1 條）')
-      expect(find('view-bar').textContent).toContain('依總稱分組')
+      expect(find('view-bar')).toBeNull()
       expect(bodyText()).not.toContain('全部魚一')
 
       find('floating-view').click()
@@ -314,7 +298,6 @@ describe('清單看法：實際請求失敗與歷史返回（真的 Inertia）',
 
       await vi.waitFor(() => expect(find('view-error')).not.toBeNull())
       expect(find('fish-group-list')).toBeNull()
-      expect(find('view-bar').textContent).not.toContain('（0）')
 
       server.failure = 'none'
       find('view-error-retry').click()
@@ -323,7 +306,7 @@ describe('清單看法：實際請求失敗與歷史返回（真的 Inertia）',
       expect(find('view-error')).toBeNull()
     })
 
-    it('載入成功但一組都沒有：橫條顯示 0 組、顯示空狀態，小視窗不列此選項也不標任何一項', async () => {
+    it('載入成功但一組都沒有：顯示「還沒有分組」空狀態，小視窗不列此選項也不標任何一項', async () => {
       await startApp()
       await vi.waitFor(() => expect(find('view-picker')).not.toBeNull())
       server.noGroups = true
@@ -331,7 +314,6 @@ describe('清單看法：實際請求失敗與歷史返回（真的 Inertia）',
       find('view-option-fish_groups').click()
 
       await vi.waitFor(() => expect(find('groups-empty')).not.toBeNull())
-      expect(find('view-bar').textContent).toContain('依總稱分組（0）')
       expect(find('groups-empty').textContent).toContain('還沒有分組')
 
       find('floating-view').click()

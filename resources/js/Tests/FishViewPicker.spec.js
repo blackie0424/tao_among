@@ -116,7 +116,6 @@ describe('清單頁看法：小視窗、橫條、右下角鈕', () => {
 
       expect(find('view-picker')).toBeNull()
       expect(document.body.textContent).toContain('rahet')
-      expect(find('view-bar')).toBeNull()
     })
 
     it('關閉視窗也算問過', async () => {
@@ -187,7 +186,6 @@ describe('清單頁看法：小視窗、橫條、右下角鈕', () => {
         items: NIGHT_ITEMS,
         pageInfo: PAGE_INFO,
         view: 'night',
-        viewMeta: { key: 'night', label: '晚上釣魚會遇到的魚', hint: '' },
       })
       await flushPromises()
       find('floating-view').click()
@@ -200,15 +198,14 @@ describe('清單頁看法：小視窗、橫條、右下角鈕', () => {
       await showPage(VIEWER, {
         view: 'night',
         viewOptions: OPTIONS.filter((option) => option.key !== 'night'),
-        viewMeta: { key: 'night', label: '晚上釣魚會遇到的魚', hint: '' },
       })
 
       expect(currentKeys()).toEqual([])
     })
   })
 
-  describe('橫條與右下角鈕（驗收 6）', () => {
-    it('選了晚上：送出只帶 view 的請求，橫條顯示標題與數字，並有換一個與看全部', async () => {
+  describe('右下角鈕（驗收 6；#327 規格修訂 1：沒有看法橫條）', () => {
+    it('選了晚上：送出只帶 view 的請求，顯示該看法的魚，沒有看法橫條，右下角鈕還在', async () => {
       await showPage(VIEWER)
       find('view-option-night').click()
       await flushPromises()
@@ -219,20 +216,18 @@ describe('清單頁看法：小視窗、橫條、右下角鈕', () => {
       respond(0, { items: NIGHT_ITEMS, pageInfo: PAGE_INFO, view: 'night', viewOptions: OPTIONS })
       await flushPromises()
 
-      expect(find('view-bar').textContent).toContain('正在看')
-      expect(find('view-bar').textContent).toContain('晚上釣魚會遇到的魚（12）')
-      expect(find('view-bar-change')).not.toBeNull()
-      expect(find('view-bar-all')).not.toBeNull()
+      expect(find('view-bar')).toBeNull()
+      expect(document.body.textContent).not.toContain('正在看')
+      expect(find('floating-view')).not.toBeNull()
       expect(document.body.textContent).toContain('mamacik-fish')
     })
 
-    it('選全部都看：不用重取，不顯示橫條', async () => {
+    it('選全部都看：不用重取', async () => {
       await showPage(VIEWER)
       find('view-option-all').click()
       await flushPromises()
 
       expect(routerGet).not.toHaveBeenCalled()
-      expect(find('view-bar')).toBeNull()
     })
 
     it('右下角換看法鈕是純圖示、有給螢幕閱讀器的名稱，點了重開小視窗', async () => {
@@ -250,14 +245,16 @@ describe('清單頁看法：小視窗、橫條、右下角鈕', () => {
       expect(find('view-picker')).not.toBeNull()
     })
 
-    it('橫條的看全部：回到全部並重新取得清單', async () => {
+    it('再開小視窗選全部都看：回到全部並重新取得清單', async () => {
       await showPage(VIEWER)
       find('view-option-night').click()
       await flushPromises()
       respond(0, { items: NIGHT_ITEMS, pageInfo: PAGE_INFO, view: 'night', viewOptions: OPTIONS })
       await flushPromises()
 
-      find('view-bar-all').click()
+      find('floating-view').click()
+      await flushPromises()
+      find('view-option-all').click()
       await flushPromises()
 
       expect(routerGet.mock.calls[1][1].view).toBeUndefined()
@@ -291,7 +288,7 @@ describe('清單頁看法：小視窗、橫條、右下角鈕', () => {
       ].map((h) => h.textContent.replace(/\s+/g, ''))
       expect(headings).toEqual(['A（7）', 'B（2）', '其他（1）'])
 
-      find('view-bar-change').click()
+      find('floating-view').click()
       await flushPromises()
       find('view-option-same_name').click()
       await flushPromises()
@@ -373,7 +370,7 @@ describe('清單頁看法：小視窗、橫條、右下角鈕', () => {
   })
 
   describe('失敗與 0 筆（驗收 8）', () => {
-    it('選了看法後清單是 0 條：顯示這一組目前沒有魚與看全部，不顯示找不到符合的魚', async () => {
+    it('選了看法後清單是 0 條：顯示找不到符合的魚', async () => {
       await showPage(VIEWER)
       find('view-option-night').click()
       await flushPromises()
@@ -385,12 +382,10 @@ describe('清單頁看法：小視窗、橫條、右下角鈕', () => {
       })
       await flushPromises()
 
-      expect(find('view-empty').textContent).toContain('這一組目前沒有魚')
-      expect(find('view-empty-all')).not.toBeNull()
-      expect(find('fish-list-empty')).toBeNull()
+      expect(find('fish-list-empty').textContent).toContain('找不到符合的魚')
     })
 
-    it('選了看法後載入失敗：顯示錯誤與重試、看全部，重試會再送同一個看法', async () => {
+    it('選了看法後載入失敗：顯示錯誤與重試，重試會再送同一個看法', async () => {
       await showPage(VIEWER)
       find('view-option-night').click()
       await flushPromises()
@@ -398,14 +393,13 @@ describe('清單頁看法：小視窗、橫條、右下角鈕', () => {
       await flushPromises()
 
       expect(find('view-error').textContent).toContain('載入失敗')
-      expect(find('view-error-all')).not.toBeNull()
 
       find('view-error-retry').click()
       await flushPromises()
       expect(routerGet.mock.calls[1][1].view).toBe('night')
     })
 
-    it('先成功、切換看法後第一頁選項計算失敗：不顯示舊數字，右下角換看法鈕消失', async () => {
+    it('先成功、切換看法後第一頁選項計算失敗：右下角換看法鈕消失、清單照常', async () => {
       const wrapper = await showPage(VIEWER)
       find('view-option-night').click()
       await flushPromises()
@@ -420,16 +414,8 @@ describe('清單頁看法：小視窗、橫條、右下角鈕', () => {
       await wrapper.setProps(failedProps)
       await flushPromises()
 
-      expect(find('view-bar').textContent).toContain('晚上釣魚會遇到的魚')
-      expect(find('view-bar').textContent).not.toContain('（12）')
       expect(find('floating-view')).toBeNull()
-      expect(find('view-bar-change')).toBeNull()
       expect(document.body.textContent).toContain('mamacik-fish')
-
-      // 沒有小視窗可用時，仍能用「看全部」回去
-      find('view-bar-all').click()
-      await flushPromises()
-      expect(routerGet.mock.calls[1][1].view).toBeUndefined()
     })
 
     it('往下載入的回應沒有選項欄位：保留原本的選項，不當作失敗', async () => {
@@ -445,10 +431,9 @@ describe('清單頁看法：小視窗、橫條、右下角鈕', () => {
       await flushPromises()
 
       expect(find('floating-view')).not.toBeNull()
-      expect(find('view-bar').textContent).toContain('（12）')
     })
 
-    it('網路中斷或伺服器錯誤（沒有成功也沒有 onError）：解除載入、顯示錯誤與重試、看全部', async () => {
+    it('網路中斷或伺服器錯誤（沒有成功也沒有 onError）：解除載入、顯示錯誤與重試', async () => {
       await showPage(VIEWER)
       find('view-option-night').click()
       await flushPromises()
@@ -458,7 +443,6 @@ describe('清單頁看法：小視窗、橫條、右下角鈕', () => {
 
       expect(find('view-error').textContent).toContain('載入失敗')
       expect(find('view-error-retry')).not.toBeNull()
-      expect(find('view-error-all')).not.toBeNull()
     })
 
     it('請求被新的選擇取代（interrupted）或已成功處理：onFinish 不算失敗', async () => {
