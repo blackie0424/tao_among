@@ -6,6 +6,7 @@
     <!-- Loading 狀態使用絕對定位覆蓋，不影響圖片佈局 -->
     <div
       v-if="loading && !error"
+      aria-hidden="true"
       class="absolute inset-0 flex items-center justify-center bg-gray-100 z-10"
     >
       <LoadingBar :loading="true" :error="false" type="image" loading-text="資料載入中..." />

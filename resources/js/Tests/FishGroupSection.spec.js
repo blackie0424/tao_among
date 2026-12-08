@@ -6,12 +6,6 @@ vi.mock('@inertiajs/vue3', () => ({
   Link: { props: ['href'], template: '<a :href="href"><slot /></a>' },
   usePage: () => ({ props: {} }),
 }))
-vi.mock('@/Components/UI/LazyImage.vue', () => ({
-  default: {
-    props: ['src', 'alt', 'imgStyle'],
-    template: '<img :src="src" :alt="alt" :style="imgStyle" />',
-  },
-}))
 vi.mock('@/Components/UI/Volume.vue', () => ({
   default: { template: '<span data-testid="volume" />' },
 }))
@@ -109,11 +103,18 @@ describe('FishGroupSection 管理入口', () => {
 })
 
 describe('FishGroupSection 無障礙', () => {
-  it('有照片的卡片：連結名稱只念一次魚名（照片 alt 為空）', () => {
+  it('有照片的卡片（真實 LazyImage）：載入中與載入完成，連結名稱都只念一次魚名', async () => {
     const wrapper = mountSection(makeGroup([photoFish(2, '甲')]))
+    const link = wrapper.get('[data-testid="group-fish-grid"] a')
 
     expect(wrapper.get('img').attributes('alt')).toBe('')
-    expect(accessibleName(wrapper.get('[data-testid="group-fish-grid"] a').element)).toBe('甲')
+    // 載入中：「資料載入中...」的提示不能進連結名稱
+    expect(wrapper.text()).toContain('資料載入中...')
+    expect(accessibleName(link.element)).toBe('甲')
+
+    await wrapper.get('img').trigger('load')
+    expect(wrapper.text()).not.toContain('資料載入中...')
+    expect(accessibleName(link.element)).toBe('甲')
   })
 
   it('無照片的卡片：佔位區 aria-hidden，連結名稱同樣只有魚名一次', () => {
