@@ -25,6 +25,13 @@ const VIEWER = { id: 5, role: 'viewer' }
 const NIGHT_LABEL = '晚上釣魚會遇到的魚'
 const OPTIONS = [
   { key: 'night', label: NIGHT_LABEL, hint: '有人記錄在晚上用釣的方式捕到', count: 2 },
+  {
+    key: 'fish_groups',
+    label: '依總稱分組',
+    hint: '叫法相同或相近的魚放在一起',
+    count: 3,
+    href: '/fish-groups',
+  },
   { key: 'all', label: '全部都看（不分類）', hint: '', count: 5 },
 ]
 const NIGHT_META = { key: 'night', label: NIGHT_LABEL, hint: '有人記錄在晚上用釣的方式捕到' }
@@ -32,7 +39,14 @@ const NIGHT_META = { key: 'night', label: NIGHT_LABEL, hint: '有人記錄在晚
 // ── 假伺服器 ────────────────────────────────────────────────
 // failure：none 正常、network 網路中斷（沒有回應）、http500 伺服器錯誤（非 Inertia 的網頁）
 // optionsFailed：第一頁選項計算失敗（viewOptions 為 null）
-const server = { failure: 'none', optionsFailed: false, loads: 0 }
+// groupsFailure：none 正常、network 網路中斷、error 伺服器回 Inertia 的 Error 頁（500）
+const server = {
+  failure: 'none',
+  optionsFailed: false,
+  loads: 0,
+  groupsFailure: 'none',
+  groupsLoads: 0,
+}
 
 const baseProps = () => ({
   filters: {},
@@ -73,18 +87,50 @@ const listProps = (params) => {
   }
 }
 
+const PAGE_COMPONENTS = { '/other': 'Other', '/fish-groups': 'FishGroups/Index' }
+
 const inertiaPage = (url, props) => {
   server.loads += 1
   return {
-    component: url.pathname === '/other' ? 'Other' : 'Fishs',
+    component: PAGE_COMPONENTS[url.pathname] ?? 'Fishs',
     url: url.pathname + url.search,
     version: VERSION,
     props: { ...baseProps(), ...props },
   }
 }
 
+const inertiaResponse = (page, config, status = 200) => ({
+  data: page,
+  status,
+  statusText: status === 200 ? 'OK' : 'Server Error',
+  headers: { 'x-inertia': 'true', 'content-type': 'application/json' },
+  config,
+  request: {},
+})
+
+const fishGroupsResponse = (url, config) => {
+  server.groupsLoads += 1
+  if (server.groupsFailure === 'network') {
+    throw Object.assign(new Error('Network Error'), { isAxiosError: true, code: 'ERR_NETWORK' })
+  }
+  if (server.groupsFailure === 'error') {
+    const page = {
+      component: 'Error',
+      url: url.pathname,
+      version: VERSION,
+      props: { ...baseProps(), status: 500 },
+    }
+    throw Object.assign(new Error('Request failed with status code 500'), {
+      isAxiosError: true,
+      response: inertiaResponse(page, config, 500),
+    })
+  }
+  return inertiaResponse(inertiaPage(url, { groups: [], ungrouped: [] }), config)
+}
+
 const fakeAdapter = async (config) => {
   const url = new URL(config.url, 'http://localhost')
+  if (url.pathname === '/fish-groups') return fishGroupsResponse(url, config)
   const isView = url.searchParams.has('view')
   if (isView && server.failure === 'network') {
     throw Object.assign(new Error('Network Error'), { isAxiosError: true, code: 'ERR_NETWORK' })
@@ -117,6 +163,10 @@ const bodyText = () => document.body.textContent
 const find = (id) => document.body.querySelector(`[data-testid="${id}"]`)
 
 let inertia
+const PAGES = {
+  'FishGroups/Index': { render: () => h('p', '分組頁') },
+  Error: { render: () => h('p', '錯誤頁') },
+}
 const startApp = async () => {
   vi.resetModules()
   const axios = (await import('axios')).default
@@ -127,7 +177,8 @@ const startApp = async () => {
   await inertia.createInertiaApp({
     id: 'app',
     page: inertiaPage(new URL('http://localhost/'), listProps(new URLSearchParams())),
-    resolve: (name) => (name === 'Fishs' ? Fishs : { render: () => h('p', '其他頁面') }),
+    resolve: (name) =>
+      PAGES[name] ?? (name === 'Fishs' ? Fishs : { render: () => h('p', '其他頁面') }),
     setup({ el, App, props, plugin }) {
       createApp({ render: () => h(App, props) })
         .use(plugin)
@@ -165,7 +216,13 @@ describe('清單看法：實際請求失敗與歷史返回（真的 Inertia）',
     localStorage.clear()
     window.history.replaceState(null, '', '/')
     document.body.innerHTML = '<div id="app"></div>'
-    Object.assign(server, { failure: 'none', optionsFailed: false, loads: 0 })
+    Object.assign(server, {
+      failure: 'none',
+      optionsFailed: false,
+      loads: 0,
+      groupsFailure: 'none',
+      groupsLoads: 0,
+    })
     stopSwallowing = swallowInertiaFailureEvents()
   })
 
@@ -234,5 +291,57 @@ describe('清單看法：實際請求失敗與歷史返回（真的 Inertia）',
     find('view-bar-all').click()
     await vi.waitFor(() => expect(bodyText()).toContain('全部魚一'))
     expect(find('view-bar')).toBeNull()
+  })
+
+  describe('依總稱分組選項（#318）', () => {
+    const GROUPS_KEY = 'fish-groups:open'
+
+    it('選了前往分組頁、先清掉上次的展開狀態，不重取首頁清單', async () => {
+      await startApp()
+      await vi.waitFor(() => expect(find('view-picker')).not.toBeNull())
+      sessionStorage.setItem(GROUPS_KEY, JSON.stringify([1, 'ungrouped']))
+      const listLoads = server.loads
+
+      find('view-option-fish_groups').click()
+
+      await vi.waitFor(() => expect(bodyText()).toContain('分組頁'))
+      expect(window.location.pathname).toBe('/fish-groups')
+      expect(sessionStorage.getItem(GROUPS_KEY)).toBeNull()
+      expect(server.loads - listLoads).toBe(1) // 只有分組頁那一次
+      expect(find('view-option-fish_groups')).toBeNull()
+    })
+
+    it('斷線時留在首頁、清單與看法不變，顯示提示與再試一次，再試成功進分組頁', async () => {
+      await startApp()
+      await vi.waitFor(() => expect(find('view-picker')).not.toBeNull())
+      server.groupsFailure = 'network'
+
+      find('view-option-fish_groups').click()
+
+      await vi.waitFor(() => expect(find('fish-groups-failure')).not.toBeNull())
+      const alert = find('fish-groups-failure')
+      expect(alert.getAttribute('role')).toBe('alert')
+      expect(alert.textContent).toContain('沒有打開分組頁，請再試一次')
+      expect(window.location.pathname).toBe('/')
+      expect(bodyText()).toContain('全部魚一')
+      expect(find('view-bar')).toBeNull()
+
+      server.groupsFailure = 'none'
+      find('fish-groups-retry').click()
+
+      await vi.waitFor(() => expect(bodyText()).toContain('分組頁'))
+      expect(server.groupsLoads).toBe(2)
+    })
+
+    it('伺服器回錯誤頁時照現有規則顯示錯誤頁，不顯示斷線提示', async () => {
+      await startApp()
+      await vi.waitFor(() => expect(find('view-picker')).not.toBeNull())
+      server.groupsFailure = 'error'
+
+      find('view-option-fish_groups').click()
+
+      await vi.waitFor(() => expect(bodyText()).toContain('錯誤頁'))
+      expect(find('fish-groups-failure')).toBeNull()
+    })
   })
 })

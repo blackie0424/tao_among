@@ -191,6 +191,52 @@ describe('詳細頁導覽行為', () => {
     })
   })
 
+  describe('從依總稱分組頁進來（#318）', () => {
+    afterEach(() => window.history.replaceState({}, '', '/fish/1'))
+
+    const backProps = (wrapper) => {
+      const { mobileBackUrl, mobileBackText } = wrapper
+        .getComponent({ name: 'FishAppLayout' })
+        .props()
+      return { mobileBackUrl, mobileBackText }
+    }
+
+    it('網址帶 from=fish-groups 時返回鈕回分組頁，切換分頁後仍是', async () => {
+      window.history.replaceState({}, '', '/fish/1?from=fish-groups')
+      const wrapper = mountFish()
+      expect(backProps(wrapper)).toEqual({
+        mobileBackUrl: '/fish-groups',
+        mobileBackText: '依總稱分組',
+      })
+
+      await wrapper
+        .findAll('button')
+        .find((button) => button.text() === '地方知識')
+        .trigger('click')
+
+      const params = new URLSearchParams(window.location.search)
+      expect(params.get('from')).toBe('fish-groups')
+      expect(params.get('tab')).toBe('local')
+      wrapper.unmount()
+      expect(backProps(mountFish())).toEqual({
+        mobileBackUrl: '/fish-groups',
+        mobileBackText: '依總稱分組',
+      })
+    })
+
+    it.each([
+      ['沒帶 from', '/fish/1'],
+      ['from 是其他值', '/fish/1?from=https://evil.example'],
+      ['from 大小寫不同', '/fish/1?from=Fish-Groups'],
+    ])('%s時維持返回魚類列表', (_name, url) => {
+      window.history.replaceState({}, '', url)
+      expect(backProps(mountFish())).toEqual({
+        mobileBackUrl: '/fishs',
+        mobileBackText: '魚類列表',
+      })
+    })
+  })
+
   it('分頁列在手機固定 top-0、桌機維持 top-20', () => {
     const wrapper = mountFish()
     const tabBar = wrapper.find('.sticky')
@@ -206,7 +252,9 @@ describe('詳細頁導覽行為', () => {
 
   it('分頁按鈕使用長者內文字級與次要觸控高度', () => {
     const wrapper = mountFish()
-    const tabs = wrapper.findAll('button').filter((button) => ['基本', '地方知識', '捕獲紀錄'].includes(button.text()))
+    const tabs = wrapper
+      .findAll('button')
+      .filter((button) => ['基本', '地方知識', '捕獲紀錄'].includes(button.text()))
     expect(tabs).not.toHaveLength(0)
     expect(tabs.every((tab) => tab.classes().includes('text-elder-body'))).toBe(true)
     expect(tabs.every((tab) => tab.classes().includes('min-h-touch-secondary'))).toBe(true)
@@ -225,7 +273,10 @@ describe('詳細頁導覽行為', () => {
   it('有發音網址時不顯示尚無發音資料', async () => {
     mockUsePage.mockReturnValue({ props: { auth: { user: { role: 'editor' } } } })
     const wrapper = mountFish({ fish: makeFish({ audio_url: '/audio.mp3' }) })
-    await wrapper.findAll('button').find((button) => button.text() === '發音').trigger('click')
+    await wrapper
+      .findAll('button')
+      .find((button) => button.text() === '發音')
+      .trigger('click')
     expect(wrapper.text()).not.toContain('尚無發音資料')
   })
 })
@@ -263,13 +314,7 @@ describe('發音功能依角色顯示', () => {
 })
 
 const expectedActions = [
-  [
-    'basic',
-    '基本',
-    [
-      ['編輯名稱', '/fish/1/edit'],
-    ],
-  ],
+  ['basic', '基本', [['編輯名稱', '/fish/1/edit']]],
   ['local', '地方知識', [['編輯地方知識', '/fish/1/tribal-classifications/create']]],
   ['advanced', '進階知識', [['管理進階知識', '/fish/1/knowledge-list']]],
   ['reference', '文獻知識', [['管理文獻知識', '/fish/1/reference-knowledge']]],
@@ -306,9 +351,8 @@ describe.each(['editor', 'admin'])('%s 分頁編輯入口', (role) => {
         .findAll('section')
         .find((s) => s.isVisible() && s.find('[data-testid="tab-edit-actions"]').exists())
       expect(section).toBeTruthy()
-      const actionContainer = _key === 'basic'
-        ? section.get('[data-testid="basic-management-actions"]')
-        : section
+      const actionContainer =
+        _key === 'basic' ? section.get('[data-testid="basic-management-actions"]') : section
       expect(section.element.firstElementChild.dataset.testid).toBe(
         _key === 'basic' ? 'basic-management-actions' : 'tab-edit-actions'
       )
@@ -418,14 +462,17 @@ it('基本 tab 頂部將合併與刪除排在編輯名稱後方並保留間隔',
   expect(basic.text()).not.toContain('管理照片')
 })
 
-it.each(['audio', 'advanced', 'reference'])('viewer 指定不可見 %s tab 時回基本 tab', async (tab) => {
-  window.history.replaceState({}, '', '/fish/1?tab=' + tab)
-  mockUsePage.mockReturnValue({ props: { auth: { user: { role: 'viewer' } } } })
-  const wrapper = mountFish()
-  await nextTick()
-  expect(wrapper.get('[data-testid="basic-tab"]').isVisible()).toBe(true)
-  expect(wrapper.find('[aria-label="魚類刪除與合併"]').exists()).toBe(false)
-})
+it.each(['audio', 'advanced', 'reference'])(
+  'viewer 指定不可見 %s tab 時回基本 tab',
+  async (tab) => {
+    window.history.replaceState({}, '', '/fish/1?tab=' + tab)
+    mockUsePage.mockReturnValue({ props: { auth: { user: { role: 'viewer' } } } })
+    const wrapper = mountFish()
+    await nextTick()
+    expect(wrapper.get('[data-testid="basic-tab"]').isVisible()).toBe(true)
+    expect(wrapper.find('[aria-label="魚類刪除與合併"]').exists()).toBe(false)
+  }
+)
 it('刪魚確認保留不可復原文字，取消不送出、確認才送出', async () => {
   const { router } = await import('@inertiajs/vue3')
   router.delete.mockClear()
@@ -482,8 +529,15 @@ describe('分頁選中標示與內容一致（#132 AC 1）', () => {
 
 describe('大家怎麼說卡片放在基本頁（#146）', () => {
   const responses = {
-    form: { tribes: ['yayo'], food_categories: ['oyod'], name_options: ['鯛魚'], name_max_length: 60 },
-    summary: [{ tribe: 'yayo', has_responses: true, names: [], has_variants: false, categories: [] }],
+    form: {
+      tribes: ['yayo'],
+      food_categories: ['oyod'],
+      name_options: ['鯛魚'],
+      name_max_length: 60,
+    },
+    summary: [
+      { tribe: 'yayo', has_responses: true, names: [], has_variants: false, categories: [] },
+    ],
     mine: [{ tribe: 'yayo', name: '鯛魚', food_category: null }],
     responders: 2,
   }
@@ -497,7 +551,13 @@ describe('大家怎麼說卡片放在基本頁（#146）', () => {
     const wrapper = mountFish({ responses })
     const card = wrapper.get('[data-testid="basic-tab"]').findComponent({ name: 'FishResponses' })
     expect(card.exists()).toBe(true)
-    expect(card.props()).toMatchObject({ fishId: 1, options: responses.form, summary: responses.summary, mine: responses.mine, responders: 2 })
+    expect(card.props()).toMatchObject({
+      fishId: 1,
+      options: responses.form,
+      summary: responses.summary,
+      mine: responses.mine,
+      responders: 2,
+    })
     expect(wrapper.findAllComponents({ name: 'FishResponses' })).toHaveLength(1)
   })
 
