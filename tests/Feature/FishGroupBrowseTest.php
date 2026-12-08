@@ -63,6 +63,16 @@ it('gives guest and visitors the public list without any group data', function (
     }
 });
 
+// ==================== 舊網址 ====================
+
+it('redirects the old group page to the home group view with a 301, dropping other parameters', function (string $state) {
+    if ($state !== 'visitor') {
+        $this->actingAs(User::factory()->{$state}()->create());
+    }
+
+    $this->get('/fish-groups?by=same_name&x=1')->assertStatus(301)->assertRedirect('/?view=fish_groups');
+})->with(['visitor', 'lineGuest', 'lineViewer', 'admin']);
+
 // ==================== 看法選項 ====================
 
 it('offers the group view with the number of groups that have fish, as a view on the home page', function () {
