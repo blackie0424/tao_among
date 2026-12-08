@@ -596,24 +596,24 @@ describe('同組的魚分頁（#319）', () => {
   })
   afterEach(() => window.history.replaceState({}, '', '/fish/1'))
 
-  it('已分組：「同組的魚」排在「地方知識」後面', () => {
+  it('已分組：「同組的魚」排在「捕獲紀錄」後面', () => {
     expect(tabLabels(mountFish({ fishGroup }))).toEqual([
       '基本',
       '地方知識',
-      '同組的魚',
       '捕獲紀錄',
+      '同組的魚',
     ])
   })
 
-  it('已分組的田調人員：七個分頁，同組的魚仍在地方知識後面', () => {
+  it('已分組的田調人員：七個分頁，同組的魚在捕獲紀錄後面、發音前面', () => {
     asRole('editor')
     expect(tabLabels(mountFish({ fishGroup }))).toEqual([
       '基本',
       '地方知識',
-      '同組的魚',
       '進階知識',
       '文獻知識',
       '捕獲紀錄',
+      '同組的魚',
       '發音',
     ])
   })

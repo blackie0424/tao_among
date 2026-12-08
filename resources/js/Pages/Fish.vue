@@ -70,11 +70,6 @@
             />
           </section>
 
-          <!-- 同組的魚（已分組才有） -->
-          <section v-if="fishGroup" v-show="activeTab === 'group'">
-            <FishGroupSection :group="fishGroup" :canManage="isEditor" />
-          </section>
-
           <!-- 進階知識 -->
           <section v-show="activeTab === 'advanced'">
             <TabEditActions
@@ -117,6 +112,11 @@
               :fishName="fish.name"
               :user="user"
             />
+          </section>
+
+          <!-- 同組的魚（已分組才有） -->
+          <section v-if="fishGroup" v-show="activeTab === 'group'">
+            <FishGroupSection :group="fishGroup" :canManage="isEditor" />
           </section>
 
           <!-- 發音 -->
@@ -170,10 +170,10 @@ const hasAudioAccess = computed(() => canAccessAudio(user.value?.role))
 const ALL_TABS = [
   { key: 'basic', label: '基本' },
   { key: 'local', label: '地方知識' },
-  { key: 'group', label: '同組的魚', groupOnly: true },
   { key: 'advanced', label: '進階知識', editorOnly: true },
   { key: 'reference', label: '文獻知識', editorOnly: true },
   { key: 'capture', label: '捕獲紀錄' },
+  { key: 'group', label: '同組的魚', groupOnly: true },
   { key: 'audio', label: '發音', audioOnly: true },
 ]
 
