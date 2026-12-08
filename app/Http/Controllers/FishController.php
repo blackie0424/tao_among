@@ -72,7 +72,7 @@ class FishController extends Controller
         $this->captureRecordBatchService = $captureRecordBatchService ?? app(CaptureRecordBatchService::class);
     }
 
-    public function getFish($id, Request $request)
+    public function getFish($id, Request $request, FishGroupBrowseService $groupBrowse)
     {
         $details = $this->fishService->getFishDetails((int) $id, includeSessionNotes: true);
         $details['tribes'] = config('fish_options.tribes');
@@ -84,6 +84,7 @@ class FishController extends Controller
             'mine' => FishTribeResponse::answersOf($request->user()->id, (int) $id),
             'responders' => FishTribeResponse::responderCount((int) $id),
         ];
+        $details['fishGroup'] = $groupBrowse->forFish((int) $id);
 
         return Inertia::render('Fish', $details);
     }

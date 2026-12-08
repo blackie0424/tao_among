@@ -36,6 +36,39 @@ class FishGroupBrowseService
         ];
     }
 
+    /**
+     * 魚頁用：這條魚所屬的總稱與同組其他魚（不含自己；軟刪除的魚本來就查不到）。未分組回 null。
+     * 不帶部落分類（那是總稱頁的事）。
+     *
+     * @return array{id:int,name:string,fish:list<array>}|null
+     */
+    public function forFish(int $fishId): ?array
+    {
+        $groupId = Fish::whereKey($fishId)->value('fish_group_id');
+        $group = $groupId ? FishGroup::find($groupId) : null;
+
+        if (! $group) {
+            return null;
+        }
+
+        $others = $this->withDisplayImage($group->fish()->whereKeyNot($fishId))->get();
+
+        return [
+            'id' => $group->id,
+            'name' => $group->name,
+            'fish' => $this->sortedByName($others)
+                ->map(fn (Fish $item) => [
+                    'id' => $item->id,
+                    'name' => $item->name,
+                    'image_url' => $item->display_image_url,
+                    'display_image_position' => $item->displayCaptureRecord?->image_position,
+                    'display_image_scale' => $item->displayCaptureRecord?->image_scale,
+                ])
+                ->values()
+                ->all(),
+        ];
+    }
+
     /** 預載展示用的捕獲紀錄與部落分類：display_image_url 才會用到使用者選的圖，且不逐筆查詢 */
     private function withDisplayImage(Builder|HasMany $query): Builder|HasMany
     {
@@ -45,8 +78,7 @@ class FishGroupBrowseService
     /** @return list<array{id:int,name:string,image_url:string,tribal_classifications:list<array>}> 依名稱不分大小寫排序 */
     private function summaries(Collection $fish): array
     {
-        return $fish
-            ->sortBy(fn (Fish $item) => mb_strtolower((string) $item->name), SORT_STRING)
+        return $this->sortedByName($fish)
             ->map(fn (Fish $item) => [
                 'id' => $item->id,
                 'name' => $item->name,
@@ -55,6 +87,12 @@ class FishGroupBrowseService
             ])
             ->values()
             ->all();
+    }
+
+    /** 依名稱不分大小寫排序 */
+    private function sortedByName(Collection $fish): Collection
+    {
+        return $fish->sortBy(fn (Fish $item) => mb_strtolower((string) $item->name), SORT_STRING);
     }
 
     /**
