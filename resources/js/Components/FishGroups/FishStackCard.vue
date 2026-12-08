@@ -22,6 +22,8 @@
             :src="fish.image_url"
             :alt="fish.name"
             loading="lazy"
+            width="280"
+            height="180"
             class="h-[180px] w-full object-cover"
           />
         </Link>
