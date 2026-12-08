@@ -1265,7 +1265,9 @@ describe('Island/Home 地圖頁', () => {
     })
 
     it('#297 AC 2 以釣起來（拉線成功）那一刻的台灣時間為準：17:59:59 上鉤、18:00:00 才釣起是晚上的魚，不用重新載入', async () => {
-      vi.useFakeTimers({ toFake: ['Date'] })
+      // 外層已裝了只換 setInterval 的假時鐘：先拆掉，再連 Date 一起換（在同一個假時鐘上加裝 Date 不會生效）
+      vi.useRealTimers()
+      vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] })
       vi.setSystemTime(new Date('2026-12-02T17:59:50+08:00'))
       fixRandom(0)
       const wrapper = await mountPage({
