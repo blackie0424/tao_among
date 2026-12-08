@@ -175,6 +175,8 @@ describe('清單頁看法：小視窗、橫條、右下角鈕', () => {
       const mark = find('view-option-all').querySelector('[data-testid="view-current-mark"]')
       expect(mark.getAttribute('aria-hidden')).toBe('true')
       expect(find('view-option-all').className).toContain('border-4')
+      expect(find('view-option-all').className).toContain('ring-offset-2')
+      expect(find('view-option-all').className).toContain('bg-paper-raised')
       expect(document.body.querySelectorAll('[data-testid="view-current-mark"]')).toHaveLength(1)
     })
 
@@ -200,6 +202,18 @@ describe('清單頁看法：小視窗、橫條、右下角鈕', () => {
       expect(current).not.toContain('bg-brand')
       expect(find('view-option-alpha').className).toContain('bg-brand')
       expect(find('view-option-alpha').className).not.toContain('ring-offset-2')
+    })
+
+    it('目前不是「全部」時，「全部都看」維持次要樣式（淺底主色細框），不套反相也沒有標記', async () => {
+      await showPage(VIEWER, { view: 'night' })
+
+      const all = find('view-option-all').className
+      expect(all).toContain('border-2')
+      expect(all).toContain('bg-paper')
+      expect(all).not.toContain('border-4')
+      expect(all).not.toContain('ring-offset-2')
+      expect(find('view-option-all').getAttribute('aria-current')).toBeNull()
+      expect(find('view-option-all').querySelector('[data-testid="view-current-mark"]')).toBeNull()
     })
 
     it('目前看法不在選項裡（數量為 0 沒列出）時不標任何一項', async () => {
