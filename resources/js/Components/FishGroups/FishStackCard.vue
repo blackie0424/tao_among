@@ -90,10 +90,20 @@
       type="button"
       data-testid="note-toggle"
       :aria-label="noteFront ? `看${fish.name}的照片` : `看${fish.name}的部落分類`"
-      class="absolute inset-x-0 bottom-0 z-20 flex min-h-touch-secondary items-end justify-center pb-0.5 text-elder-aux text-elder-subtext focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/30"
+      class="absolute inset-x-0 bottom-0 z-20 flex min-h-touch-secondary items-end justify-center text-elder-subtext focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/30"
       @click="$emit('toggle', fish.id)"
     >
-      <span aria-hidden="true">{{ noteFront ? '照片' : '部落分類' }}</span>
+      <!-- 只用往上的箭頭提示「把後面那張拉上來」，不寫字；報讀念 aria-label -->
+      <svg
+        aria-hidden="true"
+        class="h-5 w-5"
+        fill="none"
+        stroke="currentColor"
+        stroke-width="2.5"
+        viewBox="0 0 24 24"
+      >
+        <path d="M6 15l6-6 6 6" />
+      </svg>
     </button>
   </article>
 </template>

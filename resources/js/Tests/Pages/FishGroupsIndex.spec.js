@@ -499,6 +499,17 @@ describe('FishGroups/Index 無障礙（AC 6）', () => {
     expect(scroller.scrollTo).not.toHaveBeenCalled()
   })
 
+  it('露出的一條只用圖示提示、不寫字，兩種狀態都一樣；報讀仍念按鈕名稱', async () => {
+    const wrapper = mountIndex()
+
+    expect(toggleOf(wrapper, 31).text()).toBe('')
+    expect(toggleOf(wrapper, 31).get('svg').attributes('aria-hidden')).toBe('true')
+
+    await toggleOf(wrapper, 31).trigger('click')
+    expect(toggleOf(wrapper, 31).text()).toBe('')
+    expect(toggleOf(wrapper, 31).find('svg').exists()).toBe(true)
+  })
+
   it('上一條／下一條念出「上一條」「下一條」，觸控 48px', () => {
     const wrapper = mountIndex()
     const prev = get(wrapper, 'group-3').get('[data-testid="row-prev"]')
