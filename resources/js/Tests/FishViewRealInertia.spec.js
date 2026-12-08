@@ -43,6 +43,7 @@ const NIGHT_META = { key: 'night', label: NIGHT_LABEL, hint: '有人記錄在晚
 const server = {
   failure: 'none',
   optionsFailed: false,
+  noGroups: false,
   loads: 0,
 }
 
@@ -58,7 +59,9 @@ const baseProps = () => ({
 
 const listProps = (params) => {
   const firstPage = !params.has('last_id')
-  const options = server.optionsFailed ? null : OPTIONS
+  const options = server.optionsFailed
+    ? null
+    : OPTIONS.filter((option) => !(server.noGroups && option.key === 'fish_groups'))
   if (params.get('view') === 'fish_groups') {
     return {
       items: [],
@@ -66,8 +69,10 @@ const listProps = (params) => {
       view: 'fish_groups',
       viewMeta: GROUPS_META,
       viewOptions: options,
-      groups: [{ id: 3, name: 'arayo', fish_count: 1, fish: [GROUP_FISH] }],
-      ungrouped: [{ id: 92, name: '未分組魚', image_url: 'g', tribal_classifications: [] }],
+      groups: server.noGroups ? [] : [{ id: 3, name: 'arayo', fish_count: 1, fish: [GROUP_FISH] }],
+      ungrouped: server.noGroups
+        ? []
+        : [{ id: 92, name: '未分組魚', image_url: 'g', tribal_classifications: [] }],
       tribe_count: 6,
     }
   }
@@ -207,9 +212,8 @@ describe('清單看法：實際請求失敗與歷史返回（真的 Inertia）',
     Object.assign(server, {
       failure: 'none',
       optionsFailed: false,
+      noGroups: false,
       loads: 0,
-      groupsFailure: 'none',
-      groupsLoads: 0,
     })
     stopSwallowing = swallowInertiaFailureEvents()
   })
@@ -310,12 +314,30 @@ describe('清單看法：實際請求失敗與歷史返回（真的 Inertia）',
 
       await vi.waitFor(() => expect(find('view-error')).not.toBeNull())
       expect(find('fish-group-list')).toBeNull()
+      expect(find('view-bar').textContent).not.toContain('（0）')
 
       server.failure = 'none'
       find('view-error-retry').click()
 
       await vi.waitFor(() => expect(find('fish-group-list')).not.toBeNull())
       expect(find('view-error')).toBeNull()
+    })
+
+    it('載入成功但一組都沒有：橫條顯示 0 組、顯示空狀態，小視窗不列此選項也不標任何一項', async () => {
+      await startApp()
+      await vi.waitFor(() => expect(find('view-picker')).not.toBeNull())
+      server.noGroups = true
+
+      find('view-option-fish_groups').click()
+
+      await vi.waitFor(() => expect(find('groups-empty')).not.toBeNull())
+      expect(find('view-bar').textContent).toContain('依總稱分組（0）')
+      expect(find('groups-empty').textContent).toContain('還沒有分組')
+
+      find('floating-view').click()
+      await vi.waitFor(() => expect(find('view-picker')).not.toBeNull())
+      expect(find('view-option-fish_groups')).toBeNull()
+      expect(document.body.querySelectorAll('[aria-current="true"]')).toHaveLength(0)
     })
 
     it('換到別的看法後分組消失，再選回來重新載入且未分組收合', async () => {

@@ -108,6 +108,18 @@ it('hides the group view when no group has fish', function () {
     expect($keys)->not->toContain('fish_groups');
 });
 
+it('sends an empty group list and no group option when direct to the group view without any group', function () {
+    FishGroup::create(['name' => 'Empty']);
+    browseFish('loose');
+    $this->actingAs(User::factory()->lineViewer()->create());
+
+    $props = browseProps($this->get(BROWSE_URL));
+
+    expect($props['view'])->toBe('fish_groups');
+    expect($props['groups'])->toBe([]);
+    expect(array_column($props['viewOptions'], 'key'))->not->toContain('fish_groups');
+});
+
 it('sends no group data on other views', function () {
     $group = FishGroup::create(['name' => 'Alpha']);
     browseFish('a1', $group);

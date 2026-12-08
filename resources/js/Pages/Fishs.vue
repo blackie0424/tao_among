@@ -38,7 +38,7 @@
         <FishViewBar
           v-if="currentView !== ALL_VIEW"
           :label="activeViewLabel"
-          :count="activeViewOption?.count ?? null"
+          :count="activeViewCount"
           :hint="activeViewHint"
           :empty="showViewEmpty"
           :failed="showViewFailed"
@@ -307,6 +307,10 @@ const showGroupList = computed(
 
 const activeViewOption = computed(() =>
   viewOptions.value?.find((option) => option.key === currentView.value)
+)
+// 依總稱分組成功載入後以實際組數為準（0 組時選項被隱藏，仍要顯示 0）；載入中或失敗時用選項的數字，沒有就不顯示
+const activeViewCount = computed(() =>
+  showGroupList.value ? props.groups.length : (activeViewOption.value?.count ?? null)
 )
 const activeViewLabel = computed(() => viewLabels.value[currentView.value]?.label ?? '')
 const activeViewHint = computed(() => viewLabels.value[currentView.value]?.hint ?? '')
