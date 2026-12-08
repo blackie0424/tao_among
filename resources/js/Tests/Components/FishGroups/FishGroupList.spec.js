@@ -193,6 +193,9 @@ describe('FishGroupList 魚卡正面（AC 2）', () => {
     expect(img.attributes('src')).toBe('https://img.example/31.jpg')
     expect(img.attributes('alt')).toBe('arayo')
     expect(img.classes()).toContain('h-[180px]')
+    // 清理 #329：寬高屬性讓瀏覽器先保留位置，載入時版面不跳
+    expect(img.attributes('width')).toBe('280')
+    expect(img.attributes('height')).toBe('180')
     expect(links[1].text()).toBe('arayo')
     expect(links[1].classes()).toEqual(
       expect.arrayContaining(['truncate', 'font-serif', 'text-elder-name'])
@@ -493,6 +496,13 @@ describe('FishGroupList 無障礙（AC 6）', () => {
     expect(prev.text()).toBe('上一條')
     expect(next.text()).toBe('下一條')
     expect(prev.classes()).toContain('min-h-touch-secondary')
+    // 清理 #329：可按時 hover 主色加深，停用時不套用
+    for (const button of [prev, next]) {
+      expect(button.classes()).toEqual(
+        expect.arrayContaining(['enabled:hover:border-brand-dark', 'enabled:hover:text-brand-dark'])
+      )
+      expect(button.classes().some((c) => c.startsWith('hover:'))).toBe(false)
+    }
     expect(toggleOf(wrapper, 31).classes()).toContain('min-h-touch-secondary')
   })
 })

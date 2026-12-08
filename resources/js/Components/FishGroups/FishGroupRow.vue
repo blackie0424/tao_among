@@ -36,7 +36,7 @@
       <button
         type="button"
         data-testid="row-prev"
-        class="min-h-touch-secondary border border-brand px-4 text-elder-body text-brand disabled:border-rule disabled:text-elder-subtext"
+        class="min-h-touch-secondary border border-brand px-4 text-elder-body text-brand enabled:hover:border-brand-dark enabled:hover:text-brand-dark disabled:border-rule disabled:text-elder-subtext"
         :disabled="!position.canPrev"
         @click="scrollToLeft(position.prevLeft)"
       >
@@ -45,7 +45,7 @@
       <button
         type="button"
         data-testid="row-next"
-        class="min-h-touch-secondary border border-brand px-4 text-elder-body text-brand disabled:border-rule disabled:text-elder-subtext"
+        class="min-h-touch-secondary border border-brand px-4 text-elder-body text-brand enabled:hover:border-brand-dark enabled:hover:text-brand-dark disabled:border-rule disabled:text-elder-subtext"
         :disabled="!position.canNext"
         @click="scrollToLeft(position.nextLeft)"
       >
