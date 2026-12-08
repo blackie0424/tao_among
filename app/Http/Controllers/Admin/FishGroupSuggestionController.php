@@ -96,11 +96,12 @@ class FishGroupSuggestionController extends Controller
 
     public function restore(int $id, int $fishId): RedirectResponse
     {
+        DB::table('fish_group_exclusions')->where('fish_group_id', $id)->where('fish_id', $fishId)->delete();
+
+        // 寫入之後才確認總稱還在：刪除時總稱若剛好被別人刪掉，不能導向已不存在的編輯頁
         if (! FishGroup::whereKey($id)->exists()) {
             return $this->groupGone();
         }
-
-        DB::table('fish_group_exclusions')->where('fish_group_id', $id)->where('fish_id', $fishId)->delete();
 
         return redirect()->route('admin.fish-groups.edit', $id);
     }

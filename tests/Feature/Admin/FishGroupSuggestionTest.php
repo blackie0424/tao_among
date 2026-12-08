@@ -392,6 +392,27 @@ it('answers group-gone for exclude and restore without writing', function () {
     expect(DB::table('fish_group_exclusions')->count())->toBe(0);
 });
 
+it('answers group-gone when the group is deleted right while restoring', function () {
+    $group = FishGroup::create(['name' => 'abc']);
+    $fish = sugFish('abc');
+    DB::table('fish_group_exclusions')->insert(['fish_group_id' => $group->id, 'fish_id' => $fish->id]);
+    $this->actingAs(sugUser('editor'));
+    $deleted = false;
+    // 模擬另一個請求在這個請求處理到一半時刪掉總稱
+    DB::beforeExecuting(function (string $sql) use ($group, &$deleted) {
+        if (! $deleted && str_starts_with($sql, 'delete from "fish_group_exclusions"')) {
+            $deleted = true;
+            DB::table('fish_groups')->where('id', $group->id)->delete();
+        }
+    });
+
+    $this->delete("/admin/fish-groups/{$group->id}/exclusions/{$fish->id}")
+        ->assertRedirect('/admin/fish-groups')
+        ->assertSessionHas('error', '這個總稱已不存在');
+
+    expect($deleted)->toBeTrue();
+});
+
 it('refuses to exclude a deleted fish but lets restore be repeated', function () {
     $group = FishGroup::create(['name' => 'abc']);
     $fish = sugFish('abc');
