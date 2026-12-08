@@ -400,7 +400,7 @@ it('answers group-gone when the group is deleted right while restoring', functio
     $deleted = false;
     // 模擬另一個請求在這個請求處理到一半時刪掉總稱
     DB::beforeExecuting(function (string $sql) use ($group, &$deleted) {
-        if (! $deleted && str_starts_with($sql, 'delete from "fish_group_exclusions"')) {
+        if (! $deleted && str_starts_with($sql, 'delete from') && str_contains($sql, 'fish_group_exclusions')) {
             $deleted = true;
             DB::table('fish_groups')->where('id', $group->id)->delete();
         }
