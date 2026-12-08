@@ -174,7 +174,7 @@ describe('清單頁看法：小視窗、橫條、右下角鈕', () => {
       expect(currentKeys()).toEqual(['view-option-all'])
       const mark = find('view-option-all').querySelector('[data-testid="view-current-mark"]')
       expect(mark.getAttribute('aria-hidden')).toBe('true')
-      expect(find('view-option-all').className).toContain('ring-4')
+      expect(find('view-option-all').className).toContain('border-4')
       expect(document.body.querySelectorAll('[data-testid="view-current-mark"]')).toHaveLength(1)
     })
 
@@ -192,6 +192,14 @@ describe('清單頁看法：小視窗、橫條、右下角鈕', () => {
       await flushPromises()
 
       expect(currentKeys()).toEqual(['view-option-night'])
+      // 反相：目前那一格是淺底主色字、粗框加外圈；其他格仍是深色底白字
+      const current = find('view-option-night').className
+      expect(current).toContain('bg-paper-raised')
+      expect(current).toContain('border-4')
+      expect(current).toContain('ring-4')
+      expect(current).not.toContain('bg-brand')
+      expect(find('view-option-alpha').className).toContain('bg-brand')
+      expect(find('view-option-alpha').className).not.toContain('ring-offset-2')
     })
 
     it('目前看法不在選項裡（數量為 0 沒列出）時不標任何一項', async () => {

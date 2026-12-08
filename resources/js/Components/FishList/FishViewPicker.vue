@@ -64,8 +64,8 @@
                 stroke-width="2.6"
                 viewBox="0 0 24 24"
               >
-                <circle cx="12" cy="12" r="10.5" />
-                <path d="M7 12.5l3.2 3.2L17 9" />
+                <circle cx="12" cy="12" r="11" fill="currentColor" stroke="none" />
+                <path d="M7 12.5l3.2 3.2L17 9" stroke="white" />
               </svg>
               <span class="flex flex-col items-start">
                 <span class="text-elder-name font-bold">{{ option.label }}</span>
@@ -110,13 +110,22 @@ const countText = (option) =>
 
 const isCurrent = (option) => option.key === props.current
 
-// 「全部都看」是次要樣式，其他是主要樣式；目前所在的加粗外框（不只靠顏色）
+const BASE_OPTION_CLASS =
+  'flex min-h-touch-primary items-center justify-between rounded-xl px-4 py-2 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/30'
+// 目前所在：反相（淺底、主色字）加粗框與外圈，在一排深色按鈕裡一眼看得出來；不只靠顏色（另有打勾圖示）
+const CURRENT_OPTION_CLASS =
+  'border-4 border-brand bg-paper-raised text-brand ring-4 ring-brand ring-offset-2 ring-offset-paper hover:bg-paper'
+const SECONDARY_OPTION_CLASS = 'border-2 border-brand bg-paper text-brand hover:bg-paper-raised'
+const PRIMARY_OPTION_CLASS = 'bg-brand text-white hover:bg-brand-dark'
+
+// 「全部都看」是次要樣式，其他是主要樣式；目前所在的換成反相樣式
 const optionClass = (option) => [
-  'flex min-h-touch-primary items-center justify-between rounded-xl px-4 py-2 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/30',
-  option.key === ALL_VIEW_KEY
-    ? 'border-2 border-brand bg-paper text-brand hover:bg-paper-raised'
-    : 'bg-brand text-white hover:bg-brand-dark',
-  isCurrent(option) && 'ring-4 ring-elder-text ring-offset-2 ring-offset-paper',
+  BASE_OPTION_CLASS,
+  isCurrent(option)
+    ? CURRENT_OPTION_CLASS
+    : option.key === ALL_VIEW_KEY
+      ? SECONDARY_OPTION_CLASS
+      : PRIMARY_OPTION_CLASS,
 ]
 
 const onKeydown = (event) => {
