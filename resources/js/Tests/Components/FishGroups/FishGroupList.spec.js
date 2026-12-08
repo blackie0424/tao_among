@@ -1,21 +1,7 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
-import Index from '@/Pages/FishGroups/Index.vue'
-import { FISH_GROUP_EXPANSION_KEY } from '@/composables/useFishGroupExpansion'
-
-vi.mock('@inertiajs/vue3', () => ({
-  Head: { template: '<div />' },
-  Link: { template: '<a :href="href"><slot /></a>', props: ['href'] },
-}))
-
-vi.mock('@/Layouts/FishAppLayout.vue', () => ({
-  default: {
-    name: 'FishAppLayout',
-    props: ['pageTitle', 'mobileBackUrl', 'mobileBackText'],
-    template: '<main><slot /></main>',
-  },
-}))
+import FishGroupList from '@/Components/FishGroups/FishGroupList.vue'
 
 const fish = (id, name, tribal_classifications = []) => ({
   id,
@@ -46,8 +32,8 @@ const ungrouped = [fish(91, 'acipalapa'), fish(92, 'alilis')]
 
 let reducedMotion = false
 
-const mountIndex = (props = { groups, ungrouped, tribe_count: 6 }) =>
-  mount(Index, { props, attachTo: document.body })
+const mountIndex = (props = { groups, ungrouped, tribeCount: 6 }) =>
+  mount(FishGroupList, { props, attachTo: document.body })
 
 const get = (wrapper, testId) => wrapper.get(`[data-testid="${testId}"]`)
 const card = (wrapper, id) => get(wrapper, `fish-card-${id}`)
@@ -62,7 +48,6 @@ const toggleUngrouped = async (wrapper) => {
   details.dispatchEvent(new Event('toggle'))
   await nextTick()
 }
-const stored = () => JSON.parse(sessionStorage.getItem(FISH_GROUP_EXPANSION_KEY))
 
 // jsdom 沒有版面：給捲動區與卡片固定的畫面位置，再觸發 scroll。
 // 捲動區本身離頁面左邊 pageOffset（版面的 px-4 等），卡片的畫面位置會隨捲動往左移，
@@ -94,7 +79,6 @@ const layoutRow = async (
 }
 
 beforeEach(() => {
-  sessionStorage.clear()
   document.body.innerHTML = ''
   vi.restoreAllMocks()
   reducedMotion = false
@@ -109,15 +93,10 @@ afterEach(() => {
   delete window.matchMedia
 })
 
-describe('FishGroups/Index 每排（AC 1）', () => {
-  it('標題、返回首頁；每個總稱一排，排序照後端，排內魚卡照後端順序', () => {
+describe('FishGroupList 每排（AC 1）', () => {
+  it('每個總稱一排，排序照後端，排內魚卡照後端順序', () => {
     const wrapper = mountIndex()
 
-    expect(wrapper.get('h1').text()).toBe('依總稱分組')
-    expect(wrapper.getComponent({ name: 'FishAppLayout' }).props()).toMatchObject({
-      mobileBackUrl: '/',
-      mobileBackText: '首頁',
-    })
     const sections = wrapper.findAll('section[data-testid^="group-"]')
     expect(sections.map((s) => s.findAll('h2 span').map((el) => el.text()))).toEqual([
       ['arayo', '3 條'],
@@ -200,7 +179,7 @@ describe('FishGroups/Index 每排（AC 1）', () => {
   })
 })
 
-describe('FishGroups/Index 魚卡正面（AC 2）', () => {
+describe('FishGroupList 魚卡正面（AC 2）', () => {
   it('照片與魚名都連到帶 from 的魚頁；沒有發音按鈕', () => {
     const wrapper = mountIndex()
     const photo = faceOf(wrapper, 31, 'photo')
@@ -226,7 +205,7 @@ describe('FishGroups/Index 魚卡正面（AC 2）', () => {
   })
 })
 
-describe('FishGroups/Index 便利貼換位（AC 3）', () => {
+describe('FishGroupList 便利貼換位（AC 3）', () => {
   it('一開始照片在前；點露出的一條便利貼換到前面，再點換回', async () => {
     const wrapper = mountIndex()
     expect(front(wrapper, 31)).toBe('photo')
@@ -308,7 +287,7 @@ describe('FishGroups/Index 便利貼換位（AC 3）', () => {
   })
 })
 
-describe('FishGroups/Index 便利貼內容（AC 4）', () => {
+describe('FishGroupList 便利貼內容（AC 4）', () => {
   it('標題、三欄表格只列有紀錄的部落，一欄空寫尚未紀錄，下方寫其他 N 個部落', () => {
     const wrapper = mountIndex()
     const note = faceOf(wrapper, 31, 'note')
@@ -326,7 +305,7 @@ describe('FishGroups/Index 便利貼內容（AC 4）', () => {
     const wrapper = mountIndex({
       groups: [{ id: 1, name: 'g', fish_count: 1, fish: [fish(11, 'q', [row('yayo', '?', '?')])] }],
       ungrouped: [],
-      tribe_count: 6,
+      tribeCount: 6,
     })
     const note = faceOf(wrapper, 11, 'note')
 
@@ -345,7 +324,7 @@ describe('FishGroups/Index 便利貼內容（AC 4）', () => {
           tribes.map((t) => row(t, 'oyod', '不去魚鱗'))
         ),
       ],
-      tribe_count: 6,
+      tribeCount: 6,
     })
     const note = faceOf(wrapper, 11, 'note')
 
@@ -363,8 +342,8 @@ describe('FishGroups/Index 便利貼內容（AC 4）', () => {
   })
 })
 
-describe('FishGroups/Index 未分組（AC 5）', () => {
-  it('放在所有總稱之後、預設收合，展開後是單欄魚卡', () => {
+describe('FishGroupList 未分組（AC 5）', () => {
+  it('放在所有總稱之後、預設收合，展開後是單欄魚卡；收合不記憶，重新載入仍收合', async () => {
     const wrapper = mountIndex()
     const blocks = wrapper
       .findAll('[data-testid^="group-"]')
@@ -376,28 +355,24 @@ describe('FishGroups/Index 未分組（AC 5）', () => {
     const list = get(wrapper, 'group-ungrouped').get('[data-testid="ungrouped-list"]')
     expect(list.classes()).toContain('grid')
     expect(list.findAll('[data-testid^="fish-card-"]')).toHaveLength(2)
-  })
 
-  it('展開狀態沿用 #318：寫入 sessionStorage、載入時還原', async () => {
-    const wrapper = mountIndex()
     await toggleUngrouped(wrapper)
-    expect(stored()).toEqual(['ungrouped'])
+    expect(ungroupedOpen(wrapper)).toBe(true)
     wrapper.unmount()
-
-    expect(ungroupedOpen(mountIndex())).toBe(true)
+    expect(ungroupedOpen(mountIndex())).toBe(false)
   })
 
   it('沒有任何總稱時顯示空狀態文字，仍列未分組；未分組 0 條時不出現', () => {
-    const onlyLoose = mountIndex({ groups: [], ungrouped, tribe_count: 6 })
+    const onlyLoose = mountIndex({ groups: [], ungrouped, tribeCount: 6 })
     expect(get(onlyLoose, 'groups-empty').text()).toBe('還沒有分組，田調人員建立後會出現在這裡')
     expect(onlyLoose.find('[data-testid="group-ungrouped"]').exists()).toBe(true)
 
-    const noLoose = mountIndex({ groups, ungrouped: [], tribe_count: 6 })
+    const noLoose = mountIndex({ groups, ungrouped: [], tribeCount: 6 })
     expect(noLoose.find('[data-testid="group-ungrouped"]').exists()).toBe(false)
   })
 })
 
-describe('FishGroups/Index 無障礙（AC 6）', () => {
+describe('FishGroupList 無障礙（AC 6）', () => {
   it('每排是有名稱的區塊，念「總稱，N 條」；未分組念「未分組，N 條」', () => {
     const wrapper = mountIndex()
 
@@ -529,48 +504,5 @@ describe('FishGroups/Index 無障礙（AC 6）', () => {
       expect(button.classes().some((c) => c.startsWith('hover:'))).toBe(false)
     }
     expect(toggleOf(wrapper, 31).classes()).toContain('min-h-touch-secondary')
-  })
-})
-
-describe('FishGroups/Index 未分組展開狀態（沿用 #318）', () => {
-  it('載入時還原上次展開，已刪除的總稱鍵忽略', () => {
-    sessionStorage.setItem(FISH_GROUP_EXPANSION_KEY, JSON.stringify([3, 99, 'ungrouped']))
-
-    expect(ungroupedOpen(mountIndex())).toBe(true)
-  })
-
-  it('存的內容壞掉時當作收合', () => {
-    sessionStorage.setItem(FISH_GROUP_EXPANSION_KEY, '{not json')
-
-    expect(ungroupedOpen(mountIndex())).toBe(false)
-  })
-
-  it('瀏覽器不能存時頁面照常可用，一律收合', async () => {
-    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
-      throw new Error('SecurityError')
-    })
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('QuotaExceededError')
-    })
-
-    const wrapper = mountIndex()
-    expect(ungroupedOpen(wrapper)).toBe(false)
-
-    await toggleUngrouped(wrapper)
-    expect(ungroupedOpen(wrapper)).toBe(true)
-  })
-
-  it('舊紀錄讀得到、但新的寫不進去時，丟掉舊紀錄，回來時一律收合', async () => {
-    sessionStorage.setItem(FISH_GROUP_EXPANSION_KEY, JSON.stringify(['ungrouped']))
-    const wrapper = mountIndex()
-    expect(ungroupedOpen(wrapper)).toBe(true)
-    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
-      throw new Error('QuotaExceededError')
-    })
-
-    await toggleUngrouped(wrapper)
-    wrapper.unmount()
-
-    expect(ungroupedOpen(mountIndex())).toBe(false)
   })
 })

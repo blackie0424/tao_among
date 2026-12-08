@@ -401,16 +401,18 @@ chung 於 Discord 確認（2026-11-26）。參考 puma.taipei/heart-island 的�
 | 管理頁田調人員與管理者都能用，路由放在 `editor` 群組；使用前台版面，網址在 `/admin/fish-groups` | 實際認識魚的是田調人員；後台控制台只有管理者進得去，不開放 | 只有管理者、用後台版面 |
 | 入口兩處：使用者選單（田調人員、管理者）與後台控制台卡片（管理者） | 各給能到達的角色 | 只放後台控制台 |
 | 加入魚整批原子，先鎖總稱再鎖魚；不存在的總稱，頁面回 404、寫入類請求導回列表 | 兩人同時操作時，最終狀態不會有「已刪魚仍屬於某總稱」 | 逐條加入、部分成功 |
-| 給瀏覽者以上看的樹狀頁 `/fish-groups`（#318），入口放首頁「換看法」的「依總稱分組」；只列有魚的總稱，未分組放最後、預設收合 | 瀏覽者最常從首頁換看法找魚；0 條的總稱對瀏覽者沒有意義 | 入口放使用者選單、首頁搜尋鈕旁 |
-| 「依總稱分組」選項不加進 `list_views`，由 `getViewOptions` 帶前往網址 | 它是另一頁，不是首頁清單的排法；`?view=fish_groups` 不會變成首頁可用的參數 | 加進 `list_views` 再在清單特判 |
-| 展開狀態存在 `sessionStorage`，從首頁進入先清掉；魚頁用 `from=fish-groups`（白名單）切換返回鈕 | 從魚頁返回要看到原本展開的；從首頁重新進入一律收合；不從參數組網址，不會被導到站外 | 用 Inertia 的歷史狀態（頁面返回鈕是新的請求，會遺失） |
-| 分組頁改成每個總稱一排、左右滑的大照片卡（#325）；卡片後面疊一張便利貼顯示各部落的飲食分類與處理方式，點露出的一條換位；整頁同時只有一張便利貼在前、不記憶；總稱不再點開，只有未分組保留展開與記憶 | #318 實測後縮圖太小、不易讀，也看不到各部落怎麼分類；疊在一起的便利貼不必另加按鈕，露出的一條本身就是提示 | 點總稱展開的清單（#318 版）、卡片翻面、摺角 |
+| 「依總稱分組」是首頁「換看法」的一種看法（#327，取代 #318／#325 的獨立頁 `/fish-groups`）：`/?view=fish_groups`，只列有魚的總稱，未分組放最後、預設收合；舊網址 `/fish-groups` 以 301 轉過來 | chung 要求各種看法都在首頁完成、不另外有一頁；舊書籤不失效 | 保留獨立頁、首頁另放入口（兩份要維護） |
+| `fish_groups` 加進 `list_views`（可選，沒有有魚的總稱就不列出），資料由 `FishGroupBrowseService` 在 `view=fish_groups` 時隨首頁回應給（不分頁）；訪客與 guest 的公開清單不收 `view`，拿不到分組與部落分類 | 沿用其他看法的選項與失敗重試；分組是「每組一排」，不是一條一條的清單，所以另給資料 | 另開 API |
+| 未分組展開狀態不記憶（#327 移除 `sessionStorage`）；魚頁用 `from=fish-groups`（白名單）把返回鈕指到 `/?view=fish_groups` | 離開再回來一律收合、從頭看；不從參數組網址，不會被導到站外 | 沿用 #318 的記憶 |
+| 首頁拿掉所有看法的「正在看」橫條（#327 規格修訂 1，chung 確認：功能不實用，使用者直接按右下角圖示）；後端不再回 `viewMeta`，失敗與空狀態改在頁面內顯示 | 橫條的名稱、換一個、看全部和 0 條提示，右下角小視窗與頁面內提示都能做到 | 保留橫條 |
+| 小視窗用「反相」標示目前所在的看法：淺底主色字、主色粗框加外圈與實心打勾圖示，其他選項維持原樣（主要選項深色底白字，「全部都看」維持次要樣式的淺底主色框）；圖示對報讀隱藏、選項帶 `aria-current`（#327，chung 確認用圖示、不用「目前」文字；手機實測原本的深色加黑外框不明顯，三個設計稿選 A） | 讓使用者知道自己用哪一種方式看；不只靠顏色 | 「目前」文字、只用顏色 |
+| 分組頁改成每個總稱一排、左右滑的大照片卡（#325）；卡片後面疊一張便利貼顯示各部落的飲食分類與處理方式，點露出的一條換位；整頁同時只有一張便利貼在前、不記憶；總稱不再點開，只有未分組保留展開（#327 起不再記憶） | #318 實測後縮圖太小、不易讀，也看不到各部落怎麼分類；疊在一起的便利貼不必另加按鈕，露出的一條本身就是提示 | 點總稱展開的清單（#318 版）、卡片翻面、摺角 |
 | 便利貼只列「有紀錄」的部落：飲食分類、處理方式至少一項有值（只有 notes 不算），計算「其他 N 個部落還沒有紀錄」；「?」照原樣、算有紀錄（chung 確認） | 兩欄都空卻列出來，會讓人以為沒有缺漏 | 有分類列就算 |
 | 卡片上不放發音（chung 確認） | 發音權限只給田調人員與管理者，卡片上要依角色變化；聽發音進魚頁 | 依角色在卡片放播放鈕 |
 
 ### 10.3 架構
 
-- 分組頁：`GET /fish-groups`（`auth`、`browse`），`App\Http\Controllers\FishGroupBrowseController`，一次回傳有魚的總稱與其魚、以及未分組的魚（編號、名稱、照片網址、有紀錄的部落分類；預載展示用捕獲紀錄與部落分類）與部落總數；畫面 `Pages/FishGroups/Index.vue`，每排 `Components/FishGroups/FishGroupRow.vue`（原生捲動＋`scroll-snap`；第 X–Y 條與上一條／下一條由 `utils/fishGroupRowPosition.js` 計算），魚卡 `Components/FishGroups/FishStackCard.vue`（照片卡＋便利貼，切換按鈕在兩面之外）；未分組用原生 `details`／`summary`，展開狀態 `composables/useFishGroupExpansion.js`。入口：`FishSearchService::getViewOptions` 的 `fish_groups` 選項（帶 `href`），`Fishs.vue` 選到帶 `href` 的選項就前往，斷線時沿用 `useRequestFailure` 顯示提示與再試一次。
+- 依總稱看法：`GET /?view=fish_groups`（`FishController::getFishs`），`App\Services\FishGroupBrowseService::payload` 一次回傳有魚的總稱與其魚、以及未分組的魚（編號、名稱、照片網址、有紀錄的部落分類；預載展示用捕獲紀錄與部落分類）與部落總數；`items` 為空。畫面 `Pages/Fishs.vue` 依看法放 `Components/FishGroups/FishGroupList.vue`，每排 `Components/FishGroups/FishGroupRow.vue`（原生捲動＋`scroll-snap`；第 X–Y 條與上一條／下一條由 `utils/fishGroupRowPosition.js` 計算），魚卡 `Components/FishGroups/FishStackCard.vue`（照片卡＋便利貼，切換按鈕在兩面之外）；未分組用原生 `details`／`summary`。入口：右下角「換看法」小視窗（`FishSearchService::getViewOptions` 的 `fish_groups`，`FishViewPicker` 以 `current` 標示目前看法）。舊網址 `GET /fish-groups` 以 301 轉到 `/?view=fish_groups`。
 - 網址：`/admin/fish-groups` 系列（列表、新增、編輯頁、改名、刪除、搜尋可加入的魚、加入、移出），`App\Http\Controllers\Admin\FishGroupController`，驗證 `FishGroupRequest`。
 - 資料：`fish_groups(id, name, name_key UNIQUE)`；`fish.fish_group_id`（可為空，`nullOnDelete`）。魚數與清單一律排除軟刪除的魚。
 - 畫面（前台版面 `FishAppLayout`，頁面自己用 `role="status"`／`role="alert"` 顯示提示，所以關掉版面內建的全域提示）：
@@ -425,7 +427,8 @@ chung 於 Discord 確認（2026-11-26）。參考 puma.taipei/heart-island 的�
 |---|---|---|---|
 | 1 | #315 (A1) | 分組資料與後台管理頁（田調人員以上） | 完成 |
 | 2 | #318 (A2) | 給使用者以上看的唯讀樹狀分組頁（可展開、收合） | 完成 |
-| 2b | #325 (A2b) | 分組頁改成每排左右滑的大照片卡＋便利貼部落分類 | 進行中 |
+| 2b | #325 (A2b) | 分組頁改成每排左右滑的大照片卡＋便利貼部落分類 | 完成（PR #326） |
+| 2c | #327 (A3) | 「依總稱」改成首頁看法、小視窗標示目前看法 | 進行中 |
 | 3 | #319 (A3) | 魚頁顯示所屬總稱與同組的魚 | 未開始（要先完成 #315） |
 | 4 | #316 (B) | 依名字推薦分組與「採用」（按了才寫入資料） | 未開始（要先完成 #315） |
 | 5 | #317 (C) | 總稱自己記各部落分類，底下的魚未記時顯示總稱的並標「沿用」；魚島不沿用 | 未開始（要先完成 #315） |

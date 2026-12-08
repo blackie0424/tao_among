@@ -35,63 +35,59 @@
           @clear-all="clearAllFilters"
         />
 
-        <div
-          v-if="viewPageFailure"
-          data-testid="fish-groups-failure"
-          role="alert"
-          class="mb-4 rounded-xl border-2 border-brand bg-paper-raised px-4 py-3 text-elder-body text-elder-text"
-        >
-          <p>{{ viewPageFailure }}</p>
-          <button
-            type="button"
-            data-testid="fish-groups-retry"
-            class="mt-3 min-h-touch-secondary rounded-lg border-2 border-brand px-4 text-elder-body font-bold text-brand hover:bg-paper"
-            @click="openViewPage(viewPageHref)"
-          >
-            再試一次
-          </button>
-        </div>
-
-        <FishViewBar
-          v-if="currentView !== ALL_VIEW"
-          :label="activeViewLabel"
-          :count="activeViewOption?.count ?? null"
-          :hint="activeViewHint"
-          :empty="showViewEmpty"
-          :failed="showViewFailed"
-          :can-change="viewEnabled"
-          @change="openViewPicker"
-          @all="chooseView(ALL_VIEW)"
-          @retry="retryFromStart"
+        <FishGroupList
+          v-if="showGroupList"
+          :groups="props.groups"
+          :ungrouped="props.ungrouped"
+          :tribe-count="props.tribe_count"
         />
 
-        <section v-for="(section, sectionIndex) in sections" :key="sectionIndex">
-          <h2
-            v-if="section.label !== null"
-            data-testid="fish-section-title"
-            class="mt-6 flex min-h-touch-primary items-center border-b-2 border-brand text-elder-name font-bold text-elder-text"
-          >
-            {{ sectionTitle(section) }}
-          </h2>
-          <ul class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 pt-2">
-            <li v-for="(item, itemIndex) in section.items" :key="item.id">
-              <FishCard
-                :fish="item"
-                :index="section.offset + itemIndex"
-                :gated="!hasActivatedAccount"
-                @blocked="openLoginSheet(item, $event)"
-              />
-            </li>
-          </ul>
-        </section>
+        <template v-if="!isGroupView && !showViewFailure">
+          <section v-for="(section, sectionIndex) in sections" :key="sectionIndex">
+            <h2
+              v-if="section.label !== null"
+              data-testid="fish-section-title"
+              class="mt-6 flex min-h-touch-primary items-center border-b-2 border-brand text-elder-name font-bold text-elder-text"
+            >
+              {{ sectionTitle(section) }}
+            </h2>
+            <ul class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6 pt-2">
+              <li v-for="(item, itemIndex) in section.items" :key="item.id">
+                <FishCard
+                  :fish="item"
+                  :index="section.offset + itemIndex"
+                  :gated="!hasActivatedAccount"
+                  @blocked="openLoginSheet(item, $event)"
+                />
+              </li>
+            </ul>
+          </section>
+        </template>
 
         <p
-          v-if="showEmptyState && currentView === ALL_VIEW"
+          v-if="showEmptyState && !isGroupView"
           data-testid="fish-list-empty"
           class="py-12 text-center text-elder-body text-elder-subtext"
         >
           找不到符合的魚
         </p>
+
+        <div
+          v-if="showViewFailure"
+          data-testid="view-error"
+          role="alert"
+          class="my-4 text-elder-body text-elder-text"
+        >
+          <p>載入失敗，請重試。</p>
+          <button
+            type="button"
+            data-testid="view-error-retry"
+            class="mt-3 min-h-touch-secondary rounded-lg border-2 border-brand px-4 text-elder-body font-bold text-brand hover:bg-paper-raised"
+            @click="retryFromStart"
+          >
+            重試
+          </button>
+        </div>
 
         <FishSearchLoading :show="isLoading" />
         <div ref="sentinel" class="h-8"></div>
@@ -112,7 +108,8 @@
     <FishViewPicker
       v-if="viewEnabled"
       :show="showViewPicker"
-      :options="viewOptions"
+      :options="pickerOptions"
+      :current="currentView"
       @select="chooseView"
       @close="closeViewPicker"
     />
@@ -130,7 +127,7 @@
 </template>
 
 <script setup>
-import { Head, router, usePage } from '@inertiajs/vue3'
+import { Head, usePage } from '@inertiajs/vue3'
 import { ref, onMounted, onBeforeUnmount, watch, computed, nextTick } from 'vue'
 import { canAccessLocation, isActivated } from '@/constants/roles'
 
@@ -141,7 +138,7 @@ import FishSearchStatsBar from '@/Components/FishList/FishSearchStatsBar.vue'
 import FishSearchLoading from '@/Components/FishList/FishSearchLoading.vue'
 import FishSearchCursorErrorBanner from '@/Components/FishList/FishSearchCursorErrorBanner.vue'
 import FishCard from '@/Components/FishList/FishCard.vue'
-import FishViewBar from '@/Components/FishList/FishViewBar.vue'
+import FishGroupList from '@/Components/FishGroups/FishGroupList.vue'
 import FishViewPicker from '@/Components/FishList/FishViewPicker.vue'
 import GuestLoginSheet from '@/Components/FishList/GuestLoginSheet.vue'
 import BackToTopButton from '@/Components/UI/BackToTopButton.vue'
@@ -152,11 +149,10 @@ import { useFishList } from '@/composables/useFishList'
 import { useFishListCache } from '@/composables/useFishListCache'
 import { useFishSearch } from '@/composables/useFishSearch'
 import { useFishViewPicker } from '@/composables/useFishViewPicker'
-import { useRequestFailure } from '@/composables/useRequestFailure'
-import { clearFishGroupExpansion } from '@/composables/useFishGroupExpansion'
 
 const PAGE_TITLE = 'among no tao'
 const ALL_VIEW = 'all'
+const GROUP_VIEW = 'fish_groups'
 const userRole = computed(() => usePage().props.auth?.user?.role)
 const hasLocationAccess = computed(() => canAccessLocation(userRole.value))
 const hasActivatedAccount = computed(() => isActivated(userRole.value))
@@ -195,8 +191,10 @@ const props = defineProps({
   view: { type: String, default: 'all' },
   // 沒有這個欄位＝往下載入的回應；null＝第一頁選項計算失敗；陣列＝這次回應的選項
   viewOptions: { type: Array, default: undefined },
-  // 目前看法的名稱：每次回應都帶（含往下載入），不依賴選項
-  viewMeta: { type: Object, default: null },
+  // 依總稱分組看法的資料（其他看法沒有）：每組一排、未分組、全部部落數
+  groups: { type: Array, default: undefined },
+  ungrouped: { type: Array, default: () => [] },
+  tribe_count: { type: Number, default: 6 },
 })
 
 // ── 共享狀態（傳入各 composable）──────────────────────────────
@@ -264,10 +262,9 @@ const {
   removeFilter,
 } = useFishSearch(currentFilters, nameQuery, searchAndShowAll)
 
-// ── 清單看法：小視窗、橫條、分段標題 ───────────────────────────
+// ── 清單看法：小視窗、分段標題 ───────────────────────────
 const viewOptions = ref(props.viewOptions)
-const viewLabels = ref({})
-// 選項只在第一頁回應給；往下載入的回應沒有，要保留最後一份。標題另外記下，選項變成 0 筆被拿掉時橫條仍有名稱
+// 選項只在第一頁回應給；往下載入的回應沒有，要保留最後一份
 watch(
   () => props.viewOptions,
   (options) => {
@@ -278,23 +275,23 @@ watch(
       return
     }
     viewOptions.value = options
-    options.forEach(({ key, label, hint }) => {
-      viewLabels.value[key] = { label, hint }
-    })
   },
   { immediate: true }
 )
-watch(
-  () => props.viewMeta,
-  (meta) => {
-    if (meta) viewLabels.value[meta.key] = { label: meta.label, hint: meta.hint }
+// 選項計算失敗（null）時，正在看某個看法的人仍要有出口：小視窗只放「全部都看」，不放任何數字
+const FALLBACK_OPTIONS = [
+  {
+    key: ALL_VIEW,
+    label: '全部都看（不分類）',
+    hint: '其他看法暫時讀不到，請稍後再試',
+    count: null,
   },
-  { immediate: true }
-)
-const viewEnabled = computed(
-  () =>
-    hasActivatedAccount.value && Array.isArray(viewOptions.value) && viewOptions.value.length > 0
-)
+]
+const pickerOptions = computed(() => {
+  if (Array.isArray(viewOptions.value)) return viewOptions.value
+  return viewOptions.value === null && currentView.value !== ALL_VIEW ? FALLBACK_OPTIONS : []
+})
+const viewEnabled = computed(() => hasActivatedAccount.value && pickerOptions.value.length > 0)
 const {
   show: showViewPicker,
   openFirstTime: openViewPickerFirstTime,
@@ -302,36 +299,24 @@ const {
   close: closeViewPicker,
 } = useFishViewPicker(usePage().props.auth?.user?.id)
 
-const activeViewOption = computed(() =>
-  viewOptions.value?.find((option) => option.key === currentView.value)
+// 非「全部」的看法載入失敗：不留上一個看法的魚或載到一半的清單，只留失敗提示與重試
+const showViewFailure = computed(() => showCursorError.value && currentView.value !== ALL_VIEW)
+
+// 依總稱分組：資料還沒回來（props.groups 沒有）或載入失敗時不顯示
+const isGroupView = computed(() => currentView.value === GROUP_VIEW)
+const showGroupList = computed(
+  () => isGroupView.value && Array.isArray(props.groups) && !showCursorError.value
 )
-const activeViewLabel = computed(() => viewLabels.value[currentView.value]?.label ?? '')
-const activeViewHint = computed(() => viewLabels.value[currentView.value]?.hint ?? '')
 
 // 選了看法：清掉搜尋條件，從第一頁重取；選的就是目前的不分類清單時不用重取
 const chooseView = (key) => {
   closeViewPicker()
-  const href = viewOptions.value?.find((option) => option.key === key)?.href
-  if (href) {
-    openViewPage(href)
-    return
-  }
   if (key === currentView.value && appliedFilters.value.length === 0) return
   currentView.value = key
   currentFilters.value = emptyFilters()
   nameQuery.value = ''
   doSearch()
   scrollToTop()
-}
-
-// 前往另一頁的看法（依總稱分組）：首頁清單與看法不動；斷線時留在首頁顯示提示與再試一次
-const viewPageHref = ref('')
-const { failure: viewPageFailure, track: trackViewPage } =
-  useRequestFailure('沒有打開分組頁，請再試一次')
-const openViewPage = (href) => {
-  viewPageHref.value = href
-  clearFishGroupExpansion()
-  router.visit(href, trackViewPage())
 }
 
 // 依連續相同的段標題分段；沒有段標題（一般清單）就是一整段
@@ -426,12 +411,6 @@ const initialized = ref(false)
 const showEmptyState = computed(
   () => initialized.value && !isLoading.value && !showCursorError.value && items.value.length === 0
 )
-
-// 選了看法後：清單是 0 條（資料之後被刪除）或載入失敗，橫條改顯示對應提示
-const showViewEmpty = computed(
-  () => initialized.value && !isLoading.value && !showCursorError.value && items.value.length === 0
-)
-const showViewFailed = computed(() => showCursorError.value)
 
 // ── 初始化 ─────────────────────────────────────────────────────
 const initList = async () => {

@@ -1,11 +1,5 @@
 <template>
-  <Head title="依總稱分組 | among" />
-  <FishAppLayout pageTitle="依總稱分組" mobileBackUrl="/" mobileBackText="首頁">
-    <h1 class="font-serif text-elder-title text-elder-text">依總稱分組</h1>
-    <p class="mb-4 mt-1 text-elder-body text-elder-subtext">
-      叫法相同或相近的魚放在一起。左右滑看同一組的魚，點下方露出的一條看各部落的分類。
-    </p>
-
+  <div data-testid="fish-group-list">
     <p
       v-if="!groups.length"
       data-testid="groups-empty"
@@ -22,7 +16,7 @@
         v-for="group in groups"
         :key="group.id"
         :group="group"
-        :tribe-count="tribe_count"
+        :tribe-count="tribeCount"
         :front-id="frontId"
         :reduced-motion="reducedMotion"
         @toggle="toggleNote"
@@ -31,7 +25,7 @@
       <details
         v-if="ungrouped.length"
         data-testid="group-ungrouped"
-        :open="isOpen(UNGROUPED_KEY)"
+        :open="ungroupedOpen"
         class="group border-t border-rule"
         @toggle="onUngroupedToggle($event.target.open)"
       >
@@ -58,7 +52,7 @@
             v-for="item in ungrouped"
             :key="item.id"
             :fish="item"
-            :tribe-count="tribe_count"
+            :tribe-count="tribeCount"
             :note-front="frontId === item.id"
             :reduced-motion="reducedMotion"
             @toggle="toggleNote"
@@ -66,16 +60,13 @@
         </div>
       </details>
     </div>
-  </FishAppLayout>
+  </div>
 </template>
 
 <script setup>
 import { ref } from 'vue'
-import { Head } from '@inertiajs/vue3'
-import FishAppLayout from '@/Layouts/FishAppLayout.vue'
 import FishGroupRow from '@/Components/FishGroups/FishGroupRow.vue'
 import FishStackCard from '@/Components/FishGroups/FishStackCard.vue'
-import { UNGROUPED_KEY, useFishGroupExpansion } from '@/composables/useFishGroupExpansion'
 
 const props = defineProps({
   // [{ id, name, fish_count, fish: [{ id, name, image_url, tribal_classifications }] }]，後端已排好、只含有魚的總稱
@@ -83,7 +74,7 @@ const props = defineProps({
   // [{ id, name, image_url, tribal_classifications }]
   ungrouped: { type: Array, default: () => [] },
   // 全部部落數，算「其他 N 個部落還沒有紀錄」
-  tribe_count: { type: Number, default: 6 },
+  tribeCount: { type: Number, default: 6 },
 })
 
 const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
@@ -92,19 +83,22 @@ const reducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').ma
 const frontId = ref(null)
 const announcement = ref('')
 
-const allFish = [...props.groups.flatMap((group) => group.fish), ...props.ungrouped]
-const nameOf = (id) => allFish.find((item) => item.id === id)?.name ?? ''
+const nameOf = (id) =>
+  [...props.groups.flatMap((group) => group.fish), ...props.ungrouped].find(
+    (item) => item.id === id
+  )?.name ?? ''
 
 const toggleNote = (id) => {
   frontId.value = frontId.value === id ? null : id
   announcement.value = frontId.value === id ? `${nameOf(id)}的部落分類` : `${nameOf(id)}的照片`
 }
 
-const { isOpen, setOpen } = useFishGroupExpansion(props.ungrouped.length ? [UNGROUPED_KEY] : [])
+// 未分組預設收合、不記憶：離開看法元件就卸載，回來又是收合
+const ungroupedOpen = ref(false)
 
 // 收合未分組時，裡面在前的便利貼換回照片在前
 const onUngroupedToggle = (open) => {
-  setOpen(UNGROUPED_KEY, open)
+  ungroupedOpen.value = open
   if (!open && props.ungrouped.some((item) => item.id === frontId.value)) frontId.value = null
 }
 </script>

@@ -50,17 +50,35 @@
             type="button"
             :data-testid="`view-option-${option.key}`"
             :class="optionClass(option)"
+            :aria-current="isCurrent(option) ? 'true' : undefined"
             @click="$emit('select', option.key)"
           >
-            <span class="flex flex-col items-start text-left">
-              <span class="text-elder-name font-bold">{{ option.label }}</span>
-              <span v-if="option.hint" class="text-elder-aux font-normal opacity-90">{{
-                option.hint
-              }}</span>
+            <span class="flex items-center text-left">
+              <svg
+                v-if="isCurrent(option)"
+                data-testid="view-current-mark"
+                aria-hidden="true"
+                class="mr-2 h-7 w-7 flex-shrink-0"
+                fill="none"
+                stroke="currentColor"
+                stroke-width="2.6"
+                viewBox="0 0 24 24"
+              >
+                <circle cx="12" cy="12" r="11" fill="currentColor" stroke="none" />
+                <path d="M7 12.5l3.2 3.2L17 9" stroke="white" />
+              </svg>
+              <span class="flex flex-col items-start">
+                <span class="text-elder-name font-bold">{{ option.label }}</span>
+                <span v-if="option.hint" class="text-elder-aux font-normal opacity-90">{{
+                  option.hint
+                }}</span>
+              </span>
             </span>
-            <span class="ml-3 flex-shrink-0 text-elder-aux font-normal">{{
-              countText(option)
-            }}</span>
+            <span
+              v-if="option.count !== null"
+              class="ml-3 flex-shrink-0 text-elder-aux font-normal"
+              >{{ countText(option) }}</span
+            >
           </button>
         </div>
       </div>
@@ -76,8 +94,10 @@ const GROUP_UNIT_VIEWS = ['same_name', 'fish_groups']
 
 const props = defineProps({
   show: { type: Boolean, default: false },
-  // [{ key, label, hint, count, href? }]，由後端依序給；有 href 的選項前往另一頁
+  // [{ key, label, hint, count }]，由後端依序給
   options: { type: Array, default: () => [] },
+  // 目前看法的鍵；不在選項裡（例如數量為 0 沒列出）就不標任何一項
+  current: { type: String, default: '' },
 })
 
 const emit = defineEmits(['select', 'close'])
@@ -88,12 +108,24 @@ const panel = ref(null)
 const countText = (option) =>
   `${option.count} ${GROUP_UNIT_VIEWS.includes(option.key) ? '組' : '種'}`
 
-// 「全部都看」是次要樣式，其他是主要樣式
+const isCurrent = (option) => option.key === props.current
+
+const BASE_OPTION_CLASS =
+  'flex min-h-touch-primary items-center justify-between rounded-xl px-4 py-2 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/30'
+// 目前所在：反相（淺底、主色字）加粗框與外圈，在一排深色按鈕裡一眼看得出來；不只靠顏色（另有打勾圖示）
+const CURRENT_OPTION_CLASS =
+  'border-4 border-brand bg-paper-raised text-brand ring-4 ring-brand ring-offset-2 ring-offset-paper hover:bg-paper'
+const SECONDARY_OPTION_CLASS = 'border-2 border-brand bg-paper text-brand hover:bg-paper-raised'
+const PRIMARY_OPTION_CLASS = 'bg-brand text-white hover:bg-brand-dark'
+
+// 「全部都看」是次要樣式，其他是主要樣式；目前所在的換成反相樣式
 const optionClass = (option) => [
-  'flex min-h-touch-primary items-center justify-between rounded-xl px-4 py-2 focus-visible:outline-none focus-visible:ring-4 focus-visible:ring-brand/30',
-  option.key === ALL_VIEW_KEY
-    ? 'border-2 border-brand bg-paper text-brand hover:bg-paper-raised'
-    : 'bg-brand text-white hover:bg-brand-dark',
+  BASE_OPTION_CLASS,
+  isCurrent(option)
+    ? CURRENT_OPTION_CLASS
+    : option.key === ALL_VIEW_KEY
+      ? SECONDARY_OPTION_CLASS
+      : PRIMARY_OPTION_CLASS,
 ]
 
 const onKeydown = (event) => {

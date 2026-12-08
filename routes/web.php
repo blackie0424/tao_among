@@ -11,7 +11,6 @@ use App\Http\Controllers\CaptureSessionController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\FishAudioController;
 use App\Http\Controllers\FishController;
-use App\Http\Controllers\FishGroupBrowseController;
 use App\Http\Controllers\FishNoteController;
 use App\Http\Controllers\FishReportController;
 use App\Http\Controllers\FishResponseController;
@@ -54,9 +53,10 @@ Route::get('/fishs', fn (\Illuminate\Http\Request $request) => redirect()->to(
     '/'.($request->getQueryString() ? '?'.$request->getQueryString() : ''),
     301
 ));
+// 舊的獨立分組頁（#325）已改成首頁的「依總稱」看法，舊書籤轉過去（其他參數丟棄）
+Route::redirect('/fish-groups', '/?view=fish_groups', 301);
 Route::middleware(['auth', 'browse'])->group(function () {
     Route::get('/search', [FishController::class, 'search'])->name('fish.search');
-    Route::get('/fish-groups', [FishGroupBrowseController::class, 'index'])->name('fish-groups.index');
     Route::get('/topics/{slug}', [TopicController::class, 'index'])->name('topics.index');
     Route::get('/topics/{slug}/{itemId}', [TopicController::class, 'show'])->name('topics.show');
 });

@@ -1,6 +1,6 @@
 <?php
 
-namespace App\Http\Controllers;
+namespace App\Services;
 
 use App\Models\Fish;
 use App\Models\FishGroup;
@@ -8,13 +8,12 @@ use App\Models\TribalClassification;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Support\Collection;
-use Inertia\Inertia;
-use Inertia\Response;
 
-/** 給瀏覽者以上看的唯讀樹狀分組頁：有魚的總稱與底下的魚，最後是未分組的魚。 */
-class FishGroupBrowseController extends Controller
+/** 給瀏覽者以上看的唯讀分組資料：有魚的總稱與底下的魚，最後是未分組的魚。 */
+class FishGroupBrowseService
 {
-    public function index(): Response
+    /** @return array{groups:Collection,ungrouped:list<array>,tribe_count:int} */
+    public function payload(): array
     {
         $groups = FishGroup::has('fish')
             ->with(['fish' => fn ($query) => $this->withDisplayImage($query)])
@@ -30,11 +29,11 @@ class FishGroupBrowseController extends Controller
 
         $ungrouped = $this->withDisplayImage(Fish::query()->whereNull('fish_group_id'))->get();
 
-        return Inertia::render('FishGroups/Index', [
+        return [
             'groups' => $groups,
             'ungrouped' => $this->summaries($ungrouped),
             'tribe_count' => count(config('fish_options.tribes')),
-        ]);
+        ];
     }
 
     /** 預載展示用的捕獲紀錄與部落分類：display_image_url 才會用到使用者選的圖，且不逐筆查詢 */

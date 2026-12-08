@@ -201,11 +201,11 @@ describe('詳細頁導覽行為', () => {
       return { mobileBackUrl, mobileBackText }
     }
 
-    it('網址帶 from=fish-groups 時返回鈕回分組頁，切換分頁後仍是', async () => {
+    it('網址帶 from=fish-groups 時返回鈕回首頁的依總稱看法，切換分頁後仍是', async () => {
       window.history.replaceState({}, '', '/fish/1?from=fish-groups')
       const wrapper = mountFish()
       expect(backProps(wrapper)).toEqual({
-        mobileBackUrl: '/fish-groups',
+        mobileBackUrl: '/?view=fish_groups',
         mobileBackText: '依總稱分組',
       })
 
@@ -219,7 +219,7 @@ describe('詳細頁導覽行為', () => {
       expect(params.get('tab')).toBe('local')
       wrapper.unmount()
       expect(backProps(mountFish())).toEqual({
-        mobileBackUrl: '/fish-groups',
+        mobileBackUrl: '/?view=fish_groups',
         mobileBackText: '依總稱分組',
       })
     })
