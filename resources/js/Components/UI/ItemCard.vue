@@ -13,7 +13,7 @@
         v-if="imageUrl && !(isFish && imageFailed)"
         data-testid="item-image-wrapper"
         class="relative"
-        :class="isFish ? 'h-[190px] border border-rule-strong' : 'h-[170px]'"
+        :class="isFish ? [fishFrameSize, 'border border-rule-strong'] : 'h-[170px]'"
       >
         <LazyImage
           :src="imageUrl"
@@ -22,7 +22,7 @@
           :imgIndex="index"
           :wrapperClass="
             isFish
-              ? 'w-full h-[190px] flex items-center justify-center'
+              ? `w-full ${imageAspect ? 'h-full' : 'h-[190px]'} flex items-center justify-center`
               : 'w-full h-[170px] flex items-center justify-center bg-gray-100'
           "
           imgClass="w-full h-full object-cover"
@@ -33,7 +33,7 @@
       <div
         v-else
         data-testid="item-image-placeholder"
-        :class="isFish ? 'h-[190px] border border-rule-strong bg-rule' : 'h-[170px] bg-gray-100'"
+        :class="isFish ? [fishFrameSize, 'border border-rule-strong bg-rule'] : 'h-[170px] bg-gray-100'"
         aria-hidden="true"
       ></div>
       <!-- 文字資訊區域 -->
@@ -92,6 +92,11 @@ const props = defineProps({
     type: String,
     default: null,
   },
+  // fish 版照片框的寬高比 class（例如 aspect-[358/190]）：不傳維持固定 190px 高
+  imageAspect: {
+    type: String,
+    default: null,
+  },
   index: {
     type: Number,
     default: 0,
@@ -116,6 +121,8 @@ const interceptIfGated = (event) => {
 }
 
 const isFish = computed(() => props.variant === 'fish')
+const FISH_FRAME_HEIGHT = 'h-[190px]'
+const fishFrameSize = computed(() => props.imageAspect ?? FISH_FRAME_HEIGHT)
 
 const imageFailed = ref(false)
 watch(

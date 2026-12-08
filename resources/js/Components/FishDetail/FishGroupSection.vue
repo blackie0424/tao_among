@@ -21,6 +21,7 @@
         :imageStyle="buildImageDisplayStyle(fish.display_image_position, fish.display_image_scale)"
         :index="index"
         imageAlt=""
+        :imageAspect="PHOTO_ASPECT"
         variant="fish"
       />
     </div>
@@ -32,6 +33,9 @@ import { computed } from 'vue'
 import ItemCard from '@/Components/UI/ItemCard.vue'
 import TabEditActions from '@/Components/Global/TabEditActions.vue'
 import { buildImageDisplayStyle } from '@/composables/useImageDisplayStyle'
+
+// 手機版魚類列表卡片的照片框：寬 358px（390px 螢幕扣掉左右各 16px）、高 190px。兩欄不隨欄寬拉成扁長，魚才不會被裁
+const PHOTO_ASPECT = 'aspect-[358/190]'
 
 const props = defineProps({
   // 後端 fishGroup prop：{ id, name, fish: 同組其他魚（不含自己） }

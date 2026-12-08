@@ -148,3 +148,25 @@ describe('ItemCard 載入中提示的報讀（只在 imageAlt 設定時隱藏）
     expect(loadingHint(wrapper).attributes('aria-hidden')).toBe('true')
   })
 })
+
+describe('ItemCard 照片框寬高比（imageAspect）', () => {
+  const frame = (wrapper) => wrapper.get('[data-testid="item-image-wrapper"]')
+
+  it('不傳時照片框固定 190px 高（魚類列表、主題頁不變）', () => {
+    const wrapper = mountFish({ imageUrl: '/fish.jpg' })
+
+    expect(frame(wrapper).classes()).toContain('h-[190px]')
+    expect(frame(wrapper).classes().some((c) => c.startsWith('aspect-'))).toBe(false)
+  })
+
+  it('傳入比例時，照片框與佔位區塊改用該比例、不再固定 190px 高', () => {
+    const withImage = mountFish({ imageUrl: '/fish.jpg', imageAspect: 'aspect-[358/190]' })
+    const placeholder = mountFish({ imageUrl: null, imageAspect: 'aspect-[358/190]' })
+
+    expect(frame(withImage).classes()).toContain('aspect-[358/190]')
+    expect(frame(withImage).classes()).not.toContain('h-[190px]')
+    const hole = placeholder.get('[data-testid="item-image-placeholder"]')
+    expect(hole.classes()).toContain('aspect-[358/190]')
+    expect(hole.classes()).not.toContain('h-[190px]')
+  })
+})

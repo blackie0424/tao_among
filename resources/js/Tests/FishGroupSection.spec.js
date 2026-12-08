@@ -139,3 +139,18 @@ describe('FishGroupSection 無障礙', () => {
     ])
   })
 })
+
+describe('FishGroupSection 照片框比例', () => {
+  it('兩欄、照片框用固定寬高比（手機版魚類列表卡片 358×190），有照片與無照片都一樣', () => {
+    const wrapper = mountSection(
+      makeGroup([photoFish(2, '甲'), photoFish(3, '乙', { image_url: null })])
+    )
+
+    const [withPhoto] = wrapper.findAll('[data-testid="item-image-wrapper"]')
+    const placeholder = wrapper.get('[data-testid="item-image-placeholder"]')
+    expect(wrapper.get('[data-testid="group-fish-grid"]').classes()).toContain('grid-cols-2')
+    expect(withPhoto.classes()).toContain('aspect-[358/190]')
+    expect(placeholder.classes()).toContain('aspect-[358/190]')
+    expect(withPhoto.classes()).not.toContain('h-[190px]')
+  })
+})
