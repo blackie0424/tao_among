@@ -17,7 +17,7 @@
       >
         <LazyImage
           :src="imageUrl"
-          :alt="title"
+          :alt="imageAlt ?? title"
           :imgIndex="index"
           :wrapperClass="
             isFish
@@ -83,6 +83,11 @@ const props = defineProps({
     default: () => ({}),
   },
   audioUrl: {
+    type: String,
+    default: null,
+  },
+  // 照片說明：不傳用標題；卡片旁已有同名文字、不想讓報讀軟體念兩次時傳空字串
+  imageAlt: {
     type: String,
     default: null,
   },

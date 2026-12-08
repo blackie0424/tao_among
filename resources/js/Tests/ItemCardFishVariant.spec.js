@@ -116,3 +116,18 @@ describe('ItemCard 需登入時攔截點擊（AC 7–9）', () => {
     expect(wrapper.emitted('blocked')).toBeUndefined()
   })
 })
+
+describe('ItemCard 照片說明（imageAlt）', () => {
+  it('不傳時照片說明維持魚名，魚類列表與主題頁不受影響', () => {
+    const wrapper = mountFish({ imageUrl: '/fish.jpg' })
+
+    expect(wrapper.get('img').attributes('alt')).toBe('飛魚')
+  })
+
+  it('傳空字串時照片說明為空，連結的無障礙名稱只剩魚名一次', () => {
+    const wrapper = mountFish({ imageUrl: '/fish.jpg', imageAlt: '' })
+
+    expect(wrapper.get('img').attributes('alt')).toBe('')
+    expect(wrapper.get('[data-testid="item-title"]').text()).toBe('飛魚')
+  })
+})

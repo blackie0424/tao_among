@@ -70,6 +70,11 @@
             />
           </section>
 
+          <!-- 同組的魚（已分組才有） -->
+          <section v-if="fishGroup" v-show="activeTab === 'group'">
+            <FishGroupSection :group="fishGroup" :canManage="isEditor" />
+          </section>
+
           <!-- 進階知識 -->
           <section v-show="activeTab === 'advanced'">
             <TabEditActions
@@ -141,6 +146,7 @@ import ReferenceKnowledgeSection from '@/Components/ReferenceKnowledge/Reference
 import FishResponses from '@/Components/FishResponses/FishResponses.vue'
 import TabEditActions from '@/Components/Global/TabEditActions.vue'
 import FishAudioSection from '@/Components/FishDetail/FishAudioSection.vue'
+import FishGroupSection from '@/Components/FishDetail/FishGroupSection.vue'
 import { canAccessAudio } from '@/constants/roles'
 
 const props = defineProps({
@@ -151,6 +157,8 @@ const props = defineProps({
   referenceKnowledge: { type: Array, default: () => [] },
   tribes: { type: Array, default: () => [] },
   responses: { type: Object, default: null },
+  // 所屬總稱與同組其他魚；未分組為 null
+  fishGroup: { type: Object, default: null },
 })
 
 const page = usePage()
@@ -162,6 +170,7 @@ const hasAudioAccess = computed(() => canAccessAudio(user.value?.role))
 const ALL_TABS = [
   { key: 'basic', label: '基本' },
   { key: 'local', label: '地方知識' },
+  { key: 'group', label: '同組的魚', groupOnly: true },
   { key: 'advanced', label: '進階知識', editorOnly: true },
   { key: 'reference', label: '文獻知識', editorOnly: true },
   { key: 'capture', label: '捕獲紀錄' },
@@ -170,7 +179,10 @@ const ALL_TABS = [
 
 const visibleTabs = computed(() =>
   ALL_TABS.filter(
-    (t) => (!t.editorOnly || isEditor.value) && (!t.audioOnly || hasAudioAccess.value)
+    (t) =>
+      (!t.editorOnly || isEditor.value) &&
+      (!t.audioOnly || hasAudioAccess.value) &&
+      (!t.groupOnly || props.fishGroup)
   )
 )
 
