@@ -16,11 +16,12 @@ function read() {
   }
 }
 
+// 寫不進去時丟掉舊紀錄：不然回來時會讀到過時的展開狀態，存不了就一律收合
 function write(keys) {
   try {
     sessionStorage.setItem(FISH_GROUP_EXPANSION_KEY, JSON.stringify(keys))
   } catch {
-    // 存不了就只在這一頁有效
+    clearFishGroupExpansion()
   }
 }
 

@@ -153,4 +153,20 @@ describe('FishGroups/Index 展開狀態', () => {
     await toggle(wrapper, 'group-3')
     expect(isOpen(wrapper, 'group-3')).toBe(true)
   })
+
+  it('舊紀錄讀得到、但新的寫不進去時，丟掉舊紀錄，回來時一律收合', async () => {
+    sessionStorage.setItem(FISH_GROUP_EXPANSION_KEY, JSON.stringify([3, 7]))
+    const wrapper = mountIndex()
+    expect(isOpen(wrapper, 'group-3')).toBe(true)
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('QuotaExceededError')
+    })
+
+    await toggle(wrapper, 'group-3')
+    wrapper.unmount()
+
+    const back = mountIndex()
+    expect(isOpen(back, 'group-3')).toBe(false)
+    expect(isOpen(back, 'group-7')).toBe(false)
+  })
 })
