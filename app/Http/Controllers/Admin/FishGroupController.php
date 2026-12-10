@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\FishGroupRequest;
 use App\Models\Fish;
 use App\Models\FishGroup;
+use App\Services\FishGroupNameSuggestionService;
 use App\Services\FishGroupSuggestionService;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
@@ -21,7 +22,10 @@ class FishGroupController extends Controller
 {
     private const SEARCH_LIMIT = 20;
 
-    public function __construct(private readonly FishGroupSuggestionService $suggestions) {}
+    public function __construct(
+        private readonly FishGroupSuggestionService $suggestions,
+        private readonly FishGroupNameSuggestionService $nameSuggestions,
+    ) {}
 
     public function index(): Response
     {
@@ -34,7 +38,13 @@ class FishGroupController extends Controller
             ])
             ->values();
 
-        return Inertia::render('Admin/FishGroups/Index', ['groups' => $groups]);
+        $nameSuggestions = $this->nameSuggestions->forIndex();
+
+        return Inertia::render('Admin/FishGroups/Index', [
+            'groups' => $groups,
+            'name_suggestions' => $nameSuggestions['suggestions'],
+            'dismissed_suggestions' => $nameSuggestions['dismissed'],
+        ]);
     }
 
     public function store(FishGroupRequest $request): RedirectResponse

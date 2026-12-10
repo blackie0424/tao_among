@@ -96,6 +96,46 @@ describe('Admin/FishGroups/Index 列表', () => {
   })
 })
 
+describe('Admin/FishGroups/Index 建議新增的總稱', () => {
+  const name_suggestions = [
+    { key: 'abc', name: 'abc', count: 2, fish: [{ id: 1, name: 'abc', image_url: '/1.jpg' }] },
+  ]
+  const dismissed_suggestions = [{ id: 5, name: 'def', count: 2 }]
+
+  it('建議區放在「新增總稱」按鈕之前，列出卡片與已略過的建議', () => {
+    const wrapper = mountIndex({ groups, name_suggestions, dismissed_suggestions })
+    const html = wrapper.html()
+
+    expect(wrapper.get('[data-testid="name-suggestions-heading"]').text()).toBe(
+      '建議新增的總稱（1）'
+    )
+    expect(wrapper.findAll('[data-testid="name-suggestion-card"]')).toHaveLength(1)
+    expect(wrapper.get('[data-testid="name-dismissed-row"]').text()).toContain('def')
+    expect(html.indexOf('name-suggestions-heading')).toBeLessThan(html.indexOf('new-group-toggle'))
+  })
+
+  it('「重新確認」重新載入建議與總稱列表，成功後清掉提示', async () => {
+    const wrapper = mountIndex({ groups, name_suggestions, dismissed_suggestions })
+    const done = vi.fn()
+
+    wrapper.getComponent({ name: 'FishGroupNameSuggestions' }).vm.$emit('recheck', done)
+
+    expect(h.reload).toHaveBeenCalledTimes(1)
+    const options = h.reload.mock.calls[0][0]
+    expect(options.only).toEqual(['groups', 'name_suggestions', 'dismissed_suggestions'])
+    options.onSuccess()
+    expect(done).toHaveBeenCalled()
+  })
+
+  it('沒帶建議資料時照常顯示，建議區寫 0 條', () => {
+    const wrapper = mountIndex()
+
+    expect(wrapper.get('[data-testid="name-suggestions-heading"]').text()).toBe(
+      '建議新增的總稱（0）'
+    )
+  })
+})
+
 describe('Admin/FishGroups/Index 提示（status 與 alert）', () => {
   it('提示區一開始就存在且是空的，讓報讀軟體能收到之後的變化', () => {
     const wrapper = mountIndex()
