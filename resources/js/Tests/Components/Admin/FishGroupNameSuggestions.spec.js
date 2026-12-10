@@ -129,7 +129,7 @@ describe('FishGroupNameSuggestions 卡片', () => {
     expect(w.find('[data-testid="name-suggestion-card"]').exists()).toBe(false)
   })
 
-  it('已略過的建議用原生 details，每個名字一張卡：名稱、條數、縮圖與「恢復」，沒有勾選框與建立、略過', () => {
+  it('已略過的建議用原生 details，每個名字一張卡：名稱、條數、縮圖與「加入推薦」，沒有勾選框與建立、略過', () => {
     const w = mountList()
 
     expect(w.get('details summary').text()).toBe('已略過的建議（2）')
@@ -141,9 +141,11 @@ describe('FishGroupNameSuggestions 卡片', () => {
     expect(cardsEl[0].attributes('aria-label')).toBe('第 1 張，共 2 張：def')
     expect(cardsEl[0].findAll('[data-testid="name-dismissed-thumb"]')).toHaveLength(2)
     expect(cardsEl[0].get('[data-testid="name-dismissed-restore"]').attributes('aria-label')).toBe(
-      '恢復def的建議'
+      '將def加入推薦'
     )
-    expect(cardsEl[0].text()).not.toContain('加入')
+    expect(cardsEl[0].get('[data-testid="name-dismissed-restore"]').text()).toBe('加入推薦')
+    expect(cardsEl[0].text()).not.toContain('加入 ')
+    expect(cardsEl[0].find('input[type="checkbox"]').exists()).toBe(false)
     expect(cardsEl[0].text()).not.toContain('建立')
     expect(cardsEl[0].text()).not.toContain('略過')
     expect(cardsEl[0].find('[data-testid="name-suggestion-create"]').exists()).toBe(false)
@@ -535,7 +537,7 @@ describe('FishGroupNameSuggestions 略過與恢復', () => {
     h.del.mock.calls[0][1].onSuccess()
     await nextTick()
 
-    expect(w.get('[data-testid="name-suggestion-announce"]').text()).toBe('已恢復def的建議')
+    expect(w.get('[data-testid="name-suggestion-announce"]').text()).toBe('已將def加入推薦')
     expect(document.activeElement).toBe(w.get('details summary').element)
   })
 })
@@ -686,7 +688,7 @@ describe('FishGroupNameSuggestions 恢復後兩區的結果', () => {
     expect(dismissedCards(w)).toHaveLength(1)
     expect(w.get('[data-testid="name-suggestions-heading"]').text()).toBe('建議新增的總稱（3）')
     expect(cardEls(w)).toHaveLength(3)
-    expect(w.get('[data-testid="name-suggestion-announce"]').text()).toBe('已恢復def的建議')
+    expect(w.get('[data-testid="name-suggestion-announce"]').text()).toBe('已將def加入推薦')
     expect(document.activeElement).toBe(w.get('details summary').element)
   })
 
@@ -699,6 +701,6 @@ describe('FishGroupNameSuggestions 恢復後兩區的結果', () => {
     expect(dismissedCards(w)).toHaveLength(1)
     expect(cardEls(w)).toHaveLength(2)
     expect(w.find('[data-testid="name-suggestion-failure"] button').exists()).toBe(false)
-    expect(w.get('[data-testid="name-suggestion-announce"]').text()).toBe('已恢復def的建議')
+    expect(w.get('[data-testid="name-suggestion-announce"]').text()).toBe('已將def加入推薦')
   })
 })

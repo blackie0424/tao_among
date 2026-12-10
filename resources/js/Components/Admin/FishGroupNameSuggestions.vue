@@ -109,11 +109,11 @@
             <button
               type="button"
               data-testid="name-dismissed-restore"
-              :aria-label="`恢復${card.name}的建議`"
+              :aria-label="`將${card.name}加入推薦`"
               class="min-h-touch-primary w-full rounded-lg border-2 border-brand px-4 text-elder-body font-bold text-brand"
               @click="restore(card)"
             >
-              恢復
+              加入推薦
             </button>
           </div>
         </template>
@@ -250,13 +250,13 @@ function dismiss(card, index) {
 }
 
 function restore(item) {
-  action = '恢復這個建議'
+  action = '加入推薦'
   router.delete(
     `${BASE_URL}/name-suggestion-dismissals/${item.id}`,
     track({
       preserveScroll: true,
       onSuccess: async () => {
-        announcement.value = `已恢復${item.name}的建議`
+        announcement.value = `已將${item.name}加入推薦`
         await nextTick()
         dismissedSummary.value?.focus()
       },
