@@ -26,130 +26,155 @@
       />
     </div>
 
-    <ul v-if="suggestions.length" ref="list" class="mt-2 space-y-3">
-      <li
-        v-for="(card, index) in suggestions"
-        :key="card.key"
-        data-testid="name-suggestion-card"
-        :data-key="card.key"
-        class="rounded-lg border border-rule bg-paper-raised p-4"
-      >
-        <h3 class="break-words font-serif text-elder-name text-elder-text">{{ card.name }}</h3>
-        <p class="text-elder-aux text-elder-subtext">{{ card.count }} 條魚叫這個名字</p>
-
-        <ul v-if="openKey !== card.key" class="mt-2 space-y-2">
-          <li
-            v-for="fish in card.fish"
-            :key="fish.id"
-            data-testid="name-suggestion-fish-summary"
-            class="flex min-w-0 items-center gap-3"
-          >
-            <img
-              :src="fish.image_url"
-              alt=""
-              width="56"
-              height="56"
-              class="h-14 w-14 shrink-0 rounded object-cover"
-            />
-            <span class="min-w-0">
-              <span class="block break-words font-serif text-elder-name text-elder-text">{{
-                fish.name
-              }}</span>
-              <span class="block text-elder-aux text-elder-subtext">編號 {{ fish.id }}</span>
-            </span>
-          </li>
-        </ul>
-
-        <div v-if="openKey !== card.key" class="mt-3 flex gap-3">
+    <template v-if="suggestions.length">
+      <div class="mt-2 flex items-center justify-between gap-2">
+        <p data-testid="name-suggestion-position" class="text-elder-aux text-elder-subtext">
+          第 {{ currentIndex }} 張，共 {{ suggestions.length }} 張
+        </p>
+        <div class="flex gap-2">
           <button
             type="button"
-            data-testid="name-suggestion-open"
-            :aria-expanded="'false'"
-            class="min-h-touch-primary flex-1 rounded-lg bg-brand px-4 text-elder-body font-bold text-white hover:bg-brand-dark"
-            @click="open(card)"
+            data-testid="name-suggestion-prev"
+            :disabled="!position.canPrev"
+            class="min-h-touch-secondary rounded-lg border border-brand px-3 text-elder-aux text-brand disabled:opacity-40"
+            @click="scrollToLeft(position.prevLeft)"
           >
-            開總稱並放入 {{ card.count }} 條
+            上一張
           </button>
           <button
             type="button"
-            data-testid="name-suggestion-dismiss"
-            :aria-label="`${card.name}不要這個建議`"
-            class="min-h-touch-primary rounded-lg border-2 border-brand px-4 text-elder-body font-bold text-brand"
-            @click="dismiss(card, index)"
+            data-testid="name-suggestion-next"
+            :disabled="!position.canNext"
+            class="min-h-touch-secondary rounded-lg border border-brand px-3 text-elder-aux text-brand disabled:opacity-40"
+            @click="scrollToLeft(position.nextLeft)"
           >
-            不要這個建議
+            下一張
           </button>
         </div>
+      </div>
 
-        <div v-else data-testid="name-suggestion-confirm" class="mt-2">
-          <ul>
-            <li
-              v-for="fish in card.fish"
-              :key="fish.id"
-              data-testid="name-suggestion-fish"
-              class="border-b border-rule py-2"
+      <ul
+        ref="list"
+        data-testid="name-suggestion-scroller"
+        class="relative mt-2 flex snap-x snap-mandatory items-start gap-3 overflow-x-auto pb-2"
+        @scroll.passive="measure"
+      >
+        <li
+          v-for="(card, index) in suggestions"
+          :key="card.key"
+          role="group"
+          :aria-label="`第 ${index + 1} 張，共 ${suggestions.length} 張：${card.name}`"
+          data-testid="name-suggestion-card"
+          :data-key="card.key"
+          class="w-[calc(100%-48px)] flex-none snap-start rounded-lg border border-rule bg-paper-raised p-4 sm:w-[320px]"
+          @keydown.esc="closeZoom(card)"
+        >
+          <h3 class="break-words font-serif text-elder-name text-elder-text">{{ card.name }}</h3>
+          <p class="text-elder-aux text-elder-subtext">{{ card.count }} 條魚叫這個名字</p>
+
+          <div v-if="zoomedFish(card)" data-testid="name-suggestion-zoom" class="mt-2">
+            <button
+              type="button"
+              :aria-label="`縮小編號 ${zoomedFish(card).id}`"
+              class="block w-full"
+              @click="closeZoom(card)"
             >
-              <label class="flex min-w-0 items-center gap-3">
-                <input
-                  v-model="selected"
-                  type="checkbox"
-                  :value="fish.id"
-                  :aria-label="`${fish.name}，編號 ${fish.id}`"
-                  class="h-7 w-7 shrink-0 accent-brand"
-                />
+              <img
+                :src="zoomedFish(card).image_url"
+                alt=""
+                class="h-52 w-full rounded-lg object-cover"
+              />
+            </button>
+            <div class="mt-1 flex items-center justify-between gap-2">
+              <span class="text-elder-aux text-elder-subtext">編號 {{ zoomedFish(card).id }}</span>
+              <button
+                type="button"
+                role="switch"
+                data-testid="name-suggestion-switch"
+                :aria-checked="isIncluded(card, zoomedFish(card)) ? 'true' : 'false'"
+                :aria-label="`放入${zoomedFish(card).name}，編號 ${zoomedFish(card).id}`"
+                class="min-h-touch-secondary rounded-full border-2 border-brand px-4 text-elder-body font-bold"
+                :class="isIncluded(card, zoomedFish(card)) ? 'bg-brand text-white' : 'text-brand'"
+                @click="toggleIncluded(card, zoomedFish(card))"
+              >
+                {{ isIncluded(card, zoomedFish(card)) ? '✓ 放入' : '不放入' }}
+              </button>
+            </div>
+          </div>
+
+          <ul class="mt-2 flex flex-wrap gap-2">
+            <li v-for="fish in card.fish" :key="fish.id">
+              <button
+                type="button"
+                data-testid="name-suggestion-thumb"
+                :data-fish-id="fish.id"
+                :aria-expanded="isZoomed(card, fish) ? 'true' : 'false'"
+                :aria-label="`${fish.name}，編號 ${fish.id}，${isIncluded(card, fish) ? '放入' : '不放入'}`"
+                class="relative block h-[60px] w-[60px] overflow-hidden rounded"
+                :class="[
+                  isZoomed(card, fish) ? 'outline outline-4 outline-brand' : '',
+                  isIncluded(card, fish) ? '' : 'opacity-40',
+                ]"
+                @click="toggleZoom(card, fish)"
+              >
                 <img
                   :src="fish.image_url"
                   alt=""
-                  width="56"
-                  height="56"
-                  class="h-14 w-14 shrink-0 rounded object-cover"
+                  width="60"
+                  height="60"
+                  class="h-full w-full object-cover"
                 />
-                <span class="min-w-0">
-                  <span class="block break-words font-serif text-elder-name text-elder-text">{{
-                    fish.name
-                  }}</span>
-                  <span class="block text-elder-aux text-elder-subtext">編號 {{ fish.id }}</span>
-                </span>
-              </label>
+                <span
+                  v-if="!isIncluded(card, fish)"
+                  aria-hidden="true"
+                  class="absolute inset-0 flex items-center justify-center bg-white/60 text-xl font-bold text-red-700"
+                  >✕</span
+                >
+              </button>
             </li>
           </ul>
+          <p class="mt-1 text-elder-aux text-elder-subtext">點圖放大，再點一次縮小</p>
+
           <p
             aria-live="polite"
             data-testid="name-suggestion-count"
-            class="mt-2 text-elder-aux text-elder-subtext"
+            class="mt-1 text-elder-aux text-elder-subtext"
           >
-            已勾 {{ selected.length }} 條
+            放入 {{ includedIds(card).length }} 條
           </p>
-          <div class="mt-1 flex gap-3">
+          <div class="mt-2 flex gap-3">
             <button
               type="button"
               data-testid="name-suggestion-create"
-              :disabled="!selected.length || creating"
-              :aria-describedby="selected.length ? undefined : 'name-suggestion-create-hint'"
-              class="min-h-touch-primary flex-1 rounded-lg bg-brand px-4 text-elder-body font-bold text-white disabled:opacity-60"
+              :disabled="!includedIds(card).length || creating"
+              :aria-describedby="
+                includedIds(card).length ? undefined : `name-suggestion-hint-${index}`
+              "
+              class="min-h-touch-primary flex-1 rounded-lg bg-brand px-4 text-elder-body font-bold text-white hover:bg-brand-dark disabled:opacity-60"
               @click="create(card)"
             >
-              建立總稱並放入已勾的 {{ selected.length }} 條
+              開總稱並放入 {{ includedIds(card).length }} 條
             </button>
             <button
               type="button"
-              data-testid="name-suggestion-cancel"
-              class="min-h-touch-primary rounded-lg border-2 border-brand px-6 text-elder-body font-bold text-brand"
-              @click="cancel"
+              data-testid="name-suggestion-dismiss"
+              :aria-label="`${card.name}不要這個建議`"
+              class="min-h-touch-primary rounded-lg border-2 border-brand px-4 text-elder-body font-bold text-brand"
+              @click="dismiss(card, index)"
             >
-              取消
+              不要這個建議
             </button>
           </div>
           <p
-            v-if="!selected.length"
-            id="name-suggestion-create-hint"
+            v-if="!includedIds(card).length"
+            :id="`name-suggestion-hint-${index}`"
             class="mt-1 text-elder-aux text-elder-subtext"
           >
-            請至少勾一條
+            請至少放入一條
           </p>
-        </div>
-      </li>
-    </ul>
+        </li>
+      </ul>
+    </template>
     <p v-else class="mt-2 text-elder-body text-elder-subtext">目前沒有建議新增的總稱</p>
 
     <details class="mt-4">
@@ -191,10 +216,11 @@
 </template>
 
 <script setup>
-import { nextTick, ref } from 'vue'
+import { computed, nextTick, onMounted, ref } from 'vue'
 import { router, usePage } from '@inertiajs/vue3'
 import FishGroupFailureNotice from '@/Components/Admin/FishGroupFailureNotice.vue'
 import { unconfirmedMessage, useRequestFailure } from '@/composables/useRequestFailure'
+import { rowPosition } from '@/utils/fishGroupRowPosition'
 
 const props = defineProps({
   suggestions: { type: Array, required: true },
@@ -209,8 +235,8 @@ const page = usePage()
 const heading = ref(null)
 const list = ref(null)
 const dismissedSummary = ref(null)
-const openKey = ref(null)
-const selected = ref([])
+const zoomed = ref(null) // { key, id }：同時只展開一條魚的大圖
+const excluded = ref({}) // { 卡片 key: [取消放入的魚編號] }
 const creating = ref(false)
 const skippedLines = ref([])
 const announcement = ref('')
@@ -222,36 +248,78 @@ const {
   clear: clearFailure,
 } = useRequestFailure(() => unconfirmedMessage(action, RECHECK_HINT))
 
-async function open(card) {
-  skippedLines.value = []
-  openKey.value = card.key
-  selected.value = card.fish.map((fish) => fish.id) // 預設全勾
+const isZoomed = (card, fish) => zoomed.value?.key === card.key && zoomed.value.id === fish.id
+const zoomedFish = (card) =>
+  zoomed.value?.key === card.key ? card.fish.find((fish) => fish.id === zoomed.value.id) : null
+const isIncluded = (card, fish) => !(excluded.value[card.key] ?? []).includes(fish.id)
+// 只算還在這張卡裡的魚；重算後消失的魚編號自然不會被送出
+const includedIds = (card) =>
+  card.fish.filter((fish) => isIncluded(card, fish)).map((fish) => fish.id)
+
+const thumbOf = (card, fishId) =>
+  list.value?.querySelector(`[data-key="${card.key}"] [data-fish-id="${fishId}"]`)
+
+async function toggleZoom(card, fish) {
+  zoomed.value = isZoomed(card, fish) ? null : { key: card.key, id: fish.id }
   await nextTick()
-  list.value?.querySelector('[data-testid="name-suggestion-confirm"] input')?.focus()
+  thumbOf(card, fish.id)?.focus()
 }
 
-// 取消後焦點回到這張卡的「開總稱並放入」按鈕
-async function cancel() {
-  const cardIndex = [...list.value.children].findIndex((li) =>
-    li.querySelector('[data-testid="name-suggestion-confirm"]')
-  )
-  openKey.value = null
+// 縮回後焦點回到那條魚的縮圖
+async function closeZoom(card) {
+  const fish = zoomedFish(card)
+  if (!fish) return
+  zoomed.value = null
   await nextTick()
-  list.value?.children[cardIndex]?.querySelector('[data-testid="name-suggestion-open"]')?.focus()
+  thumbOf(card, fish.id)?.focus()
 }
+
+function toggleIncluded(card, fish) {
+  const current = excluded.value[card.key] ?? []
+  excluded.value = {
+    ...excluded.value,
+    [card.key]: current.includes(fish.id)
+      ? current.filter((id) => id !== fish.id)
+      : [...current, fish.id],
+  }
+  announcement.value = `放入 ${includedIds(card).length} 條`
+}
+
+function forget(key) {
+  if (zoomed.value?.key === key) zoomed.value = null
+  const { [key]: _gone, ...rest } = excluded.value
+  excluded.value = rest
+}
+
+// 左右滑到第幾張：沿用分組頁一排魚卡的位置計算
+const position = ref(rowPosition({ viewportWidth: 0, scrollLeft: 0, cards: [] }))
+const currentIndex = computed(() => Math.min(position.value.first, props.suggestions.length) || 1)
+
+function measure() {
+  const scroller = list.value
+  if (!scroller) return
+  position.value = rowPosition({
+    viewportWidth: scroller.clientWidth,
+    scrollLeft: scroller.scrollLeft,
+    cards: [...scroller.children].map((li) => ({ left: li.offsetLeft, width: li.offsetWidth })),
+  })
+}
+onMounted(measure)
+
+const scrollToLeft = (left) => list.value?.scrollTo?.({ left, behavior: 'smooth' })
 
 function create(card) {
   action = '建立總稱'
   skippedLines.value = []
   router.post(
     `${BASE_URL}/name-suggestions`,
-    { name: card.name, fish_ids: [...selected.value] },
+    { name: card.name, fish_ids: includedIds(card) },
     track({
       preserveScroll: true,
       onStart: () => {
         creating.value = true
       },
-      onSuccess: finishCreate,
+      onSuccess: () => finishCreate(card),
       onError: (errors) => {
         // 有加入一部分、另一部分被跳過時，伺服器會同時帶成功訊息與跳過原因
         skippedLines.value = (
@@ -260,7 +328,7 @@ function create(card) {
           errors.fish_ids ??
           '建立失敗，請稍後再試。'
         ).split('\n')
-        finishCreate()
+        finishCreate(card)
       },
       onFinish: () => {
         creating.value = false
@@ -269,9 +337,9 @@ function create(card) {
   )
 }
 
-// 有建立（至少一條放進去）：卡片收起、焦點回標題；全部跳過或重名：卡片留著，焦點回標題看訊息
-async function finishCreate() {
-  if (page.props.flash?.success) openKey.value = null
+// 有建立（至少一條放進去）：這張卡的狀態丟掉；不論結果，焦點回標題看訊息
+async function finishCreate(card) {
+  if (page.props.flash?.success) forget(card.key)
   await nextTick()
   heading.value?.focus()
 }
@@ -286,10 +354,11 @@ function dismiss(card, index) {
     track({
       preserveScroll: true,
       onSuccess: async () => {
+        forget(card.key)
         announcement.value = `已略過${card.name}`
         await nextTick()
         const next = [...(list.value?.children ?? [])].find((li) => li.dataset.key === nextKey)
-        ;(next?.querySelector('[data-testid="name-suggestion-open"]') ?? heading.value)?.focus()
+        ;(next?.querySelector('[data-testid="name-suggestion-create"]') ?? heading.value)?.focus()
       },
     })
   )
