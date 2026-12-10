@@ -100,7 +100,15 @@ describe('Admin/FishGroups/Index 建議新增的總稱', () => {
   const name_suggestions = [
     { key: 'abc', name: 'abc', count: 2, fish: [{ id: 1, name: 'abc', image_url: '/1.jpg' }] },
   ]
-  const dismissed_suggestions = [{ id: 5, name: 'def', count: 2 }]
+  const dismissed_suggestions = [
+    {
+      id: 5,
+      key: 'def',
+      name: 'def',
+      count: 2,
+      fish: [{ id: 2, name: 'def', image_url: '/2.jpg' }],
+    },
+  ]
 
   it('建議區放在「新增總稱」按鈕之前，列出卡片與已略過的建議', () => {
     const wrapper = mountIndex({ groups, name_suggestions, dismissed_suggestions })
@@ -110,7 +118,7 @@ describe('Admin/FishGroups/Index 建議新增的總稱', () => {
       '建議新增的總稱（1）'
     )
     expect(wrapper.findAll('[data-testid="name-suggestion-card"]')).toHaveLength(1)
-    expect(wrapper.get('[data-testid="name-dismissed-row"]').text()).toContain('def')
+    expect(wrapper.get('[data-testid="name-dismissed-card"]').text()).toContain('def')
     expect(html.indexOf('name-suggestions-heading')).toBeLessThan(html.indexOf('new-group-toggle'))
   })
 
