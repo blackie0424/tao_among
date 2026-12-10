@@ -432,3 +432,36 @@ it('rejects an empty or too long dismiss name', function () {
 
     expect(DB::table('fish_group_name_dismissals')->count())->toBe(0);
 });
+
+// ==================== #339 AC 1：已略過的建議帶魚的縮圖資料 ====================
+
+it('gives each dismissed name its key and its fish summaries in fish id order', function () {
+    $multi = nsgFish('abc、xyz');
+    $plain = nsgFish('ABC');
+    $this->actingAs(nsgUser('editor'));
+    $this->post(NSG_DISMISS, ['name' => 'abc']);
+
+    [, $dismissed] = nsgProps($this);
+
+    expect($dismissed)->toHaveCount(1)
+        ->and($dismissed[0]['key'])->toBe('abc')
+        ->and($dismissed[0]['count'])->toBe(2)
+        ->and(array_map(fn ($f) => [$f['id'], $f['name']], $dismissed[0]['fish']))
+        ->toBe([[$multi->id, 'abc、xyz'], [$plain->id, 'ABC']])
+        ->and(array_keys($dismissed[0]['fish'][0]))->toBe(['id', 'name', 'image_url']);
+});
+
+it('counts only live, ungrouped fish and keeps count equal to the fish list length', function () {
+    nsgFish('abc');
+    nsgFish('abc');
+    $gone = nsgFish('abc');
+    $this->actingAs(nsgUser('editor'));
+    $this->post(NSG_DISMISS, ['name' => 'abc']);
+    $gone->delete();
+
+    [, $dismissed] = nsgProps($this);
+
+    expect($dismissed[0]['count'])->toBe(2)
+        ->and($dismissed[0]['fish'])->toHaveCount(2)
+        ->and(collect($dismissed[0]['fish'])->pluck('id')->all())->not->toContain($gone->id);
+});
