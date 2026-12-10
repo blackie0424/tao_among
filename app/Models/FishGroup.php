@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
@@ -43,5 +44,11 @@ class FishGroup extends Model
     public function fish(): HasMany
     {
         return $this->hasMany(Fish::class);
+    }
+
+    /** 被標成「不是這組」的魚（Fish 的軟刪除範圍會讓已刪除的魚自動排除） */
+    public function excludedFish(): BelongsToMany
+    {
+        return $this->belongsToMany(Fish::class, 'fish_group_exclusions')->withPivot('created_at');
     }
 }

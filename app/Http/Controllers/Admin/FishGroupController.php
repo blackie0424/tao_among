@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Requests\FishGroupRequest;
 use App\Models\Fish;
 use App\Models\FishGroup;
+use App\Services\FishGroupSuggestionService;
 use Illuminate\Database\QueryException;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\JsonResponse;
@@ -19,6 +20,8 @@ use Inertia\Response;
 class FishGroupController extends Controller
 {
     private const SEARCH_LIMIT = 20;
+
+    public function __construct(private readonly FishGroupSuggestionService $suggestions) {}
 
     public function index(): Response
     {
@@ -55,6 +58,8 @@ class FishGroupController extends Controller
             'fish' => $group->fish()->with('displayCaptureRecord')->orderBy('id')->get()
                 ->map(fn (Fish $fish) => $this->fishSummary($fish))
                 ->values(),
+            'suggestions' => $this->suggestions->suggestionsFor($group),
+            'excluded' => $this->suggestions->excludedFor($group),
         ]);
     }
 
@@ -189,7 +194,7 @@ class FishGroupController extends Controller
     /** @return array{id:int,name:string,image_url:string} */
     private function fishSummary(Fish $fish): array
     {
-        return ['id' => $fish->id, 'name' => $fish->name, 'image_url' => $fish->display_image_url];
+        return $this->suggestions->fishSummary($fish);
     }
 
     private function groupGone(): RedirectResponse

@@ -100,6 +100,15 @@
       </p>
     </section>
 
+    <FishGroupSuggestions
+      :group-id="group.id"
+      :group-name="group.name"
+      :suggestions="suggestions"
+      :excluded="excluded"
+      @adopted="focusMembers"
+      @recheck="recheck"
+    />
+
     <FishGroupMemberPicker :group-id="group.id" :group-name="group.name" />
 
     <div class="mt-8 border-t border-rule pt-4">
@@ -132,6 +141,7 @@ import { Head, router, useForm } from '@inertiajs/vue3'
 import FishAppLayout from '@/Layouts/FishAppLayout.vue'
 import FishGroupFlash from '@/Components/Admin/FishGroupFlash.vue'
 import FishGroupFailureNotice from '@/Components/Admin/FishGroupFailureNotice.vue'
+import FishGroupSuggestions from '@/Components/Admin/FishGroupSuggestions.vue'
 import FishGroupMemberPicker from '@/Components/Admin/FishGroupMemberPicker.vue'
 import FishGroupDeleteDialog from '@/Components/Admin/FishGroupDeleteDialog.vue'
 import { unconfirmedMessage, useRequestFailure } from '@/composables/useRequestFailure'
@@ -139,6 +149,8 @@ import { unconfirmedMessage, useRequestFailure } from '@/composables/useRequestF
 const props = defineProps({
   group: { type: Object, required: true },
   fish: { type: Array, required: true },
+  suggestions: { type: Array, default: () => [] },
+  excluded: { type: Array, default: () => [] },
 })
 
 const groupUrl = `/admin/fish-groups/${props.group.id}`
@@ -192,7 +204,13 @@ function remove(item, index) {
 
 // 重新載入這個總稱與底下的魚，看實際狀態；輸入的名稱保留
 function recheck(clearFailure) {
-  router.reload({ only: ['group', 'fish'], onSuccess: clearFailure })
+  router.reload({ only: ['group', 'fish', 'suggestions', 'excluded'], onSuccess: clearFailure })
+}
+
+// 採用後加入的魚出現在「底下的魚」，焦點移到那個標題
+async function focusMembers() {
+  await nextTick()
+  membersHeading.value?.focus()
 }
 
 function cancelDelete() {

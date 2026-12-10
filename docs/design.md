@@ -409,18 +409,21 @@ chung 於 Discord 確認（2026-11-26）。參考 puma.taipei/heart-island 的�
 | 分組頁改成每個總稱一排、左右滑的大照片卡（#325）；卡片後面疊一張便利貼顯示各部落的飲食分類與處理方式，點露出的一條換位；整頁同時只有一張便利貼在前、不記憶；總稱不再點開，只有未分組保留展開（#327 起不再記憶） | #318 實測後縮圖太小、不易讀，也看不到各部落怎麼分類；疊在一起的便利貼不必另加按鈕，露出的一條本身就是提示 | 點總稱展開的清單（#318 版）、卡片翻面、摺角 |
 | 便利貼只列「有紀錄」的部落：飲食分類、處理方式至少一項有值（只有 notes 不算），計算「其他 N 個部落還沒有紀錄」；「?」照原樣、算有紀錄（chung 確認） | 兩欄都空卻列出來，會讓人以為沒有缺漏 | 有分類列就算 |
 | 卡片上不放發音（chung 確認） | 發音權限只給田調人員與管理者，卡片上要依角色變化；聽發音進魚頁 | 依角色在卡片放播放鈕 |
+| 總稱編輯頁依名字推薦還沒分組的魚（#316）：打開頁面時即時計算、不存結果；田調人員勾選、按「採用已勾的 N 條」才寫入；送出時用當下資料重新檢查每條（存在、未分組、名字仍對得上、沒被排除），不符合的分類跳過、其餘照加 | 推薦只是線索，名字可能在打開頁面後被改；以送出當下為準才不會把不該放的魚放進來；採用不像手動加入整批原子，因為一條失效不該讓其他已確認的都白費 | 存推薦結果再排程更新（會過期）、遇到已刪除的魚整批不加 |
+| 名字比對只用「、」拆名字、空白切字：總稱名稱的字連續、依序、完整地出現在某個名字裡（「甲」對上「甲 形容詞」，不對上「甲x」）；原因三選一，取排前面的（名字完全一樣、某個名字一樣、含完整的字） | 先做最常見的樣態，原因說得出口才好判斷；連字號與撇號算字的一部分，避免誤推薦 | 再加「，」「/」等分隔符號、重疊音節等詞形比對 |
+| 「不是這組」記在 `fish_group_exclusions(fish_group_id, fish_id)`（兩邊外鍵都 cascade，唯一），只影響這個總稱；編輯頁「已排除的魚」可恢復；軟刪除的魚紀錄保留不顯示；被手動加入的魚，排除紀錄保留 | 推薦錯的不再干擾，按錯可以修正；其他總稱照常可能推薦它 | 全域排除、手動加入時清掉紀錄 |
 | 魚頁多一個「同組的魚」分頁（#319，chung 選方式三：基本分頁已有「大家怎麼說」，不再加一塊）：已分組才有，放在「捕獲紀錄」後面（有「發音」時在發音前面，規格修訂 2），網址 `?tab=group`；上方總稱名稱與一行說明，下面兩欄照片卡（照片框固定成手機版魚類列表卡片的寬高比，避免桌機寬欄把魚裁掉，規格修訂 1）；說明寫「同屬總稱「X」的還有 N 條魚（不一定是同一種）」，N 不含自己與已刪除的魚（chung 裁決，避免被讀成整組總數）；田調人員以上有「管理分組」連到後台編輯頁 | 讓使用者在魚頁就能比對「叫法一樣、長得不一樣」的魚，不必回首頁；分組仍只在後台改 | 放在基本分頁、放最後、總稱標題連到首頁看法；照片框沿用魚類列表 1／2／4 欄網格、完整顯示不裁切 |
 
 ### 10.3 架構
 
 - 依總稱看法：`GET /?view=fish_groups`（`FishController::getFishs`），`App\Services\FishGroupBrowseService::payload` 一次回傳有魚的總稱與其魚、以及未分組的魚（編號、名稱、照片網址、有紀錄的部落分類；預載展示用捕獲紀錄與部落分類）與部落總數；`items` 為空。畫面 `Pages/Fishs.vue` 依看法放 `Components/FishGroups/FishGroupList.vue`，每排 `Components/FishGroups/FishGroupRow.vue`（原生捲動＋`scroll-snap`；第 X–Y 條與上一條／下一條由 `utils/fishGroupRowPosition.js` 計算），魚卡 `Components/FishGroups/FishStackCard.vue`（照片卡＋便利貼，切換按鈕在兩面之外）；未分組用原生 `details`／`summary`。入口：右下角「換看法」小視窗（`FishSearchService::getViewOptions` 的 `fish_groups`，`FishViewPicker` 以 `current` 標示目前看法）。舊網址 `GET /fish-groups` 以 301 轉到 `/?view=fish_groups`。
 - 魚頁同組的魚：`GET /fish/{id}`（`FishController::getFish`）多帶 `fishGroup` prop（總稱編號、名稱、同組其他魚；未分組為 null），由 `FishGroupBrowseService::forFish` 產生（排除自己與軟刪除的魚、依名稱不分大小寫排序，每條帶編號、名稱、展示照片網址與位置／縮放，不帶部落分類）。畫面 `Pages/Fish.vue` 在 `fishGroup` 不為空時於「捕獲紀錄」後多一個分頁（有「發音」時在發音前面），內容是 `Components/FishDetail/FishGroupSection.vue`（卡片沿用 `Components/UI/ItemCard.vue` 的 `fish` 版，新增 `imageAlt` 讓照片 alt 可設為空，避免魚名被念兩次）。
-- 網址：`/admin/fish-groups` 系列（列表、新增、編輯頁、改名、刪除、搜尋可加入的魚、加入、移出），`App\Http\Controllers\Admin\FishGroupController`，驗證 `FishGroupRequest`。
-- 資料：`fish_groups(id, name, name_key UNIQUE)`；`fish.fish_group_id`（可為空，`nullOnDelete`）。魚數與清單一律排除軟刪除的魚。
+- 網址：`/admin/fish-groups` 系列（列表、新增、編輯頁、改名、刪除、搜尋可加入的魚、加入、移出），`App\Http\Controllers\Admin\FishGroupController`，驗證 `FishGroupRequest`。推薦（#316）：`POST /admin/fish-groups/{id}/suggestions`（採用）、`POST .../exclusions`（不是這組）、`DELETE .../exclusions/{fishId}`（恢復），`FishGroupSuggestionController`；推薦與已排除清單隨 `GET .../edit` 給（`suggestions`、`excluded`），由 `App\Services\FishGroupSuggestionService` 計算。
+- 資料：`fish_groups(id, name, name_key UNIQUE)`；`fish.fish_group_id`（可為空，`nullOnDelete`）；`fish_group_exclusions(id, fish_group_id → fish_groups, fish_id → fish, created_at, UNIQUE(fish_group_id, fish_id))`，兩個外鍵都 `cascadeOnDelete`（#316）。魚數與清單一律排除軟刪除的魚。
 - 畫面（前台版面 `FishAppLayout`，頁面自己用 `role="status"`／`role="alert"` 顯示提示，所以關掉版面內建的全域提示）：
   - `Pages/Admin/FishGroups/Index.vue`：列表、展開式新增表單。
   - `Pages/Admin/FishGroups/Edit.vue`：改名、底下的魚（移出）、加入魚、刪除；單頁往下排。
-  - `Components/Admin/`：`FishGroupFlash`（提示區）、`FishGroupMemberPicker`（搜尋與勾選加入；輸入一變動，舊查詢就作廢、舊結果收起來不能再勾）、`FishGroupDeleteDialog`（刪除確認，沿用 `useDialogFocus` 的 Tab 循環與還焦點）、`FishGroupFailureNotice`（結果未確認的提示與「重新確認」按鈕）。
+  - `Components/Admin/`：`FishGroupFlash`（提示區）、`FishGroupSuggestions`（可能也屬於這組的魚、勾選採用、不是這組、已排除的魚與恢復；#316）、`FishGroupMemberPicker`（搜尋與勾選加入；輸入一變動，舊查詢就作廢、舊結果收起來不能再勾）、`FishGroupDeleteDialog`（刪除確認，沿用 `useDialogFocus` 的 Tab 循環與還焦點）、`FishGroupFailureNotice`（結果未確認的提示與「重新確認」按鈕）。
   - `composables/useRequestFailure.js`：Inertia 2.0 沒有網路錯誤回呼，用「結束時既沒成功也沒驗證錯誤」判斷請求失敗。沒收到回應不代表伺服器沒做（可能處理完、回應遺失），所以提示寫「還不確定有沒有…成功」，保留輸入，並提供「重新確認」重新載入實際狀態（刪除則回列表確認），重送也安全：重複建立會被唯一索引擋下，改名、加入、移出、刪除都是重送不改變結果。
 
 ### 10.4 切分
@@ -432,7 +435,8 @@ chung 於 Discord 確認（2026-11-26）。參考 puma.taipei/heart-island 的�
 | 2b | #325 (A2b) | 分組頁改成每排左右滑的大照片卡＋便利貼部落分類 | 完成（PR #326） |
 | 2c | #327 (A3) | 「依總稱」改成首頁看法、小視窗標示目前看法 | 完成（PR #331） |
 | 3 | #319 (A3) | 魚頁顯示所屬總稱與同組的魚 | 完成 |
-| 4 | #316 (B) | 依名字推薦分組與「採用」（按了才寫入資料） | 未開始（要先完成 #315） |
+| 4 | #316 (B1) | 總稱編輯頁依名字推薦與「採用」（按了才寫入資料） | 實作中 |
+| 4b | #333 (B2) | 列表頁「建議新增的總稱」 | 未開始（要先完成 #316） |
 | 5 | #317 (C) | 總稱自己記各部落分類，底下的魚未記時顯示總稱的並標「沿用」；魚島不沿用 | 未開始（要先完成 #315） |
 
 ### 10.5 未定與之後

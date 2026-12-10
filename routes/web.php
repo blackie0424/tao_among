@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Admin\FishGroupController;
+use App\Http\Controllers\Admin\FishGroupSuggestionController;
 use App\Http\Controllers\Admin\PlaceController as AdminPlaceController;
 use App\Http\Controllers\Admin\TopicController as AdminTopicController;
 use App\Http\Controllers\Admin\TopicItemController;
@@ -115,6 +116,9 @@ Route::middleware(['auth', 'browse'])->group(function () {
         Route::get('/admin/fish-groups/{id}/fish-options', [FishGroupController::class, 'fishOptions'])->whereNumber('id')->name('admin.fish-groups.fish-options');
         Route::post('/admin/fish-groups/{id}/fish', [FishGroupController::class, 'addFish'])->whereNumber('id')->name('admin.fish-groups.fish.store');
         Route::delete('/admin/fish-groups/{id}/fish/{fishId}', [FishGroupController::class, 'removeFish'])->whereNumber(['id', 'fishId'])->name('admin.fish-groups.fish.destroy');
+        Route::post('/admin/fish-groups/{id}/suggestions', [FishGroupSuggestionController::class, 'accept'])->whereNumber('id')->name('admin.fish-groups.suggestions.store');
+        Route::post('/admin/fish-groups/{id}/exclusions', [FishGroupSuggestionController::class, 'exclude'])->whereNumber('id')->name('admin.fish-groups.exclusions.store');
+        Route::delete('/admin/fish-groups/{id}/exclusions/{fishId}', [FishGroupSuggestionController::class, 'restore'])->whereNumber(['id', 'fishId'])->name('admin.fish-groups.exclusions.destroy');
 
         // 魚類基本管理
         // 注意：/fish/batch-create 必須在 /fish/{id} 之前定義
