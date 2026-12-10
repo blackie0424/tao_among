@@ -156,6 +156,7 @@
             <button
               type="button"
               data-testid="name-suggestion-create"
+              :aria-label="`建立總稱${card.name}，放入 ${includedIds(card).length} 條`"
               :disabled="!includedIds(card).length || creating"
               :aria-describedby="
                 includedIds(card).length ? undefined : `name-suggestion-hint-${index}`
@@ -163,16 +164,16 @@
               class="min-h-touch-primary flex-1 rounded-lg bg-brand px-4 text-elder-body font-bold text-white hover:bg-brand-dark disabled:opacity-60"
               @click="create(card)"
             >
-              開總稱並放入 {{ includedIds(card).length }} 條
+              建立
             </button>
             <button
               type="button"
               data-testid="name-suggestion-dismiss"
-              :aria-label="`${card.name}不要這個建議`"
+              :aria-label="`略過${card.name}這個建議`"
               class="min-h-touch-primary rounded-lg border-2 border-brand px-4 text-elder-body font-bold text-brand"
               @click="dismiss(card, index)"
             >
-              不要這個建議
+              略過
             </button>
           </div>
           <p

@@ -75,8 +75,9 @@ describe('FishGroupNameSuggestions 卡片', () => {
     expect(thumbs(w)[0].get('img').attributes('alt')).toBe('')
     // 縮圖旁不寫魚名；魚名只在可及名稱裡
     expect(first.text()).not.toContain('xyz、abc')
-    expect(createButton(w).text()).toBe('開總稱並放入 3 條')
-    expect(dismissButton(w).text()).toBe('不要這個建議')
+    expect(createButton(w).attributes('aria-label')).toBe('建立總稱abc，放入 3 條')
+    expect(createButton(w).text()).toBe('建立')
+    expect(dismissButton(w).text()).toBe('略過')
   })
 
   it('縮圖按鈕的可及名稱含魚名、編號與是否放入', () => {
@@ -90,10 +91,10 @@ describe('FishGroupNameSuggestions 卡片', () => {
     expect(thumbs(w)[0].attributes('aria-expanded')).toBe('false')
   })
 
-  it('「不要這個建議」報讀念出名稱', () => {
+  it('「略過」報讀念出名稱', () => {
     const w = mountList()
 
-    expect(dismissButton(w, 1).attributes('aria-label')).toBe('xyz不要這個建議')
+    expect(dismissButton(w, 1).attributes('aria-label')).toBe('略過xyz這個建議')
   })
 
   it('沒有建議時標題寫 0 並顯示說明，沒有卡片', () => {
@@ -175,7 +176,7 @@ describe('FishGroupNameSuggestions 點縮圖放大與放入開關', () => {
     expect(switchEl(w).text()).toBe('不放入')
     expect(thumbs(w)[1].attributes('aria-label')).toBe('abc，編號 12，不放入')
     expect(thumbs(w)[1].classes()).toContain('opacity-40')
-    expect(createButton(w).text()).toBe('開總稱並放入 2 條')
+    expect(createButton(w).attributes('aria-label')).toBe('建立總稱abc，放入 2 條')
     expect(cardEls(w)[0].get('[data-testid="name-suggestion-count"]').text()).toBe('放入 2 條')
     expect(cardEls(w)[0].get('[data-testid="name-suggestion-count"]').attributes('aria-live')).toBe(
       'polite'
@@ -191,7 +192,7 @@ describe('FishGroupNameSuggestions 點縮圖放大與放入開關', () => {
     }
 
     const button = createButton(w)
-    expect(button.text()).toBe('開總稱並放入 0 條')
+    expect(button.attributes('aria-label')).toBe('建立總稱abc，放入 0 條')
     expect(button.attributes('disabled')).toBeDefined()
     expect(w.get(`#${button.attributes('aria-describedby')}`).text()).toBe('請至少放入一條')
   })
@@ -201,8 +202,8 @@ describe('FishGroupNameSuggestions 點縮圖放大與放入開關', () => {
     await thumbs(w, 0)[2].trigger('click')
     await switchEl(w, 0).trigger('click')
 
-    expect(createButton(w, 0).text()).toBe('開總稱並放入 2 條')
-    expect(createButton(w, 1).text()).toBe('開總稱並放入 2 條')
+    expect(createButton(w).attributes('aria-label')).toBe('建立總稱abc，放入 2 條')
+    expect(createButton(w, 1).attributes('aria-label')).toBe('建立總稱xyz，放入 2 條')
   })
 })
 
@@ -230,12 +231,12 @@ describe('FishGroupNameSuggestions 焦點順序與重算後的狀態', () => {
     const w = mountList()
     await thumbs(w)[2].trigger('click')
     await switchEl(w).trigger('click')
-    expect(createButton(w).text()).toBe('開總稱並放入 2 條')
+    expect(createButton(w).attributes('aria-label')).toBe('建立總稱abc，放入 2 條')
 
     await w.setProps({ suggestions: [{ ...cards[0], fish: cards[0].fish.slice(0, 2) }, cards[1]] })
     await w.setProps({ suggestions: cards })
 
-    expect(createButton(w).text()).toBe('開總稱並放入 3 條')
+    expect(createButton(w).attributes('aria-label')).toBe('建立總稱abc，放入 3 條')
     expect(thumbs(w)[2].attributes('aria-label')).toBe('xyz、abc，編號 13，放入')
     expect(zoomEl(w).exists()).toBe(false)
   })
@@ -248,7 +249,7 @@ describe('FishGroupNameSuggestions 焦點順序與重算後的狀態', () => {
     await w.setProps({ suggestions: [cards[1]] })
     await w.setProps({ suggestions: cards })
 
-    expect(createButton(w, 0).text()).toBe('開總稱並放入 3 條')
+    expect(createButton(w).attributes('aria-label')).toBe('建立總稱abc，放入 3 條')
     expect(zoomEl(w).exists()).toBe(false)
   })
 
