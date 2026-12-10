@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
 import FishGroupNameSuggestions from '@/Components/Admin/FishGroupNameSuggestions.vue'
@@ -35,7 +35,28 @@ const cards = [
     ],
   },
 ]
-const dismissed = [{ id: 5, name: 'def', count: 2 }]
+const dismissed = [
+  {
+    id: 5,
+    key: 'def',
+    name: 'def',
+    count: 2,
+    fish: [
+      { id: 21, name: 'def', image_url: '/img/21.jpg' },
+      { id: 22, name: 'def、ghi', image_url: '/img/22.jpg' },
+    ],
+  },
+  {
+    id: 6,
+    key: 'ghi',
+    name: 'ghi',
+    count: 2,
+    fish: [
+      { id: 22, name: 'def、ghi', image_url: '/img/22.jpg' },
+      { id: 23, name: 'ghi', image_url: '/img/23.jpg' },
+    ],
+  },
+]
 
 const mountList = (props = {}) =>
   mount(FishGroupNameSuggestions, {
@@ -48,6 +69,9 @@ const createButton = (w, i = 0) => cardEls(w)[i].get('[data-testid="name-suggest
 const thumbs = (w, i = 0) => cardEls(w)[i].findAll('[data-testid="name-suggestion-thumb"]')
 const dismissButton = (w, i = 0) => cardEls(w)[i].get('[data-testid="name-suggestion-dismiss"]')
 const zoomEl = (w, i = 0) => cardEls(w)[i].find('[data-testid="name-suggestion-zoom"]')
+const dismissedCards = (w) => w.findAll('[data-testid="name-dismissed-card"]')
+const dismissedThumb = (w, i, j) =>
+  dismissedCards(w)[i].findAll('[data-testid="name-dismissed-thumb"]')[j]
 const includeEl = (w, i = 0) => cardEls(w)[i].get('[data-testid="name-suggestion-include"]')
 
 beforeEach(() => {
@@ -105,14 +129,35 @@ describe('FishGroupNameSuggestions 卡片', () => {
     expect(w.find('[data-testid="name-suggestion-card"]').exists()).toBe(false)
   })
 
-  it('已略過的建議用原生 details，列出名稱、條數與「恢復」', () => {
+  it('已略過的建議用原生 details，每個名字一張卡：名稱、條數、縮圖與「加入推薦」，沒有勾選框與建立、略過', () => {
     const w = mountList()
 
-    expect(w.get('details summary').text()).toBe('已略過的建議（1）')
-    const row = w.get('[data-testid="name-dismissed-row"]')
-    expect(row.text()).toContain('def')
-    expect(row.text()).toContain('2 條魚叫這個名字')
-    expect(row.get('button').attributes('aria-label')).toBe('恢復def的建議')
+    expect(w.get('details summary').text()).toBe('已略過的建議（2）')
+    const cardsEl = dismissedCards(w)
+    expect(cardsEl).toHaveLength(2)
+    expect(cardsEl[0].text()).toContain('def')
+    expect(cardsEl[0].text()).toContain('2 條魚叫這個名字')
+    expect(cardsEl[0].text()).toContain('點圖放大，再點一次縮小')
+    expect(cardsEl[0].attributes('aria-label')).toBe('第 1 張，共 2 張：def')
+    expect(cardsEl[0].findAll('[data-testid="name-dismissed-thumb"]')).toHaveLength(2)
+    expect(cardsEl[0].get('[data-testid="name-dismissed-restore"]').attributes('aria-label')).toBe(
+      '將def加入推薦'
+    )
+    expect(cardsEl[0].get('[data-testid="name-dismissed-restore"]').text()).toBe('加入推薦')
+    expect(cardsEl[0].text()).not.toContain('加入 ')
+    expect(cardsEl[0].find('input[type="checkbox"]').exists()).toBe(false)
+    expect(cardsEl[0].text()).not.toContain('建立')
+    expect(cardsEl[0].text()).not.toContain('略過')
+    expect(cardsEl[0].find('[data-testid="name-suggestion-create"]').exists()).toBe(false)
+  })
+
+  it('略過區縮圖不寫魚名、不因未勾選變淡；可及名稱帶完整魚名（含多個名字）與編號，不含勾選狀態', () => {
+    const w = mountList()
+    const thumb = dismissedCards(w)[0].findAll('[data-testid="name-dismissed-thumb"]')[1]
+
+    expect(thumb.attributes('aria-label')).toBe('def、ghi，編號 22')
+    expect(thumb.classes()).not.toContain('opacity-40')
+    expect(thumb.text()).toBe('')
   })
 
   it('沒有略過的建議時寫「沒有略過的建議」', () => {
@@ -120,6 +165,7 @@ describe('FishGroupNameSuggestions 卡片', () => {
 
     expect(w.get('details summary').text()).toBe('已略過的建議（0）')
     expect(w.text()).toContain('沒有略過的建議')
+    expect(dismissedCards(w)).toHaveLength(0)
   })
 })
 
@@ -491,7 +537,170 @@ describe('FishGroupNameSuggestions 略過與恢復', () => {
     h.del.mock.calls[0][1].onSuccess()
     await nextTick()
 
-    expect(w.get('[data-testid="name-suggestion-announce"]').text()).toBe('已恢復def的建議')
+    expect(w.get('[data-testid="name-suggestion-announce"]').text()).toBe('已將def加入推薦')
     expect(document.activeElement).toBe(w.get('details summary').element)
+  })
+})
+
+describe('FishGroupNameSuggestions 略過區點縮圖放大', () => {
+  it('點縮圖在略過卡裡展開大圖與編號，旁邊沒有勾選框；焦點留在縮圖，Esc 縮回並還焦點', async () => {
+    const w = mountList()
+    const thumb = dismissedThumb(w, 0, 1)
+    await thumb.trigger('click')
+
+    const zoom = dismissedCards(w)[0].get('[data-testid="name-dismissed-zoom"]')
+    expect(zoom.text()).toContain('編號 22')
+    expect(zoom.find('input[type="checkbox"]').exists()).toBe(false)
+    expect(zoom.get('button').attributes('aria-label')).toBe('縮小編號 22')
+    expect(zoom.get('button').attributes('tabindex')).toBe('-1')
+    expect(thumb.attributes('aria-expanded')).toBe('true')
+    expect(document.activeElement).toBe(thumb.element)
+
+    await dismissedCards(w)[0].trigger('keydown', { key: 'Escape' })
+    expect(dismissedCards(w)[0].find('[data-testid="name-dismissed-zoom"]').exists()).toBe(false)
+    expect(document.activeElement).toBe(thumb.element)
+  })
+
+  it('同時只展開一條：點同一區另一條就換過去', async () => {
+    const w = mountList()
+    await dismissedThumb(w, 0, 0).trigger('click')
+    await dismissedThumb(w, 1, 1).trigger('click')
+
+    expect(w.findAll('[data-testid="name-dismissed-zoom"]')).toHaveLength(1)
+    expect(dismissedCards(w)[1].find('[data-testid="name-dismissed-zoom"]').exists()).toBe(true)
+  })
+
+  it('兩區各自一條：先展開建議區的、再展開略過區的，兩條都維持；Esc 只縮自己那一區', async () => {
+    const w = mountList()
+    await thumbs(w, 0)[0].trigger('click')
+    await dismissedThumb(w, 0, 0).trigger('click')
+
+    expect(w.findAll('[data-testid="name-suggestion-zoom"]')).toHaveLength(1)
+    expect(w.findAll('[data-testid="name-dismissed-zoom"]')).toHaveLength(1)
+
+    await dismissedCards(w)[0].trigger('keydown', { key: 'Escape' })
+    expect(w.findAll('[data-testid="name-dismissed-zoom"]')).toHaveLength(0)
+    expect(w.findAll('[data-testid="name-suggestion-zoom"]')).toHaveLength(1)
+  })
+
+  it('Tab 順序：展開後焦點在被點的縮圖，大圖按鈕不進 Tab 順序，卡上只有縮圖與「恢復」可聚焦', async () => {
+    const w = mountList()
+    await dismissedThumb(w, 0, 0).trigger('click')
+
+    const focusable = [...dismissedCards(w)[0].element.querySelectorAll('button, input, a')].filter(
+      (el) => el.getAttribute('tabindex') !== '-1'
+    )
+    expect(focusable.map((el) => el.dataset.testid)).toEqual([
+      'name-dismissed-thumb',
+      'name-dismissed-thumb',
+      'name-dismissed-restore',
+    ])
+  })
+})
+
+describe('FishGroupNameSuggestions 略過區左右滑（收起時寬度為 0）', () => {
+  let scrollTo
+  let widths
+  const originals = {}
+  const define = (name, getter) => {
+    originals[name] = Object.getOwnPropertyDescriptor(HTMLElement.prototype, name)
+    Object.defineProperty(HTMLElement.prototype, name, { configurable: true, get: getter })
+  }
+
+  beforeEach(() => {
+    scrollTo = vi.fn()
+    widths = { client: 0, offset: 0 } // 收起的 details：沒有版面，寬度都是 0
+    Element.prototype.scrollTo = scrollTo
+    define('clientWidth', () => widths.client)
+    define('offsetWidth', () => widths.offset)
+    define('offsetLeft', function () {
+      return [...this.parentElement.children].indexOf(this) * 300
+    })
+  })
+
+  afterEach(() => {
+    delete Element.prototype.scrollTo
+    for (const [name, descriptor] of Object.entries(originals)) {
+      if (descriptor) Object.defineProperty(HTMLElement.prototype, name, descriptor)
+      else delete HTMLElement.prototype[name]
+    }
+  })
+
+  const open = async (w) => {
+    widths.client = 330
+    widths.offset = 280
+    w.get('details').element.open = true
+    await w.get('details').trigger('toggle')
+    await nextTick()
+  }
+
+  it('位置寫「第 1 張，共 2 張」；打開後重新測量，「下一張」捲到第二張的位置', async () => {
+    const w = mountList()
+    expect(w.get('[data-testid="name-dismissed-position"]').text()).toBe('第 1 張，共 2 張')
+
+    await open(w)
+    const next = w.get('[data-testid="name-dismissed-next"]')
+    expect(next.attributes('disabled')).toBeUndefined()
+    expect(w.get('[data-testid="name-dismissed-prev"]').attributes('disabled')).toBeDefined()
+    await next.trigger('click')
+
+    expect(scrollTo).toHaveBeenCalledWith({ left: 300, behavior: 'smooth' })
+  })
+
+  it('收起期間張數變少再打開：位置與上下張按鈕依新張數重算，不超過總張數', async () => {
+    const w = mountList()
+    await w.setProps({ dismissed: [dismissed[0]] })
+    await nextTick()
+    await open(w)
+
+    expect(w.get('[data-testid="name-dismissed-position"]').text()).toBe('第 1 張，共 1 張')
+    expect(w.get('[data-testid="name-dismissed-prev"]').attributes('disabled')).toBeDefined()
+    expect(w.get('[data-testid="name-dismissed-next"]').attributes('disabled')).toBeDefined()
+  })
+
+  it('收起期間變成 0 張：再打開寫「沒有略過的建議」，沒有左右導覽', async () => {
+    const w = mountList()
+    await w.setProps({ dismissed: [] })
+    await open(w)
+
+    expect(w.text()).toContain('沒有略過的建議')
+    expect(w.find('[data-testid="name-dismissed-position"]').exists()).toBe(false)
+  })
+})
+
+describe('FishGroupNameSuggestions 恢復後兩區的結果', () => {
+  const restoreFirst = async (w) => {
+    await dismissedCards(w)[0].get('[data-testid="name-dismissed-restore"]').trigger('click')
+    h.del.mock.calls[0][1].onSuccess()
+    await nextTick()
+  }
+
+  it('恢復後仍符合資格：略過區少一張、建議區多一張，張數同步，宣告與焦點照舊', async () => {
+    const w = mountList()
+    await restoreFirst(w)
+    await w.setProps({
+      dismissed: [dismissed[1]],
+      suggestions: [...cards, { ...dismissed[0], id: undefined }],
+    })
+    await nextTick()
+
+    expect(w.get('details summary').text()).toBe('已略過的建議（1）')
+    expect(dismissedCards(w)).toHaveLength(1)
+    expect(w.get('[data-testid="name-suggestions-heading"]').text()).toBe('建議新增的總稱（3）')
+    expect(cardEls(w)).toHaveLength(3)
+    expect(w.get('[data-testid="name-suggestion-announce"]').text()).toBe('已將def加入推薦')
+    expect(document.activeElement).toBe(w.get('details summary').element)
+  })
+
+  it('恢復時名字已不再符合（別人同時分組、刪除或建了同名總稱）：兩區都沒有，不當成錯誤', async () => {
+    const w = mountList()
+    await restoreFirst(w)
+    await w.setProps({ dismissed: [dismissed[1]] })
+    await nextTick()
+
+    expect(dismissedCards(w)).toHaveLength(1)
+    expect(cardEls(w)).toHaveLength(2)
+    expect(w.find('[data-testid="name-suggestion-failure"] button').exists()).toBe(false)
+    expect(w.get('[data-testid="name-suggestion-announce"]').text()).toBe('已將def加入推薦')
   })
 })

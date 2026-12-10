@@ -66,18 +66,17 @@ class FishGroupNameSuggestionService
             ->get()
             ->keyBy('id');
 
+        $card = fn (array $c) => [
+            'key' => $c['key'],
+            'name' => $c['name'],
+            'count' => count($c['fish_ids']),
+            'fish' => array_map(fn (int $id) => $this->suggestions->fishSummary($fishById[$id]), $c['fish_ids']),
+        ];
+
         return [
-            'suggestions' => array_map(fn (array $c) => [
-                'key' => $c['key'],
-                'name' => $c['name'],
-                'count' => count($c['fish_ids']),
-                'fish' => array_map(fn (int $id) => $this->suggestions->fishSummary($fishById[$id]), $c['fish_ids']),
-            ], $shown),
-            'dismissed' => array_map(fn (array $c) => [
-                'id' => $dismissals[$c['key']],
-                'name' => $c['name'],
-                'count' => count($c['fish_ids']),
-            ], $skipped),
+            'suggestions' => array_map($card, $shown),
+            // 已略過的建議跟建議區一樣是一張張卡，多一個恢復用的紀錄編號
+            'dismissed' => array_map(fn (array $c) => ['id' => $dismissals[$c['key']], ...$card($c)], $skipped),
         ];
     }
 
