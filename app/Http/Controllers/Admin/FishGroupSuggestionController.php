@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Fish;
 use App\Models\FishGroup;
+use App\Services\FishGroupAssignmentService;
 use App\Services\FishGroupSuggestionService;
 use Illuminate\Database\QueryException;
 use Illuminate\Http\RedirectResponse;
@@ -18,7 +19,10 @@ class FishGroupSuggestionController extends Controller
 
     public const FISH_GONE_MESSAGE = '這條魚已不存在';
 
-    public function __construct(private readonly FishGroupSuggestionService $suggestions) {}
+    public function __construct(
+        private readonly FishGroupSuggestionService $suggestions,
+        private readonly FishGroupAssignmentService $assignment,
+    ) {}
 
     public function accept(Request $request, int $id): RedirectResponse
     {
@@ -107,7 +111,7 @@ class FishGroupSuggestionController extends Controller
     }
 
     /**
-     * 同一個交易裡先鎖總稱、再鎖魚，用送出當下的資料逐條重新檢查，只加入仍符合推薦資格的。
+     * 同一個交易裡先鎖總稱、再鎖魚（`FishGroupAssignmentService`），用送出當下的資料逐條重新檢查，只加入仍符合推薦資格的。
      *
      * @param  list<int>  $fishIds
      * @return array{added:list<int>,skipped:list<string>}|null 總稱已不存在回 null
@@ -120,36 +124,17 @@ class FishGroupSuggestionController extends Controller
                 return null;
             }
 
-            $found = Fish::withTrashed()->whereIn('id', $fishIds)->lockForUpdate()->get()->keyBy('id');
-            $added = [];
-            $inOtherGroup = [];
-            $gone = [];
-            $notSuggested = [];
+            $classified = $this->assignment->classify(
+                $fishIds,
+                fn (Fish $fish) => $this->suggestions->isStillSuggested($group, $fish),
+                $group->id,
+            );
+            $this->assignment->assign($group->id, $classified['added']);
 
-            foreach ($fishIds as $fishId) {
-                $fish = $found->get($fishId);
-                if (! $fish || $fish->trashed()) {
-                    $gone[] = $fish?->name ?? "編號 {$fishId}";
-                } elseif ($fish->fish_group_id === $group->id) {
-                    continue; // 已在本組（例如另一人剛採用）：靜默略過
-                } elseif ($fish->fish_group_id !== null) {
-                    $inOtherGroup[] = $fish->name;
-                } elseif ($this->suggestions->isStillSuggested($group, $fish)) {
-                    $added[] = $fish->id;
-                } else {
-                    $notSuggested[] = $fish->name;
-                }
-            }
-
-            if ($added !== []) {
-                DB::table('fish')->whereIn('id', $added)->update(['fish_group_id' => $group->id]);
-            }
-
-            return ['added' => $added, 'skipped' => array_values(array_filter([
-                $inOtherGroup ? '這幾條已經在別的總稱，沒有加入：'.implode('、', $inOtherGroup) : null,
-                $gone ? '這幾條魚已不存在，沒有加入：'.implode('、', $gone) : null,
-                $notSuggested ? '這幾條已不符合推薦（改名或已排除），沒有加入：'.implode('、', $notSuggested) : null,
-            ]))];
+            return [
+                'added' => $classified['added'],
+                'skipped' => $this->assignment->skippedMessages($classified, '這幾條已不符合推薦（改名或已排除），沒有加入：'),
+            ];
         });
     }
 

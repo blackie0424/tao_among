@@ -312,6 +312,27 @@ it('rolls everything back when a same-name group is created between the check an
     expect(nsgGroupIdOf($a))->toBeNull()->and(nsgGroupIdOf($b))->toBeNull();
 })->with([['同一批魚', false], ['不同的魚集合', true]]);
 
+it('reports only the duplicate name when the other request took every fish while this one waited for the lock', function () {
+    $a = nsgFish('abc');
+    $b = nsgFish('abc');
+    $this->actingAs(nsgUser('editor'));
+
+    // 重現「兩個請求都先看到沒有總稱，第二個在等魚的鎖；第一個建立同名總稱、放入全部的魚並提交後，
+    // 第二個才拿到鎖」：魚被讀出來的當下，另一邊已經提交，所以讀到的是已分組的新資料
+    $groupId = null;
+    Fish::retrieved(function (Fish $fish) use (&$groupId) {
+        $groupId ??= DB::table('fish_groups')->insertGetId(['name' => 'abc', 'name_key' => 'abc', 'created_at' => now(), 'updated_at' => now()]);
+        DB::table('fish')->where('id', $fish->id)->update(['fish_group_id' => $groupId]);
+        $fish->setRawAttributes(['fish_group_id' => $groupId] + $fish->getAttributes(), true);
+    });
+
+    $this->post(NSG_STORE, ['name' => 'abc', 'fish_ids' => [$a->id, $b->id]])
+        ->assertSessionHasErrors(['skipped' => FishGroup::DUPLICATE_NAME_MESSAGE])
+        ->assertSessionMissing('success');
+
+    expect(FishGroup::count())->toBe(1);
+});
+
 it('lets the second card skip a fish the first card already took and still add the rest', function () {
     $both = nsgFish('abc、xyz');
     $abc = nsgFish('abc');

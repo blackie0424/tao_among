@@ -69,6 +69,14 @@ describe('FishGroupNameSuggestions 卡片', () => {
     expect(first.get('[data-testid="name-suggestion-dismiss"]').text()).toBe('不要這個建議')
   })
 
+  it('收合的卡片每條魚都顯示縮圖、魚名與編號（同名魚靠編號分辨）', () => {
+    const w = mountList()
+
+    const rows = cardEls(w)[0].findAll('[data-testid="name-suggestion-fish-summary"]')
+    expect(rows.map((r) => r.text())).toEqual(['abc編號 11', 'abc編號 12', 'xyz、abc編號 13'])
+    expect(rows[0].get('img').attributes('alt')).toBe('')
+  })
+
   it('「不要這個建議」報讀念出名稱', () => {
     const w = mountList()
 
@@ -246,6 +254,38 @@ describe('FishGroupNameSuggestions 略過與恢復', () => {
     expect(document.activeElement).toBe(w.get('[data-testid="name-suggestions-heading"]').element)
   })
 
+  const three = [
+    ...cards,
+    {
+      key: 'ghi',
+      name: 'ghi',
+      count: 2,
+      fish: [{ id: 21, name: 'ghi', image_url: '/img/21.jpg' }],
+    },
+  ]
+
+  it('原本的下一張卡在重算後不見了，焦點回到標題，不落到別張卡', async () => {
+    const w = mountList({ suggestions: three }) // abc、xyz、ghi
+    await cardEls(w)[0].get('[data-testid="name-suggestion-dismiss"]').trigger('click')
+
+    await w.setProps({ suggestions: [three[2]] }) // 略過 abc，xyz 同時被別人處理，只剩 ghi
+    h.post.mock.calls[0][2].onSuccess()
+    await nextTick()
+
+    expect(document.activeElement).toBe(w.get('[data-testid="name-suggestions-heading"]').element)
+  })
+
+  it('重算後排序變了，焦點仍跟著原本的下一張卡', async () => {
+    const w = mountList({ suggestions: three })
+    await cardEls(w)[0].get('[data-testid="name-suggestion-dismiss"]').trigger('click')
+
+    await w.setProps({ suggestions: [three[2], three[1]] }) // ghi 排到 xyz 前面
+    h.post.mock.calls[0][2].onSuccess()
+    await nextTick()
+
+    expect(document.activeElement).toBe(openButton(w, 1).element) // 第二張是 xyz
+    expect(cardEls(w)[1].attributes('data-key')).toBe('xyz')
+  })
   it('恢復：送出紀錄編號，成功後宣告並把焦點移到「已略過的建議」summary', async () => {
     const w = mountList()
     await w.get('[data-testid="name-dismissed-restore"]').trigger('click')

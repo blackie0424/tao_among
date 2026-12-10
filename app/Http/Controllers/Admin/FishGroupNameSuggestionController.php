@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Admin;
 use App\Http\Controllers\Controller;
 use App\Models\Fish;
 use App\Models\FishGroup;
+use App\Services\FishGroupAssignmentService;
 use App\Services\FishGroupNameSuggestionService;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Http\RedirectResponse;
@@ -18,7 +19,10 @@ class FishGroupNameSuggestionController extends Controller
     /** 略過紀錄的名字上限：跟著魚名欄位（255），不受總稱 50 字限制 */
     private const DISMISS_NAME_MAX_LENGTH = 255;
 
-    public function __construct(private readonly FishGroupNameSuggestionService $suggestions) {}
+    public function __construct(
+        private readonly FishGroupNameSuggestionService $suggestions,
+        private readonly FishGroupAssignmentService $assignment,
+    ) {}
 
     public function store(Request $request): RedirectResponse
     {
@@ -89,8 +93,8 @@ class FishGroupNameSuggestionController extends Controller
     }
 
     /**
-     * 同一個交易裡先重名檢查、再依編號由小到大鎖魚，用送出當下的資料逐條重新檢查，
-     * 至少一條仍符合才建立總稱並放入。
+     * 同一個交易裡先依編號鎖魚、再檢查重名（等鎖期間別人可能已建立同名總稱），
+     * 用送出當下的資料逐條重新檢查，至少一條仍符合才建立總稱並放入。
      *
      * @param  list<int>  $fishIds
      * @return array{added:int,skipped:list<string>}|null 已有同名總稱回 null
@@ -98,40 +102,21 @@ class FishGroupNameSuggestionController extends Controller
     private function openGroup(string $name, array $fishIds): ?array
     {
         $key = FishGroup::keyFor($name);
+        $classified = $this->assignment->classify($fishIds, fn (Fish $fish) => $this->suggestions->fishHasName($fish, $key));
+
+        // 重名優先於「全部都不符合」；鎖魚之後才查，才看得到等鎖期間別人建立的同名總稱
         if (FishGroup::where('name_key', $key)->exists()) {
             return null;
         }
 
-        sort($fishIds);
-        $found = Fish::withTrashed()->whereIn('id', $fishIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
-        $added = [];
-        $inOtherGroup = [];
-        $gone = [];
-        $renamed = [];
-
-        foreach ($fishIds as $fishId) {
-            $fish = $found->get($fishId);
-            if (! $fish || $fish->trashed()) {
-                $gone[] = $fish?->name ?? "編號 {$fishId}";
-            } elseif ($fish->fish_group_id !== null) {
-                $inOtherGroup[] = $fish->name;
-            } elseif ($this->suggestions->fishHasName($fish, $key)) {
-                $added[] = $fish->id;
-            } else {
-                $renamed[] = $fish->name;
-            }
+        if ($classified['added'] !== []) {
+            $this->assignment->assign(FishGroup::create(['name' => $name])->id, $classified['added']);
         }
 
-        if ($added !== []) {
-            $group = FishGroup::create(['name' => $name]);
-            DB::table('fish')->whereIn('id', $added)->update(['fish_group_id' => $group->id]);
-        }
-
-        return ['added' => count($added), 'skipped' => array_values(array_filter([
-            $inOtherGroup ? '這幾條已經在別的總稱，沒有加入：'.implode('、', $inOtherGroup) : null,
-            $gone ? '這幾條魚已不存在，沒有加入：'.implode('、', $gone) : null,
-            $renamed ? '這幾條已不符合建議（改名了），沒有加入：'.implode('、', $renamed) : null,
-        ]))];
+        return [
+            'added' => count($classified['added']),
+            'skipped' => $this->assignment->skippedMessages($classified, '這幾條已不符合建議（改名了），沒有加入：'),
+        ];
     }
 
     private function duplicateName(): RedirectResponse

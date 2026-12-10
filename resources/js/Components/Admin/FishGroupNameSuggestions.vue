@@ -31,20 +31,32 @@
         v-for="(card, index) in suggestions"
         :key="card.key"
         data-testid="name-suggestion-card"
+        :data-key="card.key"
         class="rounded-lg border border-rule bg-paper-raised p-4"
       >
         <h3 class="break-words font-serif text-elder-name text-elder-text">{{ card.name }}</h3>
         <p class="text-elder-aux text-elder-subtext">{{ card.count }} 條魚叫這個名字</p>
 
-        <ul v-if="openKey !== card.key" class="mt-2 flex flex-wrap gap-2">
-          <li v-for="fish in card.fish" :key="fish.id">
+        <ul v-if="openKey !== card.key" class="mt-2 space-y-2">
+          <li
+            v-for="fish in card.fish"
+            :key="fish.id"
+            data-testid="name-suggestion-fish-summary"
+            class="flex min-w-0 items-center gap-3"
+          >
             <img
               :src="fish.image_url"
               alt=""
               width="56"
               height="56"
-              class="h-14 w-14 rounded object-cover"
+              class="h-14 w-14 shrink-0 rounded object-cover"
             />
+            <span class="min-w-0">
+              <span class="block break-words font-serif text-elder-name text-elder-text">{{
+                fish.name
+              }}</span>
+              <span class="block text-elder-aux text-elder-subtext">編號 {{ fish.id }}</span>
+            </span>
           </li>
         </ul>
 
@@ -184,7 +196,7 @@ import { router, usePage } from '@inertiajs/vue3'
 import FishGroupFailureNotice from '@/Components/Admin/FishGroupFailureNotice.vue'
 import { unconfirmedMessage, useRequestFailure } from '@/composables/useRequestFailure'
 
-defineProps({
+const props = defineProps({
   suggestions: { type: Array, required: true },
   dismissed: { type: Array, required: true },
 })
@@ -264,9 +276,10 @@ async function finishCreate() {
   heading.value?.focus()
 }
 
-// 略過後焦點移到下一張卡的按鈕；沒有下一張（或重算後那張不見了）就移到標題
+// 略過後焦點移到「原本的下一張卡」的按鈕；它不見了（別人同時處理、排序變了）或沒有下一張，就移到標題
 function dismiss(card, index) {
   action = '略過這個建議'
+  const nextKey = props.suggestions[index + 1]?.key
   router.post(
     `${BASE_URL}/name-suggestion-dismissals`,
     { name: card.name },
@@ -275,8 +288,8 @@ function dismiss(card, index) {
       onSuccess: async () => {
         announcement.value = `已略過${card.name}`
         await nextTick()
-        const next = list.value?.querySelectorAll('[data-testid="name-suggestion-open"]')[index]
-        ;(next ?? heading.value)?.focus()
+        const next = [...(list.value?.children ?? [])].find((li) => li.dataset.key === nextKey)
+        ;(next?.querySelector('[data-testid="name-suggestion-open"]') ?? heading.value)?.focus()
       },
     })
   )
