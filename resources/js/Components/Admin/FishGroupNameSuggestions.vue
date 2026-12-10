@@ -72,66 +72,76 @@
           <h3 class="break-words font-serif text-elder-name text-elder-text">{{ card.name }}</h3>
           <p class="text-elder-aux text-elder-subtext">{{ card.count }} 條魚叫這個名字</p>
 
-          <div v-if="zoomedFish(card)" data-testid="name-suggestion-zoom" class="mt-2">
-            <button
-              type="button"
-              :aria-label="`縮小編號 ${zoomedFish(card).id}`"
-              class="block w-full"
-              @click="closeZoom(card)"
-            >
-              <img
-                :src="zoomedFish(card).image_url"
-                alt=""
-                class="h-52 w-full rounded-lg object-cover"
-              />
-            </button>
-            <div class="mt-1 flex items-center justify-between gap-2">
-              <span class="text-elder-aux text-elder-subtext">編號 {{ zoomedFish(card).id }}</span>
-              <button
-                type="button"
-                role="switch"
-                data-testid="name-suggestion-switch"
-                :aria-checked="isIncluded(card, zoomedFish(card)) ? 'true' : 'false'"
-                :aria-label="`放入${zoomedFish(card).name}，編號 ${zoomedFish(card).id}`"
-                class="min-h-touch-secondary rounded-full border-2 border-brand px-4 text-elder-body font-bold"
-                :class="isIncluded(card, zoomedFish(card)) ? 'bg-brand text-white' : 'text-brand'"
-                @click="toggleIncluded(card, zoomedFish(card))"
-              >
-                {{ isIncluded(card, zoomedFish(card)) ? '✓ 放入' : '不放入' }}
-              </button>
-            </div>
-          </div>
-
+          <!-- 展開的大圖與開關在 DOM 裡緊接在被點的縮圖後面（Tab：縮圖 → 放入開關），畫面上用 order 排到整排縮圖上方 -->
           <ul class="mt-2 flex flex-wrap gap-2">
-            <li v-for="fish in card.fish" :key="fish.id">
-              <button
-                type="button"
-                data-testid="name-suggestion-thumb"
-                :data-fish-id="fish.id"
-                :aria-expanded="isZoomed(card, fish) ? 'true' : 'false'"
-                :aria-label="`${fish.name}，編號 ${fish.id}，${isIncluded(card, fish) ? '放入' : '不放入'}`"
-                class="relative block h-[60px] w-[60px] overflow-hidden rounded"
-                :class="[
-                  isZoomed(card, fish) ? 'outline outline-4 outline-brand' : '',
-                  isIncluded(card, fish) ? '' : 'opacity-40',
-                ]"
-                @click="toggleZoom(card, fish)"
-              >
-                <img
-                  :src="fish.image_url"
-                  alt=""
-                  width="60"
-                  height="60"
-                  class="h-full w-full object-cover"
-                />
-                <span
-                  v-if="!isIncluded(card, fish)"
-                  aria-hidden="true"
-                  class="absolute inset-0 flex items-center justify-center bg-white/60 text-xl font-bold text-red-700"
-                  >✕</span
+            <template v-for="fish in card.fish" :key="fish.id">
+              <li class="order-1">
+                <button
+                  type="button"
+                  data-testid="name-suggestion-thumb"
+                  :data-fish-id="fish.id"
+                  :aria-expanded="isZoomed(card, fish) ? 'true' : 'false'"
+                  :aria-label="`${fish.name}，編號 ${fish.id}，${isIncluded(card, fish) ? '放入' : '不放入'}`"
+                  class="relative block h-[60px] w-[60px] overflow-hidden rounded"
+                  :class="[
+                    isZoomed(card, fish) ? 'outline outline-4 outline-brand' : '',
+                    isIncluded(card, fish) ? '' : 'opacity-40',
+                  ]"
+                  @click="toggleZoom(card, fish)"
                 >
-              </button>
-            </li>
+                  <img
+                    :src="fish.image_url"
+                    alt=""
+                    width="60"
+                    height="60"
+                    class="h-full w-full object-cover"
+                  />
+                  <span
+                    v-if="!isIncluded(card, fish)"
+                    aria-hidden="true"
+                    class="absolute inset-0 flex items-center justify-center bg-white/60 text-xl font-bold text-red-700"
+                    >✕</span
+                  >
+                </button>
+              </li>
+              <li
+                v-if="isZoomed(card, fish)"
+                data-testid="name-suggestion-zoom"
+                class="order-first basis-full"
+              >
+                <!-- 縮小用滑鼠或 Esc；不放進 Tab 順序，免得擋在縮圖與放入開關中間 -->
+                <button
+                  type="button"
+                  tabindex="-1"
+                  :aria-label="`縮小編號 ${fish.id}`"
+                  class="block w-full"
+                  @click="closeZoom(card)"
+                >
+                  <img
+                    :src="fish.image_url"
+                    alt=""
+                    width="320"
+                    height="208"
+                    class="h-52 w-full rounded-lg object-cover"
+                  />
+                </button>
+                <div class="mt-1 flex items-center justify-between gap-2">
+                  <span class="text-elder-aux text-elder-subtext">編號 {{ fish.id }}</span>
+                  <button
+                    type="button"
+                    role="switch"
+                    data-testid="name-suggestion-switch"
+                    :aria-checked="isIncluded(card, fish) ? 'true' : 'false'"
+                    :aria-label="`放入${fish.name}，編號 ${fish.id}`"
+                    class="min-h-touch-secondary rounded-full border-2 border-brand px-4 text-elder-body font-bold"
+                    :class="isIncluded(card, fish) ? 'bg-brand text-white' : 'text-brand'"
+                    @click="toggleIncluded(card, fish)"
+                  >
+                    {{ isIncluded(card, fish) ? '✓ 放入' : '不放入' }}
+                  </button>
+                </div>
+              </li>
+            </template>
           </ul>
           <p class="mt-1 text-elder-aux text-elder-subtext">點圖放大，再點一次縮小</p>
 
@@ -216,7 +226,7 @@
 </template>
 
 <script setup>
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { router, usePage } from '@inertiajs/vue3'
 import FishGroupFailureNotice from '@/Components/Admin/FishGroupFailureNotice.vue'
 import { unconfirmedMessage, useRequestFailure } from '@/composables/useRequestFailure'
@@ -256,8 +266,10 @@ const isIncluded = (card, fish) => !(excluded.value[card.key] ?? []).includes(fi
 const includedIds = (card) =>
   card.fish.filter((fish) => isIncluded(card, fish)).map((fish) => fish.id)
 
-const thumbOf = (card, fishId) =>
-  list.value?.querySelector(`[data-key="${card.key}"] [data-fish-id="${fishId}"]`)
+// card.key 來自魚名，可能含引號或反斜線，不能拼進 CSS selector：用 dataset 比對找卡
+const cardElement = (card) =>
+  [...(list.value?.children ?? [])].find((li) => li.dataset.key === card.key)
+const thumbOf = (card, fishId) => cardElement(card)?.querySelector(`[data-fish-id="${fishId}"]`)
 
 async function toggleZoom(card, fish) {
   zoomed.value = isZoomed(card, fish) ? null : { key: card.key, id: fish.id }
@@ -306,6 +318,24 @@ function measure() {
 }
 onMounted(measure)
 
+// 建議重算（重新確認、略過、恢復…）後：只留下還在卡片裡的取消與放大狀態，並重新測量左右導覽
+// （建議可能從沒有變成好幾張，卡片數量與位置都變了）
+watch(
+  () => props.suggestions,
+  async (items) => {
+    const fishByKey = new Map(items.map((card) => [card.key, card.fish.map((fish) => fish.id)]))
+    excluded.value = Object.fromEntries(
+      Object.entries(excluded.value)
+        .filter(([key]) => fishByKey.has(key))
+        .map(([key, ids]) => [key, ids.filter((id) => fishByKey.get(key).includes(id))])
+        .filter(([, ids]) => ids.length)
+    )
+    if (zoomed.value && !fishByKey.get(zoomed.value.key)?.includes(zoomed.value.id))
+      zoomed.value = null
+    await nextTick()
+    measure()
+  }
+)
 const scrollToLeft = (left) => list.value?.scrollTo?.({ left, behavior: 'smooth' })
 
 function create(card) {

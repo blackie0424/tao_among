@@ -206,6 +206,113 @@ describe('FishGroupNameSuggestions 點縮圖放大與放入開關', () => {
   })
 })
 
+describe('FishGroupNameSuggestions 焦點順序與重算後的狀態', () => {
+  const tabStops = (w, i = 0) =>
+    [...cardEls(w)[i].element.querySelectorAll('button')].filter(
+      (b) => b.getAttribute('tabindex') !== '-1' && !b.disabled
+    )
+
+  it('展開縮圖後 Tab 順序是：被點的縮圖 → 放入開關 → 下一張縮圖 → 建立按鈕', async () => {
+    const w = mountList()
+    await thumbs(w)[0].trigger('click')
+
+    const stops = tabStops(w)
+    expect(stops[0]).toBe(thumbs(w)[0].element)
+    expect(stops[1]).toBe(switchEl(w).element)
+    expect(stops[2]).toBe(thumbs(w)[1].element)
+    expect(stops[3]).toBe(thumbs(w)[2].element)
+    expect(stops[4]).toBe(createButton(w).element)
+    // 大圖用滑鼠點或按 Esc 縮回，不放進 Tab 順序
+    expect(zoomEl(w).get('button').attributes('tabindex')).toBe('-1')
+  })
+
+  it('取消的魚暫時從卡片消失、之後又回來，不會還是「不放入」', async () => {
+    const w = mountList()
+    await thumbs(w)[2].trigger('click')
+    await switchEl(w).trigger('click')
+    expect(createButton(w).text()).toBe('開總稱並放入 2 條')
+
+    await w.setProps({ suggestions: [{ ...cards[0], fish: cards[0].fish.slice(0, 2) }, cards[1]] })
+    await w.setProps({ suggestions: cards })
+
+    expect(createButton(w).text()).toBe('開總稱並放入 3 條')
+    expect(thumbs(w)[2].attributes('aria-label')).toBe('xyz、abc，編號 13，放入')
+    expect(zoomEl(w).exists()).toBe(false)
+  })
+
+  it('整張卡消失後再出現，取消與放大狀態都已清掉', async () => {
+    const w = mountList()
+    await thumbs(w)[0].trigger('click')
+    await switchEl(w).trigger('click')
+
+    await w.setProps({ suggestions: [cards[1]] })
+    await w.setProps({ suggestions: cards })
+
+    expect(createButton(w, 0).text()).toBe('開總稱並放入 3 條')
+    expect(zoomEl(w).exists()).toBe(false)
+  })
+
+  it('名字含雙引號與反斜線的卡，展開、Esc 縮回與略過後的焦點都正常', async () => {
+    const odd = {
+      key: 'a"b\\c',
+      name: 'a"b\\c',
+      count: 2,
+      fish: [
+        { id: 31, name: 'a"b\\c', image_url: '/img/31.jpg' },
+        { id: 32, name: 'a"b\\c', image_url: '/img/32.jpg' },
+      ],
+    }
+    const w = mountList({ suggestions: [odd, cards[0]] })
+
+    await thumbs(w)[1].trigger('click')
+    expect(zoomEl(w).text()).toContain('編號 32')
+    expect(document.activeElement).toBe(thumbs(w)[1].element)
+    await cardEls(w)[0].trigger('keydown.esc')
+    expect(zoomEl(w).exists()).toBe(false)
+    expect(document.activeElement).toBe(thumbs(w)[1].element)
+
+    await dismissButton(w, 0).trigger('click')
+    await w.setProps({ suggestions: [cards[0]] })
+    h.post.mock.calls[0][2].onSuccess()
+    await nextTick()
+    expect(document.activeElement).toBe(createButton(w, 0).element)
+  })
+})
+
+describe('FishGroupNameSuggestions 建議變動後重新測量左右導覽', () => {
+  it('原本沒有建議、從已略過恢復成兩張後，「下一張」會捲到第二張的位置', async () => {
+    const scrollTo = vi.fn()
+    const originals = {}
+    const define = (proto, name, getter) => {
+      originals[name] = Object.getOwnPropertyDescriptor(proto, name)
+      Object.defineProperty(proto, name, { configurable: true, get: getter })
+    }
+    Element.prototype.scrollTo = scrollTo
+    define(HTMLElement.prototype, 'clientWidth', () => 330)
+    define(HTMLElement.prototype, 'offsetWidth', () => 280)
+    define(HTMLElement.prototype, 'offsetLeft', function () {
+      return [...this.parentElement.children].indexOf(this) * 300
+    })
+
+    try {
+      const w = mountList({ suggestions: [] })
+      await w.setProps({ suggestions: cards })
+      await nextTick()
+      await nextTick()
+
+      const next = w.get('[data-testid="name-suggestion-next"]')
+      expect(next.attributes('disabled')).toBeUndefined()
+      await next.trigger('click')
+      expect(scrollTo).toHaveBeenCalledWith({ left: 300, behavior: 'smooth' })
+    } finally {
+      delete Element.prototype.scrollTo
+      for (const [name, descriptor] of Object.entries(originals)) {
+        if (descriptor) Object.defineProperty(HTMLElement.prototype, name, descriptor)
+        else delete HTMLElement.prototype[name]
+      }
+    }
+  })
+})
 describe('FishGroupNameSuggestions 建立（一次按完成）', () => {
   it('按一次就送出名稱與全部的魚編號，沒有第二個確認步驟', async () => {
     const w = mountList()
