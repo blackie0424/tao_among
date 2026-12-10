@@ -88,7 +88,7 @@ class FishGroupSuggestionService
     }
 
     /** @return list<string> 魚名用「、」拆開、去掉前後空白，空片段不要 */
-    private function nameParts(string $fishName): array
+    public function nameParts(string $fishName): array
     {
         $parts = array_map(FishGroup::normalizeName(...), explode(self::NAME_SEPARATOR, $fishName));
 

@@ -10,6 +10,12 @@
 
     <p class="mb-4 text-elder-body text-elder-subtext">把叫法相同或相近的魚歸在一個總稱底下。</p>
 
+    <FishGroupNameSuggestions
+      :suggestions="name_suggestions"
+      :dismissed="dismissed_suggestions"
+      @recheck="recheckSuggestions"
+    />
+
     <button
       ref="toggleButton"
       type="button"
@@ -104,10 +110,14 @@ import { Head, Link, router, useForm } from '@inertiajs/vue3'
 import FishAppLayout from '@/Layouts/FishAppLayout.vue'
 import FishGroupFlash from '@/Components/Admin/FishGroupFlash.vue'
 import FishGroupFailureNotice from '@/Components/Admin/FishGroupFailureNotice.vue'
+import FishGroupNameSuggestions from '@/Components/Admin/FishGroupNameSuggestions.vue'
 import { unconfirmedMessage, useRequestFailure } from '@/composables/useRequestFailure'
 
 defineProps({
   groups: { type: Array, required: true },
+  // 舊的測試與頁面沒帶建議時也能顯示
+  name_suggestions: { type: Array, default: () => [] },
+  dismissed_suggestions: { type: Array, default: () => [] },
 })
 
 const {
@@ -161,5 +171,13 @@ function submit() {
 // 重新載入列表看實際狀態；表單與輸入的名稱保留
 function recheck() {
   router.reload({ only: ['groups'], onSuccess: clearFailure })
+}
+
+// 建議區的「重新確認」：重新載入建議與總稱列表
+function recheckSuggestions(done) {
+  router.reload({
+    only: ['groups', 'name_suggestions', 'dismissed_suggestions'],
+    onSuccess: done,
+  })
 }
 </script>
