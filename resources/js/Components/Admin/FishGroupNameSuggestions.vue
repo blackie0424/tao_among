@@ -72,7 +72,7 @@
           <h3 class="break-words font-serif text-elder-name text-elder-text">{{ card.name }}</h3>
           <p class="text-elder-aux text-elder-subtext">{{ card.count }} 條魚叫這個名字</p>
 
-          <!-- 展開的大圖與開關在 DOM 裡緊接在被點的縮圖後面（Tab：縮圖 → 放入開關），畫面上用 order 排到整排縮圖上方 -->
+          <!-- 展開的大圖與勾選框在 DOM 裡緊接在被點的縮圖後面（Tab：縮圖 → 加入勾選框），畫面上用 order 排到整排縮圖上方 -->
           <ul class="mt-2 flex flex-wrap gap-2">
             <template v-for="fish in card.fish" :key="fish.id">
               <li class="order-1">
@@ -81,7 +81,7 @@
                   data-testid="name-suggestion-thumb"
                   :data-fish-id="fish.id"
                   :aria-expanded="isZoomed(card, fish) ? 'true' : 'false'"
-                  :aria-label="`${fish.name}，編號 ${fish.id}，${isIncluded(card, fish) ? '放入' : '不放入'}`"
+                  :aria-label="`${fish.name}，編號 ${fish.id}，${isIncluded(card, fish) ? '已勾選加入' : '未勾選加入'}`"
                   class="relative block h-[60px] w-[60px] overflow-hidden rounded"
                   :class="[
                     isZoomed(card, fish) ? 'outline outline-4 outline-brand' : '',
@@ -109,7 +109,7 @@
                 data-testid="name-suggestion-zoom"
                 class="order-first basis-full"
               >
-                <!-- 縮小用滑鼠或 Esc；不放進 Tab 順序，免得擋在縮圖與放入開關中間 -->
+                <!-- 縮小用滑鼠或 Esc；不放進 Tab 順序，免得擋在縮圖與加入勾選框中間 -->
                 <button
                   type="button"
                   tabindex="-1"
@@ -127,18 +127,19 @@
                 </button>
                 <div class="mt-1 flex items-center justify-between gap-2">
                   <span class="text-elder-aux text-elder-subtext">編號 {{ fish.id }}</span>
-                  <button
-                    type="button"
-                    role="switch"
-                    data-testid="name-suggestion-switch"
-                    :aria-checked="isIncluded(card, fish) ? 'true' : 'false'"
-                    :aria-label="`放入${fish.name}，編號 ${fish.id}`"
-                    class="min-h-touch-secondary rounded-full border-2 border-brand px-4 text-elder-body font-bold"
-                    :class="isIncluded(card, fish) ? 'bg-brand text-white' : 'text-brand'"
-                    @click="toggleIncluded(card, fish)"
+                  <label
+                    class="flex min-h-touch-secondary items-center gap-2 text-elder-body text-elder-text"
                   >
-                    {{ isIncluded(card, fish) ? '✓ 放入' : '不放入' }}
-                  </button>
+                    <input
+                      type="checkbox"
+                      data-testid="name-suggestion-include"
+                      :checked="isIncluded(card, fish)"
+                      :aria-label="`加入${fish.name}，編號 ${fish.id}`"
+                      class="h-7 w-7 shrink-0 accent-brand"
+                      @change="toggleIncluded(card, fish)"
+                    />
+                    加入
+                  </label>
                 </div>
               </li>
             </template>
@@ -150,13 +151,13 @@
             data-testid="name-suggestion-count"
             class="mt-1 text-elder-aux text-elder-subtext"
           >
-            放入 {{ includedIds(card).length }} 條
+            加入 {{ includedIds(card).length }} 條
           </p>
           <div class="mt-2 flex gap-3">
             <button
               type="button"
               data-testid="name-suggestion-create"
-              :aria-label="`建立總稱${card.name}，放入 ${includedIds(card).length} 條`"
+              :aria-label="`建立總稱${card.name}，加入 ${includedIds(card).length} 條`"
               :disabled="!includedIds(card).length || creating"
               :aria-describedby="
                 includedIds(card).length ? undefined : `name-suggestion-hint-${index}`
@@ -181,7 +182,7 @@
             :id="`name-suggestion-hint-${index}`"
             class="mt-1 text-elder-aux text-elder-subtext"
           >
-            請至少放入一條
+            請至少加入一條
           </p>
         </li>
       </ul>
@@ -247,7 +248,7 @@ const heading = ref(null)
 const list = ref(null)
 const dismissedSummary = ref(null)
 const zoomed = ref(null) // { key, id }：同時只展開一條魚的大圖
-const excluded = ref({}) // { 卡片 key: [取消放入的魚編號] }
+const excluded = ref({}) // { 卡片 key: [取消加入的魚編號] }
 const creating = ref(false)
 const skippedLines = ref([])
 const announcement = ref('')
@@ -295,7 +296,7 @@ function toggleIncluded(card, fish) {
       ? current.filter((id) => id !== fish.id)
       : [...current, fish.id],
   }
-  announcement.value = `放入 ${includedIds(card).length} 條`
+  announcement.value = `加入 ${includedIds(card).length} 條`
 }
 
 function forget(key) {
