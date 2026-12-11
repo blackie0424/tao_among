@@ -188,7 +188,10 @@ watch(
     measure()
   }
 )
-const scrollToLeft = (left) => list.value?.scrollTo?.({ left, behavior: 'smooth' })
+const prefersReducedMotion = () =>
+  window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false
+const scrollToLeft = (left) =>
+  list.value?.scrollTo?.({ left, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
 
 defineExpose({ findCard, forgetZoom, measure })
 </script>

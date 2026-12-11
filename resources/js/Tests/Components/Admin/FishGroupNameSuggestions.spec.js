@@ -647,6 +647,24 @@ describe('FishGroupNameSuggestions 略過區左右滑（收起時寬度為 0）'
     expect(scrollTo).toHaveBeenCalledWith({ left: 300, behavior: 'smooth' })
   })
 
+  describe.each([
+    ['偏好減少動態效果', true, 'auto'],
+    ['沒有設定偏好', false, 'smooth'],
+  ])('%s', (_name, reduce, behavior) => {
+    afterEach(() => {
+      delete window.matchMedia
+    })
+
+    it(`「下一張」捲動用 behavior: '${behavior}'`, async () => {
+      window.matchMedia = vi.fn((query) => ({ matches: reduce && query.includes('reduce') }))
+      const w = mountList()
+      await open(w)
+      await w.get('[data-testid="name-dismissed-next"]').trigger('click')
+
+      expect(scrollTo).toHaveBeenCalledWith({ left: 300, behavior })
+    })
+  })
+
   it('收起期間張數變少再打開：位置與上下張按鈕依新張數重算，不超過總張數', async () => {
     const w = mountList()
     await w.setProps({ dismissed: [dismissed[0]] })
