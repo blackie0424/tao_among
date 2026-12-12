@@ -133,6 +133,8 @@ describe('Admin/FishGroups/Edit 版面與成員', () => {
     expect(rows).toHaveLength(2)
     expect(rows[0].text()).toContain('魚 A-1')
     expect(rows[0].get('img').attributes('alt')).toBe('')
+    expect(rows[0].get('img').attributes('width')).toBe('56')
+    expect(rows[0].get('img').attributes('height')).toBe('56')
     expect(rows[0].get('button').text()).toBe('移出')
     expect(rows[0].get('button').attributes('aria-label')).toBe('把魚 A-1移出總稱甲')
   })

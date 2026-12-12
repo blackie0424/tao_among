@@ -59,4 +59,20 @@ describe('後台控制台：魚類分組入口（#315）', () => {
     expect(card.text()).toContain('魚類分組')
     expect(card.text()).toContain('管理總稱與底下的魚')
   })
+
+  it('卡片的裝飾圖示對報讀隱藏，報讀只念標題與說明', () => {
+    const wrapper = mount(AdminHub, {
+      props: {
+        stats: { fishCount: 0, audioCoverage: 0, pendingAudio: 0, monthlyNew: 0, topicCount: 0 },
+        pendingUsers: 0,
+      },
+    })
+
+    const card = wrapper.findAll('a').find((link) => link.attributes('href') === '/admin/fish-groups')
+    const icon = card.get('.hub-card__icon > span')
+
+    expect(icon.attributes('aria-hidden')).toBe('true')
+    expect(card.find('.hub-card__title').text()).toBe('魚類分組')
+    expect(card.find('.hub-card__desc').text()).toBe('管理總稱與底下的魚')
+  })
 })
