@@ -1,8 +1,10 @@
 <template>
+  <!-- 卡片內已有魚名文字，照片 alt 留空，報讀軟體才不會把魚名念兩次 -->
   <ItemCard
     :href="`/fish/${fish.id}`"
     :imageUrl="fish.display_image_url || fish.image_url"
     :title="displayName"
+    imageAlt=""
     :hasOtherNames="hasOtherNames"
     :imageStyle="displayImgStyle"
     :audioUrl="hasAudioAccess ? fish.audio_url : null"
