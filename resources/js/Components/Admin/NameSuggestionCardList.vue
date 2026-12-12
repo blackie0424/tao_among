@@ -9,7 +9,7 @@
           type="button"
           :data-testid="`${testidPrefix}-prev`"
           :disabled="!position.canPrev"
-          class="min-h-touch-secondary rounded-lg border border-brand px-3 text-elder-aux text-brand disabled:opacity-40"
+          class="min-h-touch-secondary rounded-lg border border-brand px-3 text-elder-aux text-brand enabled:hover:border-brand-dark enabled:hover:text-brand-dark disabled:opacity-40"
           @click="scrollToLeft(position.prevLeft)"
         >
           上一張
@@ -18,7 +18,7 @@
           type="button"
           :data-testid="`${testidPrefix}-next`"
           :disabled="!position.canNext"
-          class="min-h-touch-secondary rounded-lg border border-brand px-3 text-elder-aux text-brand disabled:opacity-40"
+          class="min-h-touch-secondary rounded-lg border border-brand px-3 text-elder-aux text-brand enabled:hover:border-brand-dark enabled:hover:text-brand-dark disabled:opacity-40"
           @click="scrollToLeft(position.nextLeft)"
         >
           下一張
