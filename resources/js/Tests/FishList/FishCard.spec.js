@@ -49,3 +49,53 @@ describe('FishCard 顯示值', () => {
     expect(open.emitted('blocked')).toBeUndefined()
   })
 })
+
+describe('FishCard 只顯示第一個名稱，有其他名稱時加「…」', () => {
+  const otherNames = (wrapper) => wrapper.find('[data-testid="item-other-names"]')
+
+  it('有 2 個以上不同名稱：名稱欄只有第一個，後面接「…」，報讀軟體念「還有其他名稱」', () => {
+    const wrapper = mountCard({ name: '甲、乙、丙', image_url: '/fish.jpg' })
+
+    expect(wrapper.get('[data-testid="item-title"]').text()).toBe('甲')
+    const marker = otherNames(wrapper)
+    expect(marker.exists()).toBe(true)
+    expect(marker.get('[aria-hidden="true"]').text()).toBe('…')
+    expect(marker.text()).toContain('還有其他名稱')
+    expect(wrapper.findAll('a')).toHaveLength(1)
+  })
+
+  it('「…」是綠色粗體、獨立在名稱欄外面，名稱被截斷時它不會跟著被截掉', () => {
+    const wrapper = mountCard({ name: '一個非常非常長的名稱一個非常非常長的名稱、乙', image_url: '/fish.jpg' })
+
+    const title = wrapper.get('[data-testid="item-title"]')
+    const marker = otherNames(wrapper)
+    expect(title.classes()).toContain('truncate')
+    expect(title.element.contains(marker.element)).toBe(false)
+    expect(marker.classes()).toEqual(expect.arrayContaining(['shrink-0', 'text-brand', 'font-bold']))
+    expect(title.classes()).not.toContain('text-brand')
+  })
+
+  it.each(['甲', '甲、甲', '、甲', '甲、', ' 甲 、、 甲 '])(
+    '魚名為 %j：只有一個名稱，顯示「甲」、沒有「…」',
+    (name) => {
+      const wrapper = mountCard({ name, image_url: '/fish.jpg' })
+
+      expect(wrapper.get('[data-testid="item-title"]').text()).toBe('甲')
+      expect(otherNames(wrapper).exists()).toBe(false)
+    }
+  )
+
+  it.each(['、', ' 、 、 '])('魚名為 %j：拆完沒有名稱，顯示「未命名」、沒有「…」', (name) => {
+    const wrapper = mountCard({ name, image_url: '/fish.jpg' })
+
+    expect(wrapper.get('[data-testid="item-title"]').text()).toBe('未命名')
+    expect(otherNames(wrapper).exists()).toBe(false)
+  })
+
+  it('gated 時有「…」的卡片點擊仍 emit blocked', () => {
+    const gated = mount(FishCard, { props: { fish: { id: 7, name: '甲、乙' }, gated: true } })
+    gated.get('a').element.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }))
+
+    expect(gated.emitted('blocked')).toHaveLength(1)
+  })
+})
