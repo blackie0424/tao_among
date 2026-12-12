@@ -39,16 +39,27 @@
       <!-- 文字資訊區域 -->
       <div :class="isFish ? 'mt-2 border-b border-rule pb-1.5' : 'p-4 bg-white'">
         <div class="flex items-center justify-between min-h-touch-primary">
-          <div
-            data-testid="item-title"
-            class="text-elder-name truncate tracking-wide flex-1 min-w-0"
-            :class="
-              isFish
-                ? 'font-serif group-hover:text-brand'
-                : 'font-semibold group-hover:text-blue-600'
-            "
-          >
-            {{ title }}
+          <div class="flex flex-1 min-w-0 items-center">
+            <div
+              data-testid="item-title"
+              class="text-elder-name truncate tracking-wide min-w-0"
+              :class="
+                isFish
+                  ? 'font-serif group-hover:text-brand'
+                  : 'font-semibold group-hover:text-blue-600'
+              "
+            >
+              {{ title }}
+            </div>
+            <!-- 還有其他名稱：獨立一塊，名稱太長被截斷時「…」不會跟著被截掉；報讀軟體念文字、不念符號 -->
+            <span
+              v-if="hasOtherNames"
+              data-testid="item-other-names"
+              class="ml-1 shrink-0 font-serif text-elder-name font-bold text-brand"
+            >
+              <span aria-hidden="true">…</span>
+              <span class="sr-only">，還有其他名稱</span>
+            </span>
           </div>
           <!-- 音檔播放按鈕靠右 (選擇性) -->
           <div v-if="audioUrl" class="ml-2 flex-shrink-0" @click.stop.prevent>
@@ -101,6 +112,8 @@ const props = defineProps({
     type: Number,
     default: 0,
   },
+  // 這筆資料還有其他名稱（例如魚的別名）：標題後面接「…」
+  hasOtherNames: { type: Boolean, default: false },
   // 需要登入或開通才能看詳細頁：點擊不導頁，改 emit blocked 由頁面處理
   gated: { type: Boolean, default: false },
   // 'default'：原樣式（主題頁等）；'fish'：魚清單的博物誌樣式

@@ -170,3 +170,19 @@ describe('ItemCard 照片框寬高比（imageAspect）', () => {
     expect(hole.classes()).not.toContain('h-[190px]')
   })
 })
+
+describe('ItemCard 還有其他名稱的標示（hasOtherNames）', () => {
+  it('fish 版傳入 hasOtherNames：名稱後面多一塊「…」，名稱欄文字不變', () => {
+    const wrapper = mountFish({ imageUrl: '/fish.jpg', hasOtherNames: true })
+
+    expect(wrapper.get('[data-testid="item-title"]').text()).toBe('飛魚')
+    expect(wrapper.get('[data-testid="item-other-names"]').text()).toContain('還有其他名稱')
+  })
+
+  it('沒傳或傳 false：沒有「…」，有發音鈕時仍在卡片最右邊', () => {
+    const wrapper = mountFish({ imageUrl: '/fish.jpg', audioUrl: '/a.mp3' })
+
+    expect(wrapper.find('[data-testid="item-other-names"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="volume"]').exists()).toBe(true)
+  })
+})

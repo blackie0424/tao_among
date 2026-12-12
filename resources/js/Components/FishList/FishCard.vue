@@ -3,6 +3,7 @@
     :href="`/fish/${fish.id}`"
     :imageUrl="fish.display_image_url || fish.image_url"
     :title="displayName"
+    :hasOtherNames="hasOtherNames"
     :imageStyle="displayImgStyle"
     :audioUrl="hasAudioAccess ? fish.audio_url : null"
     :index="index"
@@ -18,6 +19,7 @@ import { computed } from 'vue'
 import { buildImageDisplayStyle } from '@/composables/useImageDisplayStyle'
 import { usePage } from '@inertiajs/vue3'
 import { canAccessAudio } from '@/constants/roles'
+import { splitFishName } from '@/utils/fishSpellings'
 
 const props = defineProps({
   fish: {
@@ -41,7 +43,10 @@ const displayImgStyle = computed(() =>
 )
 
 const UNNAMED_FISH = '未命名'
-const displayName = computed(() => props.fish.name?.trim() || UNNAMED_FISH)
+// 清單只顯示第一個名稱；還有其他名稱時，ItemCard 在後面接「…」
+const names = computed(() => splitFishName(props.fish.name))
+const displayName = computed(() => names.value[0] ?? UNNAMED_FISH)
+const hasOtherNames = computed(() => names.value.length > 1)
 
 const hasAudioAccess = computed(() => canAccessAudio(usePage().props.auth?.user?.role))
 </script>
