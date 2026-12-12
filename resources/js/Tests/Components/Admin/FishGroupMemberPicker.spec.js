@@ -66,6 +66,8 @@ describe('FishGroupMemberPicker 搜尋', () => {
     expect(rows[2].text()).toContain('已在這個總稱')
     expect(rows[2].get('input').attributes('disabled')).toBeDefined()
     expect(rows[0].get('img').attributes('alt')).toBe('')
+    expect(rows[0].get('img').attributes('width')).toBe('56')
+    expect(rows[0].get('img').attributes('height')).toBe('56')
   })
 
   it('沒有結果時寫出搜尋字；超過上限時提示輸入更多字', async () => {

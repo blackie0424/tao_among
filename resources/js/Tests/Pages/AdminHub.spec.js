@@ -59,4 +59,27 @@ describe('後台控制台：魚類分組入口（#315）', () => {
     expect(card.text()).toContain('魚類分組')
     expect(card.text()).toContain('管理總稱與底下的魚')
   })
+
+  it('卡片的裝飾圖示對報讀隱藏，報讀只念標題與說明', () => {
+    const wrapper = mount(AdminHub, {
+      props: {
+        stats: { fishCount: 0, audioCoverage: 0, pendingAudio: 0, monthlyNew: 0, topicCount: 0 },
+        pendingUsers: 0,
+      },
+    })
+
+    const card = wrapper.findAll('a').find((link) => link.attributes('href') === '/admin/fish-groups')
+    const icon = card.get('.hub-card__icon > span')
+
+    expect(icon.attributes('aria-hidden')).toBe('true')
+    expect(card.find('.hub-card__title').text()).toBe('魚類分組')
+    expect(card.find('.hub-card__desc').text()).toBe('管理總稱與底下的魚')
+
+    // 可存取名稱 = 沒被 aria-hidden 隱藏的文字，且連結沒有覆蓋名稱的 aria-label／aria-labelledby
+    const clone = card.element.cloneNode(true)
+    clone.querySelectorAll('[aria-hidden="true"]').forEach((el) => el.remove())
+    expect(clone.textContent.trim()).toBe('魚類分組管理總稱與底下的魚')
+    expect(card.attributes('aria-label')).toBeUndefined()
+    expect(card.attributes('aria-labelledby')).toBeUndefined()
+  })
 })

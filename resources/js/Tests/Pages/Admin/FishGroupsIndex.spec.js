@@ -185,6 +185,15 @@ describe('Admin/FishGroups/Index 新增總稱表單', () => {
     expect(document.activeElement).toBe(wrapper.get('#new-group-name').element)
   })
 
+  it('名稱輸入欄有 name 屬性', async () => {
+    const wrapper = mountIndex()
+
+    await toggle(wrapper).trigger('click')
+    await nextTick()
+
+    expect(wrapper.get('#new-group-name').attributes('name')).toBe('name')
+  })
+
   it('按 Esc 或「取消」收合，焦點還給「新增總稱」按鈕', async () => {
     const wrapper = mountIndex()
 
