@@ -74,7 +74,7 @@
             type="button"
             data-testid="name-suggestion-dismiss"
             :aria-label="`略過${card.name}這個建議`"
-            class="min-h-touch-primary rounded-lg border-2 border-brand px-4 text-elder-body font-bold text-brand"
+            class="min-h-touch-primary rounded-lg border-2 border-brand px-4 text-elder-body font-bold text-brand hover:bg-paper-raised"
             @click="dismiss(card, index)"
           >
             略過
@@ -110,7 +110,7 @@
               type="button"
               data-testid="name-dismissed-restore"
               :aria-label="`將${card.name}加入推薦`"
-              class="min-h-touch-primary w-full rounded-lg border-2 border-brand px-4 text-elder-body font-bold text-brand"
+              class="min-h-touch-primary w-full rounded-lg border-2 border-brand px-4 text-elder-body font-bold text-brand hover:bg-paper-raised"
               @click="restore(card)"
             >
               加入推薦
