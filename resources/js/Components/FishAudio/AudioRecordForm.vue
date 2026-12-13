@@ -10,6 +10,8 @@
           role="radio"
           :aria-checked="selectedTribe === tribe"
           :data-tribe="tribe"
+          :tabindex="tabIndexOf(tribes, selectedTribe, tribe)"
+          @keydown="onRadioKey($event, tribes, selectedTribe, (v) => (selectedTribe = v))"
           class="min-h-touch-secondary px-2 text-elder-body capitalize"
           :class="selectedTribe === tribe ? 'border-2 border-brand font-bold text-elder-text' : 'border border-rule text-elder-subtext'"
           @click="selectedTribe = tribe"
@@ -34,6 +36,8 @@
           role="radio"
           :aria-checked="selectedName === name"
           :data-name="name"
+          :tabindex="tabIndexOf(namesOfSelectedTribe, selectedName, name)"
+          @keydown="onRadioKey($event, namesOfSelectedTribe, selectedName, (v) => (selectedName = v))"
           class="min-h-touch-secondary px-3 text-left font-serif text-elder-name"
           :class="selectedName === name ? 'border-2 border-brand font-bold text-elder-text' : 'border border-rule text-elder-subtext'"
           @click="selectedName = name"
@@ -103,7 +107,7 @@
 </template>
 
 <script setup>
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { useAudioRecorder } from '@/composables/useAudioRecorder.js'
 
 const props = defineProps({
@@ -140,6 +144,20 @@ watch(recorder.error, (message) => {
   localError.value = message
 })
 const displayError = computed(() => localError.value || props.error)
+
+// 單選群組的鍵盤操作（標準 radio）：方向鍵移動並選取，Tab 只停在選中的那一個（沒選時停在第一個）
+const tabIndexOf = (list, selected, item) => ((selected === null ? list[0] === item : selected === item) ? 0 : -1)
+
+function onRadioKey(event, list, selected, select) {
+  const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
+  if (!step || !list.length) return
+  event.preventDefault()
+  const index = list.indexOf(selected)
+  const next = index < 0 ? (step > 0 ? list[0] : list[list.length - 1]) : list[(index + step + list.length) % list.length]
+  const group = event.currentTarget.parentElement
+  select(next)
+  nextTick(() => group.querySelector('[aria-checked="true"]')?.focus())
+}
 
 function resetRecording() {
   recorder.reset()

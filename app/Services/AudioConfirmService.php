@@ -32,16 +32,16 @@ class AudioConfirmService
     ) {}
 
     /** 新增一段錄音。同一個暫存檔重送回傳同一筆；用在別隻魚的紀錄上則拒絕。 */
-    public function confirm(Fish $fish, int $userId, string $pendingFilename, ?string $spokenName, string $tribe, int $durationMs): FishAudio
+    public function confirm(Fish $fish, int $userId, string $pendingFilename, ?string $spokenName, string $tribe, int $durationMs, bool $expectsTribeNames = false): FishAudio
     {
         // 名稱與部落不合法就在複製檔案之前拒絕
         // （鎖魚後會在交易內再驗證一次；這裡先擋掉，才不用先複製檔案）
-        $spokenName = $this->recordings->resolveSpokenName($fish, $spokenName, $tribe);
+        $spokenName = $this->recordings->resolveSpokenName($fish, $spokenName, $tribe, $expectsTribeNames);
 
         return $this->confirmOnce(
             $userId,
             $pendingFilename,
-            fn (string $finalName) => $this->recordings->create($fish, $spokenName, $tribe, $finalName, $durationMs, $userId),
+            fn (string $finalName) => $this->recordings->create($fish, $spokenName, $tribe, $finalName, $durationMs, $userId, $expectsTribeNames),
             fn (FishAudio $existing) => $existing->fish_id === $fish->id,
         );
     }

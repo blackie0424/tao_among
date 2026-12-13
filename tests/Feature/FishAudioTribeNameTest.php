@@ -40,10 +40,10 @@ function tribeAudio(Fish $fish, ?string $tribe, ?string $name, bool $primary = f
     ]);
 }
 
-function confirmTribeAudio($test, Fish $fish, string $tribe, ?string $name)
+function confirmTribeAudio($test, Fish $fish, string $tribe, ?string $name, bool $tribeMode = true)
 {
     return $test->postJson("/prefix/api/fish/{$fish->id}/audio/confirm", [
-        'filename' => TRIBE_AUDIO_PENDING, 'spoken_name' => $name, 'tribe' => $tribe, 'duration_ms' => 4000,
+        'filename' => TRIBE_AUDIO_PENDING, 'spoken_name' => $name, 'tribe' => $tribe, 'duration_ms' => 4000, 'tribe_mode' => $tribeMode,
     ]);
 }
 
@@ -75,10 +75,28 @@ it('rejects a stale form: the tribe name was renamed or deleted after the form w
     FishTribeName::where('fish_id', $fish->id)->update(['name' => 'Renamed']);
 
     confirmTribeAudio($this, $fish, 'yayo', 'Mavaheng')->assertStatus(422)->assertJsonValidationErrors('spoken_name');
+});
+
+it('rejects a stale tribe-name form after the last tribe name was deleted, even if fish.name has the same text', function () {
+    $fish = tribeFish([['yayo', 'Mavaheng']], 'Mavaheng');
     FishTribeName::where('fish_id', $fish->id)->delete();
-    // 全部部落名稱都刪光後這條魚回到舊規則：用「、」拆出的名稱
-    $fish->update(['name' => 'Mavaheng']);
-    confirmTribeAudio($this, $fish, 'yayo', 'Mavaheng')->assertStatus(201);
+
+    confirmTribeAudio($this, $fish, 'yayo', 'Mavaheng')
+        ->assertStatus(422)
+        ->assertJsonValidationErrors(['spoken_name' => '部落名稱已變更，請重新選擇']);
+    // 沒有部落名稱的舊表單（沒有 tribe_mode）照舊規則
+    confirmTribeAudio($this, $fish, 'yayo', 'Mavaheng', false)->assertStatus(201);
+    expect(FishAudio::where('fish_id', $fish->id)->count())->toBe(1);
+});
+
+it('rejects an edit form that picked a tribe name after the last tribe name was deleted', function () {
+    $fish = tribeFish([['yayo', 'Mavaheng']], 'Mavaheng');
+    $audio = tribeAudio($fish, 'yayo', 'Mavaheng');
+    FishTribeName::where('fish_id', $fish->id)->delete();
+
+    $this->put("/fish/{$fish->id}/audio/{$audio->id}", ['tribe' => 'imowrod', 'name' => 'Mavaheng'])->assertSessionHasErrors('tribe');
+
+    expect($audio->fresh()->locate)->toBe('yayo');
 });
 
 it('exposes the names of each tribe to the create form', function () {
@@ -95,8 +113,8 @@ it('exposes the names of each tribe to the create form', function () {
 it('keeps the old rule for a fish without tribe names', function () {
     $fish = Fish::factory()->create(['name' => 'Aa、Bb']);
 
-    confirmTribeAudio($this, $fish, 'iratay', 'Bb')->assertStatus(201);
-    confirmTribeAudio($this, $fish, 'iratay', 'Zz')->assertStatus(422);
+    confirmTribeAudio($this, $fish, 'iratay', 'Bb', false)->assertStatus(201);
+    confirmTribeAudio($this, $fish, 'iratay', 'Zz', false)->assertStatus(422);
     $this->get("/fish/{$fish->id}/audio/create")->assertInertia(fn (Assert $page) => $page->where('tribeNames', null));
 });
 
@@ -153,13 +171,25 @@ it('allows a primary recording for a (tribe, name) group that matches no tribe n
     expect($audio->fresh()->is_primary)->toBeTrue();
 });
 
-it('refuses a primary recording when the tribe is blank', function () {
+it('allows a primary recording for a group with a blank or unknown tribe, one per (tribe, name)', function () {
     $fish = tribeFish([['yayo', 'Mavaheng']]);
-    $audio = tribeAudio($fish, null, 'Mavaheng');
+    $a = tribeAudio($fish, null, 'Mavaheng', false, 'a.m4a');
+    $b = tribeAudio($fish, null, 'Mavaheng', false, 'b.m4a');
+    $other = tribeAudio($fish, 'yayo', 'Mavaheng', true, 'o.m4a');
+
+    $this->put("/fish/{$fish->id}/audio/{$a->id}/set-base")->assertSessionHasNoErrors();
+    $this->put("/fish/{$fish->id}/audio/{$b->id}/set-base")->assertSessionHasNoErrors();
+
+    expect($a->fresh()->is_primary)->toBeFalse();
+    expect($b->fresh()->is_primary)->toBeTrue();
+    expect($other->fresh()->is_primary)->toBeTrue(); // 另一組不受影響
+});
+
+it('still refuses a primary recording that has no name', function () {
+    $fish = tribeFish([['yayo', 'Mavaheng']]);
+    $audio = tribeAudio($fish, 'yayo', null);
 
     $this->put("/fish/{$fish->id}/audio/{$audio->id}/set-base")->assertSessionHasErrors('audio');
-
-    expect($audio->fresh()->is_primary)->toBeFalse();
 });
 
 // ==================== AC 16：狀態轉換 ====================
@@ -240,3 +270,15 @@ it('renames recordings in the same transaction and rolls back if the tribe name 
 
     expect($audio->fresh()->spoken_name)->toBe('Old');
 });
+
+it('keeps the primary mark when a tribe name is saved with the same text, or the same text after trimming', function (string $submitted) {
+    $fish = tribeFish([['yayo', 'Old']]);
+    $row = FishTribeName::where('fish_id', $fish->id)->first();
+    $audio = tribeAudio($fish, 'yayo', 'Old', true);
+    $backups = \App\Models\FishNameBackup::where('fish_id', $fish->id)->count();
+
+    $this->put("/fish/{$fish->id}/tribe-names/{$row->id}", ['name' => $submitted, 'current_name' => 'Old'])->assertSessionHasNoErrors();
+
+    expect($audio->fresh()->only(['spoken_name', 'is_primary']))->toBe(['spoken_name' => 'Old', 'is_primary' => true]);
+    expect(\App\Models\FishNameBackup::where('fish_id', $fish->id)->count())->toBe($backups); // 沒有改就不備份
+})->with(['same' => ['Old'], 'padded' => ['  Old　']]);

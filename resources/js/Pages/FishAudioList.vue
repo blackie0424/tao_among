@@ -61,14 +61,24 @@
           :audio="audio"
           :fishId="fish.id"
           :tribes="tribes"
+          :isCurrent="tribeMode && !!audio.is_primary"
         >
           <template v-if="tribeMode" #extra>
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-elder-body text-elder-subtext" data-testid="unmatched-label">
                 {{ audio.locate || '部落不明' }}／{{ audio.spoken_name || '沒有名稱' }}
               </span>
+              <button
+                v-if="audio.spoken_name && !audio.is_primary"
+                type="button"
+                class="min-h-touch-secondary text-elder-body text-brand underline"
+                @click="setCurrent(audio)"
+              >
+                設為魚頁使用
+              </button>
               <select
                 v-model="assignTribe[audio.id]"
+                @change="syncAssignName(audio)"
                 class="min-h-touch-secondary border border-rule-strong bg-paper-raised px-2 text-elder-body"
                 aria-label="改派到部落"
               >
@@ -86,7 +96,7 @@
               <button
                 type="button"
                 class="min-h-touch-secondary px-2 text-elder-body text-brand underline disabled:opacity-50"
-                :disabled="!assignTribe[audio.id] || !assignTo[audio.id]"
+                :disabled="!canAssign(audio)"
                 @click="assign(audio)"
               >
                 改派
@@ -145,6 +155,11 @@ const createUrl = (group) =>
   (group.tribe ? `&tribe=${encodeURIComponent(group.tribe)}` : '')
 // 改派時名稱只能選所選部落的名稱
 const namesFor = (audio) => props.tribeNames?.[assignTribe[audio.id]] ?? []
+// 換部落後，原本選的名稱不在新部落就清掉（選單不再列它，按鈕也不能送出舊值）
+function syncAssignName(audio) {
+  if (!namesFor(audio).includes(assignTo[audio.id])) assignTo[audio.id] = undefined
+}
+const canAssign = (audio) => !!assignTribe[audio.id] && namesFor(audio).includes(assignTo[audio.id])
 
 // 魚頁目前使用的那一段（主要發音，維持現狀；是否調整見 #174）
 

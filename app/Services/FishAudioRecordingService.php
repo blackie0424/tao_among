@@ -16,6 +16,8 @@ use InvalidArgumentException;
  */
 class FishAudioRecordingService
 {
+    public const TRIBE_NAMES_CHANGED_MESSAGE = '部落名稱已變更，請重新選擇';
+
     public function __construct(
         private readonly StorageServiceInterface $storage,
         private readonly FishNameSplitter $splitter,
@@ -27,14 +29,14 @@ class FishAudioRecordingService
      * 網頁新增必填名稱，由呼叫端驗證後傳入。
      * 主要發音設定維持現狀：新增時指向新檔（是否改變見 #174）。
      */
-    public function create(Fish $fish, ?string $spokenName, string $tribe, string $filename, ?int $durationMs, ?int $recordedBy): FishAudio
+    public function create(Fish $fish, ?string $spokenName, string $tribe, string $filename, ?int $durationMs, ?int $recordedBy, bool $expectsTribeNames = false): FishAudio
     {
         $this->assertTribe($tribe);
 
-        return DB::transaction(function () use ($fish, $spokenName, $tribe, $filename, $durationMs, $recordedBy) {
+        return DB::transaction(function () use ($fish, $spokenName, $tribe, $filename, $durationMs, $recordedBy, $expectsTribeNames) {
             // 先鎖魚、鎖後重讀再驗證：表單或 LINE 暫存的名稱可能已被改掉、刪掉
             $fish = Fish::lockForUpdate()->findOrFail($fish->id);
-            $spokenName = $this->resolveSpokenName($fish, $spokenName, $tribe);
+            $spokenName = $this->resolveSpokenName($fish, $spokenName, $tribe, $expectsTribeNames);
             $audio = FishAudio::create([
                 'fish_id' => $fish->id,
                 'name' => $filename,
@@ -121,8 +123,8 @@ class FishAudioRecordingService
                 return $audio->fresh();
             }
             if ($tribe !== null) {
-                $this->assertTribe($tribe);
-                $audio->update(['locate' => $tribe]);
+                // 帶了部落代表表單是部落名稱模式（名稱要選該部落的），現在已沒有任何部落名稱：過期，要求重新選擇
+                throw new InvalidArgumentException(self::TRIBE_NAMES_CHANGED_MESSAGE);
             }
             $this->assertNameBelongsToFish($fish, $spokenName);
             // 改派到別的拼字時，原本的主要發音標記一併清除（否則新拼字可能出現兩個主要發音）
@@ -225,8 +227,8 @@ class FishAudioRecordingService
      */
     private function setPrimaryByTribeAndName(Fish $fish, FishAudio $audio): FishAudio
     {
-        if ($audio->spoken_name === null || ! in_array($audio->locate, config('fish_options.tribes', []), true)) {
-            throw new InvalidArgumentException('這段錄音還沒有對應的部落與名稱，請先指派');
+        if ($audio->spoken_name === null) {
+            throw new InvalidArgumentException('這段錄音還沒有名稱，請先指派名稱');
         }
         $sameGroupPrimaryIds = FishAudio::where('fish_id', $fish->id)->where('is_primary', true)->where('id', '!=', $audio->id)
             ->get(['id', 'locate', 'spoken_name'])
@@ -269,32 +271,6 @@ class FishAudioRecordingService
     }
 
     /**
-     * LINE 選名稱用：魚有部落名稱時是所有部落名稱（相同文字只列一次，依部落順序），否則是「、」拆出的名稱。
-     *
-     * @return list<string>
-     */
-    public function selectableNames(Fish $fish): array
-    {
-        if (! $this->hasTribeNames($fish)) {
-            return $this->splitter->split($fish->name);
-        }
-        $order = array_flip(config('fish_options.tribes', []));
-        $rows = FishTribeName::where('fish_id', $fish->id)->orderBy('id')->get(['tribe', 'name'])
-            ->sortBy(fn ($row) => $order[$row->tribe] ?? PHP_INT_MAX)->values();
-
-        return array_values(array_unique($rows->pluck('name')->all()));
-    }
-
-    /** @return list<string> 有這個名稱的部落（依設定的部落順序） */
-    public function tribesWithName(Fish $fish, string $name): array
-    {
-        $tribes = FishTribeName::where('fish_id', $fish->id)->get(['tribe', 'name'])
-            ->filter(fn ($row) => $row->name === $name)->pluck('tribe')->all();
-
-        return array_values(array_filter(config('fish_options.tribes', []), fn ($t) => in_array($t, $tribes, true)));
-    }
-
-    /**
      * 管理發音頁的分組。有部落名稱的魚依（部落、名稱）分組，其餘依名稱分組；
      * 沒有對上的錄音歸「未對應」（舊錄音部落為空也在這裡）。
      *
@@ -330,8 +306,12 @@ class FishAudioRecordingService
     }
 
     /** 名稱檢查與補齊（見 create 的說明）；不合法就丟 InvalidArgumentException。 */
-    public function resolveSpokenName(Fish $fish, ?string $spokenName, ?string $tribe = null): ?string
+    public function resolveSpokenName(Fish $fish, ?string $spokenName, ?string $tribe = null, bool $expectsTribeNames = false): ?string
     {
+        // 表單或 LINE 流程開始時這條魚有部落名稱、現在一個都沒有了（最後一筆被刪）：選的名稱已過期，不能退回舊規則默默接受
+        if ($expectsTribeNames && ! $this->hasTribeNames($fish)) {
+            throw new InvalidArgumentException(self::TRIBE_NAMES_CHANGED_MESSAGE);
+        }
         if ($tribe !== null && $this->hasTribeNames($fish)) {
             $names = $this->namesOfTribe($fish, $tribe);
             if ($spokenName === null) {

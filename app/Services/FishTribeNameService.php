@@ -71,6 +71,9 @@ class FishTribeNameService
         return DB::transaction(function () use ($fishId, $nameId, $currentName, $newName) {
             $fish = Fish::lockForUpdate()->findOrFail($fishId);
             $row = $this->lockedRow($fishId, $nameId, $currentName);
+            if ($row->name === $newName) {
+                return $row; // 文字沒有改（含去空白後相同）：不備份、不動錄音
+            }
             $this->assertNotDuplicate($fishId, $row->tribe, $newName, $row->id);
             $this->backup($fish);
             $this->renameRecordings($fishId, $row->tribe, $currentName, $newName);

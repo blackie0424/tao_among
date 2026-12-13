@@ -137,3 +137,58 @@ describe('編輯發音：魚有部落名稱時可同時改部落與名稱', () =
     expect(router.put).toHaveBeenCalledWith('/fish/4/audio/9', { tribe: 'yayo', name: 'Vaheng' }, expect.anything())
   })
 })
+
+describe('名稱與部落單選群組的鍵盤操作（#350 AC 21）', () => {
+  it('方向鍵移動選取並把焦點帶過去，Tab 只停在選中的那一個', async () => {
+    create()
+    await wrapper.get('[data-tribe="yayo"]').trigger('click')
+    const tribes = wrapper.findAll('[data-tribe]')
+    expect(tribes.map((b) => b.attributes('tabindex'))).toEqual(['-1', '-1', '0'])
+
+    await wrapper.get('[data-tribe="yayo"]').trigger('keydown', { key: 'ArrowLeft' })
+    expect(wrapper.get('[data-tribe="imowrod"]').attributes('aria-checked')).toBe('true')
+
+    const names = () => wrapper.findAll('[data-name]')
+    expect(names().map((b) => b.attributes('tabindex'))).toEqual(['0'])
+    await wrapper.get('[data-tribe="yayo"]').trigger('click')
+    expect(names().map((b) => b.attributes('tabindex'))).toEqual(['0', '-1'])
+    await names()[0].trigger('keydown', { key: 'ArrowDown' }) // 還沒選時，往後＝第一個
+    expect(wrapper.get('[data-name="Mavaheng"]').attributes('aria-checked')).toBe('true')
+    await wrapper.get('[data-name="Mavaheng"]').trigger('keydown', { key: 'ArrowDown' })
+    expect(wrapper.get('[data-name="Vaheng"]').attributes('aria-checked')).toBe('true')
+    await wrapper.get('[data-name="Vaheng"]').trigger('keydown', { key: 'ArrowRight' })
+    expect(wrapper.get('[data-name="Mavaheng"]').attributes('aria-checked')).toBe('true') // 繞回第一個
+  })
+})
+
+describe('管理發音頁：改派與未對應的主要發音', () => {
+  const list = (props = {}) =>
+    (wrapper = mount(FishAudioList, {
+      props: { fish: { id: 4, name: 'Rahet' }, tribes: TRIBES, tribeMode: true, tribeNames: TRIBE_NAMES, audioGroups: [], unassignedAudios: [], ...props },
+      global: { stubs },
+    }))
+
+  it('換部落後原本選的名稱不在新部落：名稱被清掉、改派按鈕不能按', async () => {
+    list({ unassignedAudios: [{ id: 7, name: 'x.m4a', locate: null, spoken_name: 'Old', url: 'u' }] })
+    const [tribeSelect, nameSelect] = wrapper.findAll('[data-testid="unassigned"] select')
+    const button = () => wrapper.findAll('[data-testid="unassigned"] button').find((b) => b.text() === '改派')
+
+    await tribeSelect.setValue('yayo')
+    await nameSelect.setValue('Vaheng')
+    expect(button().attributes('disabled')).toBeUndefined()
+
+    await tribeSelect.setValue('imowrod') // imowrod 沒有 Vaheng
+    expect(button().attributes('disabled')).toBeDefined()
+    await button().trigger('click')
+    expect(router.put).not.toHaveBeenCalled()
+  })
+
+  it('未對應的錄音（含部落不明）有名稱就能設為魚頁使用', async () => {
+    list({ unassignedAudios: [{ id: 7, name: 'x.m4a', locate: null, spoken_name: 'Old', url: 'u' }, { id: 8, name: 'y.m4a', locate: 'yayo', spoken_name: null, url: 'u' }] })
+    const buttons = wrapper.findAll('[data-testid="unassigned"] button').filter((b) => b.text() === '設為魚頁使用')
+    expect(buttons).toHaveLength(1) // 沒有名稱的那段不能設
+
+    await buttons[0].trigger('click')
+    expect(router.put).toHaveBeenCalledWith('/fish/4/audio/7/set-base')
+  })
+})

@@ -408,7 +408,7 @@ describe('流程狀態與邊界（#176 AC 8）', function () {
     });
 });
 
-describe('魚有部落名稱時（#350 AC 12）', function () {
+describe('魚有部落名稱時：先選部落，再選該部落的名稱（#350 AC 12）', function () {
     function lineTribeFish(array $names): Fish
     {
         $fish = Fish::factory()->create(['name' => '甲', 'audio_filename' => null]);
@@ -419,47 +419,60 @@ describe('魚有部落名稱時（#350 AC 12）', function () {
         return $fish;
     }
 
-    it('選名稱選單列出所有部落名稱，選完名稱後只列有這個名稱的部落', function () {
-        $fish = lineTribeFish([['yayo', '甲'], ['imowrod', '乙'], ['iratay', '乙']]);
-        $line = new LineAudioFlowDriver;
+    it('一開始先選部落，只列有名稱的部落', function () {
+        $fish = lineTribeFish([['yayo', '甲'], ['imowrod', '乙']]);
 
-        $line->postback("action=start_add_audio&fish_id={$fish->id}");
-        // 依部落順序（imowrod、iratay、yayo）列出名稱，相同文字只列一次
-        expect($line->last())->toContain("1. 乙\n2. 甲");
+        $line = (new LineAudioFlowDriver)->postback("action=start_add_audio&fish_id={$fish->id}");
 
-        $line->postback("action=select_name_for_audio&fish_id={$fish->id}&idx=0");
-
+        expect($line->last())->toContain('部落')->not->toContain('拼字');
         expect(collect($line->buttons())->pluck('data')->all())->toBe([
             "action=select_tribe_for_audio&fish_id={$fish->id}&tribe=imowrod",
-            "action=select_tribe_for_audio&fish_id={$fish->id}&tribe=iratay",
+            "action=select_tribe_for_audio&fish_id={$fish->id}&tribe=yayo",
         ]);
     });
 
-    it('只有一個部落名稱時直接列出該名稱有的部落；錄音存入（部落、名稱）', function () {
-        $fish = lineTribeFish([['yayo', '甲']]);
+    it('部落只有一個名稱：選完部落直接帶入名稱並開始錄音，錄音存入（部落、名稱）', function () {
+        $fish = lineTribeFish([['yayo', '甲'], ['imowrod', '乙']]);
         $line = new LineAudioFlowDriver;
 
-        $line->postback("action=start_add_audio&fish_id={$fish->id}");
-        expect(collect($line->buttons())->pluck('data')->all())->toBe(["action=select_tribe_for_audio&fish_id={$fish->id}&tribe=yayo"]);
+        $line->postback("action=start_add_audio&fish_id={$fish->id}")
+            ->postback("action=select_tribe_for_audio&fish_id={$fish->id}&tribe=yayo");
+        expect($line->last())->toContain('名稱：甲')->toContain('請錄製');
 
-        $line->postback("action=select_tribe_for_audio&fish_id={$fish->id}&tribe=yayo")->audio();
+        $line->audio();
 
         expect(FishAudio::where('fish_id', $fish->id)->firstOrFail()->only(['locate', 'spoken_name']))->toBe(['locate' => 'yayo', 'spoken_name' => '甲']);
     });
 
-    it('選了名稱沒有的部落會被拒絕', function () {
-        $fish = lineTribeFish([['yayo', '甲'], ['imowrod', '乙']]);
+    it('部落有多個名稱：選完部落列出該部落的名稱，選完名稱才錄音', function () {
+        $fish = lineTribeFish([['yayo', '甲'], ['yayo', '丙'], ['imowrod', '乙']]);
         $line = new LineAudioFlowDriver;
-        $line->postback("action=start_add_audio&fish_id={$fish->id}");
-        $index = 1; // 依部落順序：imowrod 的「乙」是第 1 個、yayo 的「甲」是第 2 個
-        $line->postback("action=select_name_for_audio&fish_id={$fish->id}&idx={$index}")
-            ->postback("action=select_tribe_for_audio&fish_id={$fish->id}&tribe=imowrod");
 
-        expect($line->last())->toContain('過期');
+        $line->postback("action=start_add_audio&fish_id={$fish->id}")
+            ->postback("action=select_tribe_for_audio&fish_id={$fish->id}&tribe=yayo");
+        expect($line->last())->toContain("1. 甲\n2. 丙")->not->toContain('乙');
+
+        $line->postback("action=select_name_for_audio&fish_id={$fish->id}&idx=1");
+        expect($line->last())->toContain('名稱：丙')->toContain('請錄製');
+
+        $line->audio();
+
+        expect(FishAudio::where('fish_id', $fish->id)->firstOrFail()->only(['locate', 'spoken_name']))->toBe(['locate' => 'yayo', 'spoken_name' => '丙']);
+    });
+
+    it('選了沒有名稱的部落：被拒絕，不進入錄音', function () {
+        $fish = lineTribeFish([['yayo', '甲']]);
+        $line = new LineAudioFlowDriver;
+
+        $line->postback("action=start_add_audio&fish_id={$fish->id}")
+            ->postback("action=select_tribe_for_audio&fish_id={$fish->id}&tribe=iratay");
+
+        expect($line->last())->toContain('已變更');
+        $line->audio();
         expect(FishAudio::where('fish_id', $fish->id)->count())->toBe(0);
     });
 
-    it('選完之後部落名稱被刪掉或改掉：上傳前被擋下並要求重新選擇，不寫入', function () {
+    it('選完之後部落名稱被改掉：上傳前被擋下並要求重新選擇，不寫入', function () {
         $fish = lineTribeFish([['yayo', '甲']]);
         $line = new LineAudioFlowDriver;
         $line->postback("action=start_add_audio&fish_id={$fish->id}")
@@ -473,7 +486,21 @@ describe('魚有部落名稱時（#350 AC 12）', function () {
         expect($line->uploads)->toBe(0);
     });
 
-    it('上傳期間部落名稱被改掉：交易內重驗失敗，不寫入、剛上傳的檔被清掉', function () {
+    it('最後一筆部落名稱被刪掉（魚名剛好同名）：流程仍視為過期，不退回舊規則接受', function () {
+        $fish = lineTribeFish([['yayo', '甲']]); // fish.name 也是「甲」
+        $line = new LineAudioFlowDriver;
+        $line->postback("action=start_add_audio&fish_id={$fish->id}")
+            ->postback("action=select_tribe_for_audio&fish_id={$fish->id}&tribe=yayo");
+
+        App\Models\FishTribeName::where('fish_id', $fish->id)->delete();
+        $line->audio();
+
+        expect($line->last())->toContain('名稱已變更');
+        expect(FishAudio::where('fish_id', $fish->id)->count())->toBe(0);
+        expect($line->uploads)->toBe(0);
+    });
+
+    it('上傳期間部落名稱被改掉：交易內重驗失敗，不寫入', function () {
         $fish = lineTribeFish([['yayo', '甲']]);
         $line = new LineAudioFlowDriver;
         $line->duringUpload = fn () => App\Models\FishTribeName::where('fish_id', $fish->id)->update(['name' => '改過']);
@@ -483,5 +510,16 @@ describe('魚有部落名稱時（#350 AC 12）', function () {
 
         expect(FishAudio::where('fish_id', $fish->id)->count())->toBe(0);
         expect($line->last())->not->toContain('已成功新增');
+    });
+
+    it('上傳期間最後一筆部落名稱被刪掉：交易內重驗失敗，不寫入', function () {
+        $fish = lineTribeFish([['yayo', '甲']]);
+        $line = new LineAudioFlowDriver;
+        $line->duringUpload = fn () => App\Models\FishTribeName::where('fish_id', $fish->id)->delete();
+        $line->postback("action=start_add_audio&fish_id={$fish->id}")
+            ->postback("action=select_tribe_for_audio&fish_id={$fish->id}&tribe=yayo")
+            ->audio();
+
+        expect(FishAudio::where('fish_id', $fish->id)->count())->toBe(0);
     });
 });

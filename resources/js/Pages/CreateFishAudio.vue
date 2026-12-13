@@ -88,7 +88,7 @@ async function save({ tribe, name, blob, ext, durationMs }) {
     const filename = await uploadPendingAudio(props.fish.id, blob, ext)
     const res = await apiFetch(`/prefix/api/fish/${props.fish.id}/audio/confirm`, {
       method: 'POST',
-      body: JSON.stringify({ filename, spoken_name: props.tribeNames ? name : selectedName.value, tribe, duration_ms: durationMs }),
+      body: JSON.stringify({ filename, spoken_name: props.tribeNames ? name : selectedName.value, tribe, tribe_mode: !!props.tribeNames, duration_ms: durationMs }),
     })
     if (!res.ok) {
       const body = await res.json().catch(() => ({}))
