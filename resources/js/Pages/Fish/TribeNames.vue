@@ -36,7 +36,7 @@
           </template>
           <template v-else>
             <span class="text-elder-body">{{ row.name }}</span>
-            $1 :id="`edit-${row.id}`" $2 ${row.name}（${tribe}）`" @click="startRename(row)">改</button>
+            <button :id="`edit-${row.id}`" type="button" class="min-h-touch-secondary px-3 underline text-brand" :aria-label="`改 ${row.name}（${tribe}）`" @click="startRename(row)">改</button>
             <button type="button" class="min-h-touch-secondary px-3 underline text-red-700" :aria-label="`刪除 ${row.name}（${tribe}）`" @click="remove(row)">刪除</button>
           </template>
         </li>
