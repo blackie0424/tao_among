@@ -66,9 +66,10 @@ class FishTribeNameController extends Controller
         }
     }
 
-    public function restore(int $id, int $backupId): RedirectResponse
+    public function restore(Request $request, int $id, int $backupId): RedirectResponse
     {
-        $this->service->restore($id, $backupId);
+        $data = $request->validate(['preview_token' => 'required|string']);
+        $this->service->restore($id, $backupId, $data['preview_token']);
 
         return back()->with('success', '已還原');
     }

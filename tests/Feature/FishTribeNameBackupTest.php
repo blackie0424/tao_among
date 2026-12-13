@@ -14,6 +14,11 @@ function legacyEditor(): User
     return User::factory()->lineEditor()->create();
 }
 
+function previewTokenOf($test, Fish $fish, FishNameBackup $backup): string
+{
+    return $test->getJson("/fish/{$fish->id}/tribe-names/backups/{$backup->id}/preview")->json('token');
+}
+
 function namesOf(Fish $fish): array
 {
     return FishTribeName::where('fish_id', $fish->id)->orderBy('tribe')->orderBy('name')->get(['tribe', 'name'])
@@ -131,7 +136,9 @@ it('restores to the state before a backup in one transaction and keeps recording
     $this->put("/fish/{$fish->id}/name", ['name' => 'Aa、Bb、Dd']);
     $backup = FishNameBackup::where('fish_id', $fish->id)->orderBy('id')->first();
 
-    $this->post("/fish/{$fish->id}/tribe-names/backups/{$backup->id}/restore")->assertSessionHasNoErrors();
+    $token = previewTokenOf($this, $fish, $backup);
+
+    $this->post("/fish/{$fish->id}/tribe-names/backups/{$backup->id}/restore", ['preview_token' => $token])->assertSessionHasNoErrors();
 
     expect($fish->fresh()->name)->toBe('Aa、Bb');
     expect(namesOf($fish))->toBe([['yayo', 'Bb']]);
@@ -148,11 +155,12 @@ it('previews the added, removed and changed names before restoring', function ()
 
     $this->getJson("/fish/{$fish->id}/tribe-names/backups/{$backup->id}/preview")
         ->assertOk()
-        ->assertExactJson([
+        ->assertJson([
             'fish_name' => ['from' => 'Bb', 'to' => 'Aa'],
             'add' => [],
             'remove' => [['tribe' => 'iratay', 'name' => 'New']],
-        ]);
+        ])
+        ->assertJsonStructure(['token']);
 });
 
 it('leaves everything unchanged when a restore fails midway', function () {
@@ -163,7 +171,7 @@ it('leaves everything unchanged when a restore fails midway', function () {
     $backup = FishNameBackup::where('fish_id', $fish->id)->orderBy('id')->first();
     $backup->update(['tribe_names' => [['tribe' => 'yayo', 'name' => 'Ok'], ['tribe' => 'bad-tribe', 'name' => 'X']]]);
 
-    $this->post("/fish/{$fish->id}/tribe-names/backups/{$backup->id}/restore")->assertSessionHasErrors();
+    $this->post("/fish/{$fish->id}/tribe-names/backups/{$backup->id}/restore", ['preview_token' => 'x'])->assertSessionHasErrors();
 
     expect($fish->fresh()->name)->toBe('Bb');
     expect(namesOf($fish))->toBe([['yayo', 'Old']]);
@@ -176,7 +184,7 @@ it('refuses to restore a backup of another fish', function () {
     $this->post("/fish/{$other->id}/tribe-names", ['tribe' => 'yayo', 'name' => 'X']);
     $backup = FishNameBackup::where('fish_id', $other->id)->first();
 
-    $this->post("/fish/{$fish->id}/tribe-names/backups/{$backup->id}/restore")->assertSessionHasErrors();
+    $this->post("/fish/{$fish->id}/tribe-names/backups/{$backup->id}/restore", ['preview_token' => 'x'])->assertSessionHasErrors();
     $this->getJson("/fish/{$fish->id}/tribe-names/backups/{$backup->id}/preview")->assertStatus(422);
 
     expect($fish->fresh()->name)->toBe('Aa');
@@ -216,4 +224,80 @@ it('does not change tribe names or recordings when the main name changes', funct
 
     expect($fish->fresh()->name)->toBe('Zz');
     expect(namesOf($fish))->toBe([['yayo', 'Aa']]);
+});
+
+it('refuses to restore without a preview token', function () {
+    $fish = Fish::factory()->create(['name' => 'Aa']);
+    $this->actingAs(legacyEditor());
+    $this->post("/fish/{$fish->id}/tribe-names", ['tribe' => 'yayo', 'name' => 'Old']);
+    $backup = FishNameBackup::where('fish_id', $fish->id)->first();
+
+    $this->post("/fish/{$fish->id}/tribe-names/backups/{$backup->id}/restore")->assertSessionHasErrors('preview_token');
+
+    expect(namesOf($fish))->toBe([['yayo', 'Old']]);
+});
+
+it('asks for a new preview when data changed after the user previewed', function () {
+    $fish = Fish::factory()->create(['name' => 'Aa']);
+    $this->actingAs(legacyEditor());
+    $this->post("/fish/{$fish->id}/tribe-names", ['tribe' => 'yayo', 'name' => 'Old']);
+    $backup = FishNameBackup::where('fish_id', $fish->id)->first();
+    $token = previewTokenOf($this, $fish, $backup);
+
+    // 預覽之後，另一個人又新增了一個名稱
+    $this->post("/fish/{$fish->id}/tribe-names", ['tribe' => 'iratay', 'name' => 'Late']);
+
+    $this->post("/fish/{$fish->id}/tribe-names/backups/{$backup->id}/restore", ['preview_token' => $token])
+        ->assertSessionHasErrors(['backup' => '資料在你預覽後有變動，請重新預覽再確認']);
+
+    expect(namesOf($fish))->toBe([['iratay', 'Late'], ['yayo', 'Old']]);
+});
+
+it('shows an error when the backup was pushed out by newer backups', function () {
+    $fish = Fish::factory()->create(['name' => 'Aa']);
+    $this->actingAs(legacyEditor());
+    $this->post("/fish/{$fish->id}/tribe-names", ['tribe' => 'yayo', 'name' => 'A0']);
+    $backup = FishNameBackup::where('fish_id', $fish->id)->first();
+    $token = previewTokenOf($this, $fish, $backup);
+    foreach (['A1', 'A2', 'A3', 'A4', 'A5'] as $name) {
+        $this->post("/fish/{$fish->id}/tribe-names", ['tribe' => 'yayo', 'name' => $name]);
+    }
+
+    $this->post("/fish/{$fish->id}/tribe-names/backups/{$backup->id}/restore", ['preview_token' => $token])
+        ->assertSessionHasErrors(['backup' => '找不到這份備份（可能已被新的備份擠掉）']);
+
+    expect(namesOf($fish))->toHaveCount(6);
+});
+
+it('rolls back fish.name, tribe names and backups when a restore fails after writing', function () {
+    $fish = Fish::factory()->create(['name' => 'Aa']);
+    $this->actingAs(legacyEditor());
+    $this->post("/fish/{$fish->id}/tribe-names", ['tribe' => 'yayo', 'name' => 'Old']);
+    $this->put("/fish/{$fish->id}/name", ['name' => 'Bb']);
+    $backup = FishNameBackup::where('fish_id', $fish->id)->orderBy('id')->first();
+    // 第一筆能寫入，第二筆名稱是 null 會讓資料庫拒絕：失敗發生在已經寫入之後
+    $backup->update(['tribe_names' => [['tribe' => 'imowrod', 'name' => 'Written'], ['tribe' => 'yayo', 'name' => null]]]);
+    $token = previewTokenOf($this, $fish, $backup);
+    $backupsBefore = FishNameBackup::where('fish_id', $fish->id)->pluck('id')->all();
+
+    $this->post("/fish/{$fish->id}/tribe-names/backups/{$backup->id}/restore", ['preview_token' => $token])
+        ->assertSessionHasErrors(['backup' => '還原失敗，資料沒有任何改動']);
+
+    expect($fish->fresh()->name)->toBe('Bb');
+    expect(namesOf($fish))->toBe([['yayo', 'Old']]);
+    expect(FishNameBackup::where('fish_id', $fish->id)->pluck('id')->all())->toBe($backupsBefore);
+});
+
+it('keeps names that differ only by case apart when classifying and unclassifying', function () {
+    $fish = Fish::factory()->create(['name' => 'Aa、Bb']);
+    FishTribeName::create(['fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => 'bb']);
+    $this->actingAs(legacyEditor());
+
+    // 勾選同部落：不能把已有的小寫 bb 當成 Bb 而略過新增
+    $this->post("/fish/{$fish->id}/tribe-names/classify", ['name' => 'Bb', 'tribes' => ['yayo']])->assertSessionHasNoErrors();
+    expect(namesOf($fish))->toBe([['yayo', 'Bb'], ['yayo', 'bb']]);
+
+    // 取消勾選：只能刪掉 Bb，小寫 bb 要留著
+    $this->post("/fish/{$fish->id}/tribe-names/classify", ['name' => 'Bb', 'tribes' => []])->assertSessionHasNoErrors();
+    expect(namesOf($fish))->toBe([['yayo', 'bb']]);
 });

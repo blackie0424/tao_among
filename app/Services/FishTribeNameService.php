@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Models\Fish;
 use App\Models\FishNameBackup;
 use App\Models\FishTribeName;
+use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -115,7 +116,8 @@ class FishTribeNameService
             if (! in_array($name, array_slice($this->splitter->split((string) $fish->name), 1), true)) {
                 throw ValidationException::withMessages(['name' => self::GONE_MESSAGE]);
             }
-            $existing = FishTribeName::where('fish_id', $fishId)->where('name', $name)->lockForUpdate()->get();
+            // 大小寫不同視為不同名稱：取出這條魚的部落名稱後在 PHP 以完整字串比對（MySQL 的字串比對可能不分大小寫）
+            $existing = FishTribeName::where('fish_id', $fishId)->lockForUpdate()->get()->filter(fn ($r) => $r->name === $name)->values();
             $this->backup($fish);
 
             foreach ($existing->filter(fn ($r) => ! in_array($r->tribe, $tribes, true)) as $row) {
@@ -149,13 +151,22 @@ class FishTribeNameService
         $fish = Fish::findOrFail($fishId);
         $backup = $this->backupOf($fishId, $backupId);
 
-        return $this->diff($fish, $backup, FishTribeName::where('fish_id', $fishId)->get(['tribe', 'name'])->map->only(['tribe', 'name'])->all());
+        return $this->previewOf($fish, $backup, $this->currentRows($fishId));
     }
 
     /** 還原：一個交易內把 fish.name 與部落名稱換成備份的內容（不動錄音）；還原前先備份目前狀態，之後還能退回 */
-    public function restore(int $fishId, int $backupId): void
+    public function restore(int $fishId, int $backupId, string $previewToken): void
     {
-        DB::transaction(function () use ($fishId, $backupId) {
+        try {
+            $this->restoreInTransaction($fishId, $backupId, $previewToken);
+        } catch (QueryException) {
+            throw ValidationException::withMessages(['backup' => '還原失敗，資料沒有任何改動']);
+        }
+    }
+
+    private function restoreInTransaction(int $fishId, int $backupId, string $previewToken): void
+    {
+        DB::transaction(function () use ($fishId, $backupId, $previewToken) {
             $fish = Fish::lockForUpdate()->findOrFail($fishId);
             $backup = $this->backupOf($fishId, $backupId);
             $snapshot = $backup->tribe_names;
@@ -163,6 +174,10 @@ class FishTribeNameService
                 $this->assertTribe((string) ($item['tribe'] ?? ''));
             }
             $current = FishTribeName::where('fish_id', $fishId)->lockForUpdate()->get();
+            // 鎖後重算差異：和使用者確認時看到的預覽不同（有人在預覽後改了資料），就要求重新預覽
+            if (! hash_equals($this->previewOf($fish, $backup, $this->currentRows($fishId))['token'], $previewToken)) {
+                throw ValidationException::withMessages(['backup' => '資料在你預覽後有變動，請重新預覽再確認']);
+            }
             $this->backup($fish);
 
             $keep = [];
@@ -203,6 +218,20 @@ class FishTribeNameService
         }
 
         return $backup;
+    }
+
+    /** 目前的部落名稱（依編號排序，預覽與還原算出同一份差異） */
+    private function currentRows(int $fishId): array
+    {
+        return FishTribeName::where('fish_id', $fishId)->orderBy('id')->get(['tribe', 'name'])->map->only(['tribe', 'name'])->all();
+    }
+
+    /** 差異加上 token：token 綁定備份與差異內容，還原時用來確認使用者看到的就是現在要覆寫的 */
+    private function previewOf(Fish $fish, FishNameBackup $backup, array $current): array
+    {
+        $diff = $this->diff($fish, $backup, $current);
+
+        return $diff + ['token' => hash('sha256', json_encode([$backup->id, $diff]))];
     }
 
     private function diff(Fish $fish, FishNameBackup $backup, array $current): array

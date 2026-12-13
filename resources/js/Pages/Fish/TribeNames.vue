@@ -93,11 +93,12 @@
       </ul>
     </section>
 
-    <div v-if="preview" class="fixed inset-0 bg-black/40 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="restore-title" data-testid="restore-dialog" @keydown.esc="closePreview">
+    <div v-if="preview" ref="dialogRoot" class="fixed inset-0 bg-black/40 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="restore-title" data-testid="restore-dialog" @keydown.esc="closePreview" @keydown.tab="trapTab">
       <div class="bg-white rounded-lg p-4 max-w-lg w-full">
         <h2 id="restore-title" ref="dialogTitle" tabindex="-1" class="text-elder-body font-bold mb-2">確認還原到 {{ preview.backup.created_at }} 之前</h2>
+        <p v-if="preview.loading" role="status">讀取差異中…</p>
         <p v-if="preview.error" role="alert" class="text-red-700">{{ preview.error }}</p>
-        <template v-else>
+        <template v-if="!preview.loading && !preview.error">
           <p v-if="!preview.fish_name && !preview.add.length && !preview.remove.length">目前狀態與這份備份相同，沒有要改的。</p>
           <p v-if="preview.fish_name">魚名：「{{ preview.fish_name.from }}」→「{{ preview.fish_name.to }}」</p>
           <ul v-if="preview.add.length" class="mb-1">
@@ -108,7 +109,7 @@
           </ul>
         </template>
         <div class="flex gap-2 mt-3">
-          <button v-if="!preview.error" type="button" class="min-h-touch-secondary px-3 rounded bg-brand text-white" @click="confirmRestore">確認還原</button>
+          <button v-if="preview.token" type="button" class="min-h-touch-secondary px-3 rounded bg-brand text-white" @click="confirmRestore">確認還原</button>
           <button type="button" class="min-h-touch-secondary px-3 underline" @click="closePreview">取消</button>
         </div>
       </div>
@@ -134,6 +135,7 @@ const tribeKeys = Object.keys(props.tribes)
 const selected = reactive(Object.fromEntries(props.legacyNames.map((l) => [l.name, [...l.tribes]])))
 const preview = ref(null)
 const dialogTitle = ref(null)
+const dialogRoot = ref(null)
 let opener = null
 const newNames = reactive({})
 const editingId = ref(null)
@@ -180,27 +182,56 @@ function classify(item) {
   router.post(`${base}/classify`, { name: item.name, tribes: selected[item.name] ?? [] }, opts)
 }
 
+let previewSeq = 0
+
 async function openPreview(backup, event) {
   opener = event?.currentTarget ?? null
-  preview.value = { backup, fish_name: null, add: [], remove: [], error: null }
+  const seq = ++previewSeq
+  preview.value = { backup, loading: true, token: null, fish_name: null, add: [], remove: [], error: null }
+  nextTick(() => dialogTitle.value?.focus())
   try {
     const res = await fetch(`${base}/backups/${backup.id}/preview`, { headers: { Accept: 'application/json' } })
     const data = await res.json()
-    preview.value = res.ok ? { ...preview.value, ...data } : { ...preview.value, error: data.message || '讀不到這份備份' }
+    if (seq !== previewSeq || !preview.value) return // 已關閉或換成別份備份：舊回應不套用
+    preview.value = res.ok
+      ? { ...preview.value, ...data, loading: false }
+      : { ...preview.value, loading: false, error: data.message || '讀不到這份備份' }
   } catch (e) {
-    preview.value = { ...preview.value, error: '讀不到這份備份' }
+    if (seq !== previewSeq || !preview.value) return
+    preview.value = { ...preview.value, loading: false, error: '讀不到這份備份' }
   }
-  await nextTick()
-  dialogTitle.value?.focus()
 }
 
 function closePreview() {
+  previewSeq++
   preview.value = null
   nextTick(() => opener?.focus())
 }
 
 function confirmRestore() {
-  router.post(`${base}/backups/${preview.value.backup.id}/restore`, {}, { ...opts, onSuccess: closePreview })
+  if (!preview.value?.token) return
+  router.post(`${base}/backups/${preview.value.backup.id}/restore`, { preview_token: preview.value.token }, {
+    ...opts,
+    onSuccess: closePreview,
+    onError: (errs) => {
+      preview.value = { ...preview.value, token: null, error: errs.backup || errs.preview_token || '還原失敗，資料沒有任何改動' }
+    },
+  })
+}
+
+function trapTab(event) {
+  const items = [...dialogRoot.value.querySelectorAll('button, [href], input, [tabindex="-1"]')].filter((el) => !el.disabled)
+  if (!items.length) return
+  const first = items[0]
+  const last = items[items.length - 1]
+  const active = document.activeElement
+  if (event.shiftKey && (active === first || !dialogRoot.value.contains(active))) {
+    event.preventDefault()
+    last.focus()
+  } else if (!event.shiftKey && (active === last || !dialogRoot.value.contains(active))) {
+    event.preventDefault()
+    first.focus()
+  }
 }
 
 function remove(row) {

@@ -45,7 +45,7 @@ describe('TribeNames 歸類與還原', () => {
   it('還原前先列出差異並要求確認，確認才送出', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({
       ok: true,
-      json: async () => ({ fish_name: { from: 'X', to: 'Aa、Bb' }, add: [{ tribe: 'yayo', name: 'Bb' }], remove: [{ tribe: 'iratay', name: 'Cc' }] }),
+      json: async () => ({ token: 'tok-1', fish_name: { from: 'X', to: 'Aa、Bb' }, add: [{ tribe: 'yayo', name: 'Bb' }], remove: [{ tribe: 'iratay', name: 'Cc' }] }),
     })))
     const wrapper = mount(TribeNames, { props: baseProps, attachTo: document.body })
     await wrapper.get('[data-testid="backups"] button').trigger('click')
@@ -60,7 +60,62 @@ describe('TribeNames 歸類與還原', () => {
 
     const confirm = dialog.findAll('button').find((b) => b.text() === '確認還原')
     await confirm.trigger('click')
-    expect(mockRouter.post).toHaveBeenCalledWith('/fish/7/tribe-names/backups/3/restore', {}, expect.anything())
+    expect(mockRouter.post).toHaveBeenCalledWith('/fish/7/tribe-names/backups/3/restore', { preview_token: 'tok-1' }, expect.anything())
+    wrapper.unmount()
+  })
+
+  it('預覽回來前沒有確認鈕，不能直接還原', async () => {
+    let resolve
+    vi.stubGlobal('fetch', vi.fn(() => new Promise((r) => { resolve = r })))
+    const wrapper = mount(TribeNames, { props: baseProps, attachTo: document.body })
+    await wrapper.get('[data-testid="backups"] button').trigger('click')
+    const dialog = wrapper.get('[data-testid="restore-dialog"]')
+    expect(dialog.text()).toContain('讀取差異中')
+    expect(dialog.findAll('button').map((b) => b.text())).not.toContain('確認還原')
+    expect(dialog.text()).not.toContain('沒有要改')
+    resolve({ ok: true, json: async () => ({ token: 't', fish_name: null, add: [], remove: [] }) })
+    await flushPromises()
+    expect(dialog.findAll('button').map((b) => b.text())).toContain('確認還原')
+    wrapper.unmount()
+  })
+
+  it('關閉後才回來的舊預覽不會重新打開視窗', async () => {
+    let resolve
+    vi.stubGlobal('fetch', vi.fn(() => new Promise((r) => { resolve = r })))
+    const wrapper = mount(TribeNames, { props: baseProps, attachTo: document.body })
+    await wrapper.get('[data-testid="backups"] button').trigger('click')
+    await wrapper.get('[data-testid="restore-dialog"]').trigger('keydown.esc')
+    resolve({ ok: true, json: async () => ({ token: 't', fish_name: null, add: [], remove: [] }) })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="restore-dialog"]').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
+  it('還原失敗時在視窗內顯示錯誤，並收掉確認鈕', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ token: 't', fish_name: null, add: [], remove: [{ tribe: 'yayo', name: 'Z' }] }) })))
+    mockRouter.post.mockImplementation((url, data, o) => o.onError?.({ backup: '資料在你預覽後有變動，請重新預覽再確認' }))
+    const wrapper = mount(TribeNames, { props: baseProps, attachTo: document.body })
+    await wrapper.get('[data-testid="backups"] button').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('[data-testid="restore-dialog"] button').find((b) => b.text() === '確認還原').trigger('click')
+    const dialog = wrapper.get('[data-testid="restore-dialog"]')
+    expect(dialog.get('[role="alert"]').text()).toBe('資料在你預覽後有變動，請重新預覽再確認')
+    expect(dialog.findAll('button').map((b) => b.text())).not.toContain('確認還原')
+    mockRouter.post.mockReset()
+    wrapper.unmount()
+  })
+
+  it('Tab 在視窗內循環，不會跑到遮罩後面', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ token: 't', fish_name: null, add: [], remove: [] }) })))
+    const wrapper = mount(TribeNames, { props: baseProps, attachTo: document.body })
+    await wrapper.get('[data-testid="backups"] button').trigger('click')
+    await flushPromises()
+    const buttons = wrapper.findAll('[data-testid="restore-dialog"] button')
+    buttons[buttons.length - 1].element.focus()
+    await wrapper.get('[data-testid="restore-dialog"]').trigger('keydown', { key: 'Tab' })
+    expect(document.activeElement).toBe(wrapper.get('#restore-title').element)
+    await wrapper.get('[data-testid="restore-dialog"]').trigger('keydown', { key: 'Tab', shiftKey: true })
+    expect(document.activeElement).toBe(buttons[buttons.length - 1].element)
     wrapper.unmount()
   })
 })
