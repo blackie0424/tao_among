@@ -109,8 +109,8 @@
           </ul>
         </template>
         <div class="flex gap-2 mt-3">
-          <button v-if="preview.token" type="button" class="min-h-touch-secondary px-3 rounded bg-brand text-white" @click="confirmRestore">確認還原</button>
-          <button type="button" class="min-h-touch-secondary px-3 underline" @click="closePreview">取消</button>
+          <button v-if="preview.token" type="button" class="min-h-touch-secondary px-3 rounded bg-brand text-white disabled:opacity-50" :disabled="restoring" @click="confirmRestore">{{ restoring ? '還原中…' : '確認還原' }}</button>
+          <button type="button" class="min-h-touch-secondary px-3 underline disabled:opacity-50" :disabled="restoring" @click="closePreview">取消</button>
         </div>
       </div>
     </div>
@@ -136,6 +136,7 @@ const selected = reactive(Object.fromEntries(props.legacyNames.map((l) => [l.nam
 const preview = ref(null)
 const dialogTitle = ref(null)
 const dialogRoot = ref(null)
+const restoring = ref(false)
 let opener = null
 const newNames = reactive({})
 const editingId = ref(null)
@@ -203,19 +204,28 @@ async function openPreview(backup, event) {
 }
 
 function closePreview() {
+  if (restoring.value) return // 還原送出中不能關，才看得到成功或失敗
   previewSeq++
   preview.value = null
   nextTick(() => opener?.focus())
 }
 
 function confirmRestore() {
-  if (!preview.value?.token) return
+  if (!preview.value?.token || restoring.value) return
+  const seq = previewSeq
+  restoring.value = true
   router.post(`${base}/backups/${preview.value.backup.id}/restore`, { preview_token: preview.value.token }, {
     ...opts,
-    onSuccess: closePreview,
+    onSuccess: () => {
+      restoring.value = false
+      closePreview()
+    },
     onError: (errs) => {
+      // 送出期間視窗不能關，所以回來時視窗還在；仍檢查歸屬，避免舊回呼動到新開的預覽
+      if (seq !== previewSeq || !preview.value) return
       preview.value = { ...preview.value, token: null, error: errs.backup || errs.preview_token || '還原失敗，資料沒有任何改動' }
     },
+    onFinish: () => { restoring.value = false },
   })
 }
 

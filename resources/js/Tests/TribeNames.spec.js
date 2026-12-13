@@ -105,6 +105,51 @@ describe('TribeNames 歸類與還原', () => {
     wrapper.unmount()
   })
 
+  it('還原送出期間不能關視窗，失敗回來時才看得到錯誤', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ token: 't', fish_name: null, add: [], remove: [] }) })))
+    let callbacks
+    mockRouter.post.mockImplementation((url, data, o) => { callbacks = o })
+    const wrapper = mount(TribeNames, { props: baseProps, attachTo: document.body })
+    await wrapper.get('[data-testid="backups"] button').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('[data-testid="restore-dialog"] button').find((b) => b.text() === '確認還原').trigger('click')
+
+    await wrapper.get('[data-testid="restore-dialog"]').trigger('keydown.esc')
+    const cancel = wrapper.findAll('[data-testid="restore-dialog"] button').find((b) => b.text() === '取消')
+    expect(cancel.attributes('disabled')).toBeDefined()
+    expect(wrapper.find('[data-testid="restore-dialog"]').exists()).toBe(true)
+
+    callbacks.onError({ backup: '還原失敗，資料沒有任何改動' })
+    callbacks.onFinish()
+    await flushPromises()
+    expect(wrapper.get('[data-testid="restore-dialog"] [role="alert"]').text()).toBe('還原失敗，資料沒有任何改動')
+    mockRouter.post.mockReset()
+    wrapper.unmount()
+  })
+
+  it('舊的還原回呼不會動到後來新開的預覽', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ token: 't', fish_name: null, add: [], remove: [] }) })))
+    let callbacks
+    mockRouter.post.mockImplementation((url, data, o) => { callbacks = o })
+    const wrapper = mount(TribeNames, { props: baseProps, attachTo: document.body })
+    await wrapper.get('[data-testid="backups"] button').trigger('click')
+    await flushPromises()
+    await wrapper.findAll('[data-testid="restore-dialog"] button').find((b) => b.text() === '確認還原').trigger('click')
+    callbacks.onFinish() // 請求結束（未成功也未報錯），視窗解鎖後關閉再重開
+    await flushPromises()
+    await wrapper.get('[data-testid="restore-dialog"]').trigger('keydown.esc')
+    await wrapper.get('[data-testid="backups"] button').trigger('click')
+    await flushPromises()
+
+    callbacks.onError({ backup: '舊的錯誤' })
+    await flushPromises()
+    const dialog = wrapper.get('[data-testid="restore-dialog"]')
+    expect(dialog.text()).not.toContain('舊的錯誤')
+    expect(dialog.findAll('button').map((b) => b.text())).toContain('確認還原')
+    mockRouter.post.mockReset()
+    wrapper.unmount()
+  })
+
   it('Tab 在視窗內循環，不會跑到遮罩後面', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => ({ ok: true, json: async () => ({ token: 't', fish_name: null, add: [], remove: [] }) })))
     const wrapper = mount(TribeNames, { props: baseProps, attachTo: document.body })
