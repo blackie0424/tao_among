@@ -13,6 +13,7 @@ use App\Models\FishTribeResponse;
 use App\Services\AudioVisibilityService;
 use App\Services\CaptureRecordBatchService;
 use App\Services\FishGroupBrowseService;
+use App\Services\FishTribeNameService;
 use App\Services\LocationVisibilityService;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -25,6 +26,7 @@ class FishController extends Controller
     private const PUBLIC_ITEM_FIELDS = [
         'id',
         'name',
+        'names',
         'image_url',
         'display_image_url',
         'display_image_position',
@@ -76,6 +78,8 @@ class FishController extends Controller
     {
         $details = $this->fishService->getFishDetails((int) $id, includeSessionNotes: true);
         $details['tribes'] = config('fish_options.tribes');
+        // 魚頁的名稱（主要名稱＋舊名稱＋部落名稱，每個附所屬部落）；部落標籤由 AudioVisibilityService 依角色拿掉
+        $details['fish']->setAttribute('names', app(FishTribeNameService::class)->displayNames($details['fish']));
         $details = $this->audioVisibilityService->filter($details, $request->user());
         $details = $this->locationVisibilityService->filter($details, $request->user());
         $details['responses'] = [
@@ -281,9 +285,9 @@ class FishController extends Controller
         Log::info('Headers: ', $request->headers->all());
         Log::info('========================');
 
-        $fish = Fish::findOrFail($id);
+        Fish::findOrFail($id);
         $request->validate(['name' => 'required|string|max:255']);
-        $fish->update(['name' => $request->name]);
+        $fish = app(\App\Services\FishTribeNameService::class)->updateMainName((int) $id, $request->name);
 
         Log::info('魚類名稱已更新: '.$fish->name);
 

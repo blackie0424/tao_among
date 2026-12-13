@@ -20,6 +20,8 @@ class LineAudioFlowState
 
     public const MESSAGE_NAME_CHANGED = '❌ 名稱已變更，請重新操作。';
 
+    private const MODE_TRIBE = 'tribe';
+
     private const TTL_MINUTES = 5;
 
     /**
@@ -34,6 +36,32 @@ class LineAudioFlowState
         } else {
             $this->put($userId, 'audio_name', $names[0]);
         }
+    }
+
+    /**
+     * 魚有部落名稱時的新流程：先選部落，再從該部落的名稱選。只綁定魚並記下「部落名稱模式」，
+     * 之後提交時若這條魚已經沒有部落名稱，就知道使用者選的名稱已過期。
+     */
+    public function beginByTribe(string $userId, int $fishId): void
+    {
+        $this->put($userId, 'audio_fish', $fishId);
+        $this->put($userId, 'audio_mode', self::MODE_TRIBE);
+    }
+
+    public function isByTribe(string $userId): bool
+    {
+        return Cache::get($this->key($userId, 'audio_mode')) === self::MODE_TRIBE;
+    }
+
+    /** 部落名稱模式：選好部落後，該部落有多個名稱要使用者選；只有一個名稱就直接帶入。 */
+    public function offerChoices(string $userId, array $names): void
+    {
+        $this->put($userId, 'audio_choices', array_values($names));
+    }
+
+    public function bindName(string $userId, string $name): void
+    {
+        $this->put($userId, 'audio_name', $name);
     }
 
     /** 這個按鈕所帶的魚編號是否就是目前流程的魚。 */
@@ -82,7 +110,7 @@ class LineAudioFlowState
     /** 流程往下走一步時延長期限（只延長還在的暫存）。 */
     public function touch(string $userId): void
     {
-        foreach (['audio_fish', 'audio_choices', 'audio_name'] as $name) {
+        foreach (['audio_fish', 'audio_choices', 'audio_name', 'audio_mode'] as $name) {
             $value = Cache::get($this->key($userId, $name));
             if ($value !== null) {
                 $this->put($userId, $name, $value);
@@ -92,7 +120,7 @@ class LineAudioFlowState
 
     public function clear(string $userId): void
     {
-        foreach (['audio_fish', 'audio_choices', 'audio_name', 'audio_tribe', 'adding_audio', 'pending_audio_fish'] as $name) {
+        foreach (['audio_fish', 'audio_choices', 'audio_name', 'audio_mode', 'audio_tribe', 'adding_audio', 'pending_audio_fish'] as $name) {
             Cache::forget($this->key($userId, $name));
         }
     }

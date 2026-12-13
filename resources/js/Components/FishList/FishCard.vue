@@ -5,7 +5,7 @@
     :imageUrl="fish.display_image_url || fish.image_url"
     :title="displayName"
     imageAlt=""
-    :hasOtherNames="hasOtherNames"
+    :otherNames="otherNames"
     :imageStyle="displayImgStyle"
     :audioUrl="hasAudioAccess ? fish.audio_url : null"
     :index="index"
@@ -45,10 +45,11 @@ const displayImgStyle = computed(() =>
 )
 
 const UNNAMED_FISH = '未命名'
-// 清單只顯示第一個名稱；還有其他名稱時，ItemCard 在後面接「…」
-const names = computed(() => splitFishName(props.fish.name))
+// 清單顯示這條魚的所有名稱：後端組好的 names（主要名稱＋其他名稱＋部落名稱，與魚頁同一個函式）；
+// 沒有（舊快取）就用魚名拆出的名稱。第一個是主要名稱，其餘各一行。
+const names = computed(() => (Array.isArray(props.fish.names) ? props.fish.names : splitFishName(props.fish.name)))
 const displayName = computed(() => names.value[0] ?? UNNAMED_FISH)
-const hasOtherNames = computed(() => names.value.length > 1)
+const otherNames = computed(() => names.value.slice(1))
 
 const hasAudioAccess = computed(() => canAccessAudio(usePage().props.auth?.user?.role))
 </script>

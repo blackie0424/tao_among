@@ -26,7 +26,12 @@
               data-testid="basic-management-actions"
               class="flex flex-wrap items-start gap-6 mb-4"
             >
-              <TabEditActions :items="[{ label: '編輯名稱', href: `/fish/${fish.id}/edit` }]" />
+              <TabEditActions
+                :items="[
+                  { label: '編輯名稱', href: `/fish/${fish.id}/edit` },
+                  { label: '部落名稱', href: `/fish/${fish.id}/tribe-names` },
+                ]"
+              />
               <div aria-label="魚類刪除與合併" class="flex flex-wrap gap-3">
                 <Link
                   :href="`/fish/${fish.id}/merge`"

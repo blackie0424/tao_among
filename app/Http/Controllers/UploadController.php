@@ -515,10 +515,12 @@ class UploadController extends Controller
             'spoken_name' => ['required', 'string'],
             'tribe' => ['required', Rule::in(config('fish_options.tribes', []))],
             'duration_ms' => ['required', 'integer', 'min:1', 'max:'.FishAudio::MAX_DURATION_MS],
+            // 表單開啟時這條魚有部落名稱（名稱是從該部落選的）；提交時已經沒有就視為過期
+            'tribe_mode' => ['sometimes', 'boolean'],
         ]);
 
         try {
-            $audio = $confirmService->confirm($fish, $request->user()->id, $data['filename'], $data['spoken_name'], $data['tribe'], $data['duration_ms']);
+            $audio = $confirmService->confirm($fish, $request->user()->id, $data['filename'], $data['spoken_name'], $data['tribe'], $data['duration_ms'], (bool) ($data['tribe_mode'] ?? false));
         } catch (InvalidArgumentException $e) {
             throw ValidationException::withMessages(['spoken_name' => $e->getMessage()]);
         }

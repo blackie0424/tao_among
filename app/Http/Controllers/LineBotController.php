@@ -917,7 +917,7 @@ class LineBotController extends Controller
     }
 
     /** 新增發音前的檢查，有問題回傳要給使用者的訊息，沒問題回傳 null。 */
-    protected function audioPrecheckError(int $fishId, ?string $tribe, ?string $spokenName): ?string
+    protected function audioPrecheckError(int $fishId, ?string $tribe, ?string $spokenName, bool $byTribe = false): ?string
     {
         if (! $tribe || ! in_array($tribe, config('fish_options.tribes', []), true)) {
             return '❌ 部落資料無效，請重新操作。';
@@ -926,6 +926,17 @@ class LineBotController extends Controller
         if (! $fish) {
             return null;
         }
+        $recordings = app(FishAudioRecordingService::class);
+        if ($byTribe || $recordings->hasTribeNames($fish)) {
+            // 先選部落的流程：（部落、名稱）必須還是這條魚的部落名稱（選完之後可能被改掉、刪掉，連最後一筆都刪掉也算過期）
+            $tribeNames = $recordings->namesOfTribe($fish, (string) $tribe);
+            if (! $byTribe || $tribeNames === [] || ($spokenName !== null && ! in_array($spokenName, $tribeNames, true))) {
+                return LineAudioFlowState::MESSAGE_NAME_CHANGED;
+            }
+
+            return $spokenName === null && count($tribeNames) > 1 ? LineAudioFlowState::MESSAGE_EXPIRED : null;
+        }
+
         $names = app(FishNameSplitter::class)->split($fish->name);
         if ($names === []) {
             return '❌ 這隻魚還沒有名稱，請先到網站編輯名稱再新增發音。';
@@ -956,7 +967,8 @@ class LineBotController extends Controller
             // 上傳前先檢查：部落要是可選的部落；魚名不能是空的；所選拼字要還在魚名內
             $tribe = Cache::get("line_user_{$userId}_audio_tribe");
             $spokenName = $flow->selectedName($userId);
-            $precheckError = $this->audioPrecheckError($fishId, $tribe, $spokenName);
+            $byTribe = $flow->isByTribe($userId);
+            $precheckError = $this->audioPrecheckError($fishId, $tribe, $spokenName, $byTribe);
             if ($precheckError) {
                 $flow->clear($userId);
                 $this->replyPlainText($replyToken, $precheckError);
@@ -965,7 +977,7 @@ class LineBotController extends Controller
             }
 
             $filename = $this->uploadLineAudioFile($userId, $fishId, $audioBlob, $duration);
-            $this->persistLineAudio($userId, $fishId, $filename, $tribe, $spokenName, $duration);
+            $this->persistLineAudio($userId, $fishId, $filename, $tribe, $spokenName, $duration, $byTribe);
 
             $flow->clear($userId);
 
@@ -1034,7 +1046,7 @@ class LineBotController extends Controller
     }
 
     /** 新增一筆錄音（不覆蓋舊的）；失敗時刪除剛上傳的音檔（避免孤兒檔案）並往上丟。 */
-    private function persistLineAudio(string $userId, int $fishId, string $filename, string $tribe, ?string $spokenName, int $duration): void
+    private function persistLineAudio(string $userId, int $fishId, string $filename, string $tribe, ?string $spokenName, int $duration, bool $byTribe = false): void
     {
         try {
             $fish = Fish::find($fishId);
@@ -1048,7 +1060,7 @@ class LineBotController extends Controller
             }
 
             $recordedBy = User::where('line_user_id', $userId)->value('id');
-            app(FishAudioRecordingService::class)->create($fish, $spokenName, $tribe, $filename, $duration, $recordedBy);
+            app(FishAudioRecordingService::class)->create($fish, $spokenName, $tribe, $filename, $duration, $recordedBy, $byTribe);
         } catch (\Exception $e) {
             Cache::forget("line_user_{$userId}_adding_audio");
 
@@ -1094,6 +1106,16 @@ class LineBotController extends Controller
         $fish = Fish::find((int) ($params['fish_id'] ?? 0));
         if (! $fish) {
             $this->replyPlainText($replyToken, '❌ 無法取得魚類資料，請重新操作。');
+
+            return;
+        }
+
+        // 魚有部落名稱：先選部落（只列有名稱的部落），再從該部落的名稱選
+        $recordings = app(FishAudioRecordingService::class);
+        if ($recordings->hasTribeNames($fish)) {
+            app(LineAudioFlowState::class)->beginByTribe($userId, $fish->id);
+            // 所有部落都列出：選到還沒有名稱的部落會得到提示（不能存檔），而不是找不到自己的部落
+            $this->replyAudioTribeChoices($replyToken, $userId, $fish->id, "🎤 新增發音\n\n請先選擇你來自哪個部落：");
 
             return;
         }
@@ -1148,7 +1170,7 @@ class LineBotController extends Controller
     }
 
     /** 選部落的快速回覆；同時記下「等待選部落」的魚（按鈕的魚編號要與它一致）。 */
-    private function replyAudioTribeChoices(string $replyToken, string $userId, int $fishId, string $text): void
+    private function replyAudioTribeChoices(string $replyToken, string $userId, int $fishId, string $text, ?array $onlyTribes = null): void
     {
         Cache::put("line_user_{$userId}_pending_audio_fish", $fishId, now()->addMinutes(5));
 
@@ -1160,7 +1182,7 @@ class LineBotController extends Controller
                 'data' => "action=select_tribe_for_audio&fish_id={$fishId}&tribe={$tribe}",
                 'displayText' => '選擇部落：'.ucfirst($tribe),
             ],
-        ], config('fish_options.tribes', []));
+        ], $onlyTribes ?? config('fish_options.tribes', []));
 
         $message = new \LINE\Clients\MessagingApi\Model\TextMessage(['type' => 'text', 'text' => $text]);
         $message->setQuickReply(['items' => $tribeItems]);
@@ -1172,12 +1194,24 @@ class LineBotController extends Controller
     {
         $fishId = (int) ($params['fish_id'] ?? 0);
         $fish = Fish::find($fishId);
-        $currentNames = $fish ? app(FishNameSplitter::class)->split($fish->name) : [];
+        $flow = app(LineAudioFlowState::class);
+        $byTribe = $flow->isByTribe($userId);
+        $tribe = Cache::get("line_user_{$userId}_audio_tribe");
+        $currentNames = $fish
+            ? ($byTribe ? app(FishAudioRecordingService::class)->namesOfTribe($fish, (string) $tribe) : app(FishNameSplitter::class)->split($fish->name))
+            : [];
 
         try {
-            $name = app(LineAudioFlowState::class)->chooseName($userId, $fishId, (int) ($params['idx'] ?? -1), $currentNames);
+            $name = $flow->chooseName($userId, $fishId, (int) ($params['idx'] ?? -1), $currentNames);
         } catch (\DomainException $e) {
             $this->replyPlainText($replyToken, $e->getMessage());
+
+            return;
+        }
+
+        if ($byTribe) {
+            // 先選部落的流程：名稱是第二步，選完就可以錄音
+            $this->replyAudioReady($replyToken, $userId, $fishId, (string) $tribe, $name);
 
             return;
         }
@@ -1203,6 +1237,12 @@ class LineBotController extends Controller
             return;
         }
 
+        if ($flow->isByTribe($userId)) {
+            $this->selectTribeThenName($userId, $fishId, $tribe, $replyToken);
+
+            return;
+        }
+
         // 儲存部落選擇與錄音狀態到 Cache（5 分鐘過期）
         Cache::put("line_user_{$userId}_audio_tribe", $tribe, now()->addMinutes(5));
         Cache::put("line_user_{$userId}_adding_audio", $fishId, now()->addMinutes(5));
@@ -1213,6 +1253,52 @@ class LineBotController extends Controller
         $this->replyPlainText(
             $replyToken,
             '✅ 已選擇部落：'.ucfirst($tribe).($name ? "\n拼字：{$name}" : '')."\n\n🎤 請錄製魚類發音（限 5 秒以內）\n💡 再錄一次會新增另一段，不會蓋掉舊的"
+        );
+    }
+
+    /** 魚有部落名稱的流程：部落選好後，只有一個名稱就帶入並開始錄音，多個名稱請使用者選。 */
+    private function selectTribeThenName(string $userId, int $fishId, string $tribe, string $replyToken): void
+    {
+        $flow = app(LineAudioFlowState::class);
+        $fish = Fish::find($fishId);
+        $names = $fish ? app(FishAudioRecordingService::class)->namesOfTribe($fish, $tribe) : [];
+        if ($names === []) {
+            // 流程保留：可以改選別的部落（pending_audio_fish 不清）。這個部落沒有名稱就不能錄音、不能存檔
+            $this->replyPlainText($replyToken, '❌ 這個部落還沒有名稱，請先到部落名稱設定：'.url("/fish/{$fishId}/tribe-names"));
+
+            return;
+        }
+        if (count($names) > LineAudioFlowState::MAX_CHOICES) {
+            $flow->clear($userId);
+            $this->replyPlainText($replyToken, '❌ 這個部落的名稱超過 '.LineAudioFlowState::MAX_CHOICES.' 個，LINE 無法列出，請到網站新增發音。');
+
+            return;
+        }
+
+        Cache::put("line_user_{$userId}_audio_tribe", $tribe, now()->addMinutes(5));
+        Cache::forget("line_user_{$userId}_pending_audio_fish");
+        if (count($names) === 1) {
+            $flow->bindName($userId, $names[0]);
+            $this->replyAudioReady($replyToken, $userId, $fishId, $tribe, $names[0]);
+
+            return;
+        }
+        $flow->offerChoices($userId, $names);
+        $flow->touch($userId);
+        $this->replyAudioNameChoices($replyToken, $fishId, $names);
+    }
+
+    /** 部落與名稱都選好了：開始接收錄音。 */
+    private function replyAudioReady(string $replyToken, string $userId, int $fishId, string $tribe, string $name): void
+    {
+        Cache::put("line_user_{$userId}_audio_tribe", $tribe, now()->addMinutes(5));
+        Cache::put("line_user_{$userId}_adding_audio", $fishId, now()->addMinutes(5));
+        Cache::forget("line_user_{$userId}_pending_audio_fish");
+        app(LineAudioFlowState::class)->touch($userId);
+
+        $this->replyPlainText(
+            $replyToken,
+            '✅ 已選擇部落：'.ucfirst($tribe)."\n名稱：{$name}\n\n🎤 請錄製魚類發音（限 5 秒以內）\n💡 再錄一次會新增另一段，不會蓋掉舊的"
         );
     }
 

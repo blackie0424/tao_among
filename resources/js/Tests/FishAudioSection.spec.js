@@ -95,3 +95,60 @@ describe('發音分頁舊資料回退（#176 AC 2）', () => {
     expect(wrapper.text()).not.toContain('尚無發音資料')
   })
 })
+
+describe('發音分頁：名稱附部落標籤時依（部落、名稱）列出（#350 AC 17、18）', () => {
+  const loc = (id, name, tribe, extra = {}) => rec(id, name, { locate: tribe, ...extra })
+
+  it('同一個名稱在兩個部落：名稱一列，底下每個部落標籤各自播自己那一組的錄音', () => {
+    const wrapper = mountSection({
+      name: 'Rahet',
+      names: [{ name: 'Rahet', name_tribes: ['yayo', 'imowrod'] }],
+      audios: [loc(4, 'Rahet', 'yayo'), loc(9, 'Rahet', 'imowrod')],
+    })
+
+    const tags = wrapper.findAll('[data-testid="tribe-tag"]')
+    expect(tags.map((t) => t.text())).toEqual(['yayo', 'imowrod'])
+    const volumes = wrapper.findAll('[data-testid="volume"]').map((v) => v.attributes('data-url'))
+    expect(volumes).toEqual(['/f4.m4a', '/f9.m4a'])
+  })
+
+  it('標籤那一組沒有錄音：該標籤顯示「還沒有錄音」，不借用別的部落的錄音', () => {
+    const wrapper = mountSection({
+      name: 'Rahet',
+      names: [{ name: 'Rahet', name_tribes: ['yayo', 'iratay'] }],
+      audios: [loc(4, 'Rahet', 'yayo')],
+    })
+
+    const items = wrapper.findAll('[data-testid="tribe-item"]')
+    expect(items.map((i) => i.text())).toEqual(['yayo', 'iratay還沒有錄音'])
+  })
+
+  it('沒有 name_tribes（一般使用者）：沒有標籤，只有名稱', () => {
+    const wrapper = mountSection({ name: 'Rahet', names: [{ name: 'Rahet' }, { name: 'Mavaheng' }] })
+
+    expect(wrapper.find('[data-testid="tribe-tag"]').exists()).toBe(false)
+    expect(wrapper.findAll('[data-testid="spelling"]').map((s) => s.text())).toEqual(['Rahet', 'Mavaheng'])
+  })
+})
+
+describe('發音分頁：部落名稱模式不回退到魚的目前發音檔（#350 AC 17）', () => {
+  it('名稱屬 yayo 但該組沒有錄音、魚的目前檔案是未對應的另一段：顯示 yayo「還沒有錄音」，不播那個檔案', () => {
+    const wrapper = mountSection({
+      name: 'Aa',
+      audio_url: '/unmatched.m4a',
+      names: [{ name: 'Aa', name_tribes: ['yayo'] }],
+      audios: [rec(7, 'Other', { locate: 'imowrod' })],
+    })
+
+    expect(wrapper.findAll('[data-testid="volume"]')).toHaveLength(0)
+    expect(wrapper.get('[data-testid="tribe-item"]').text()).toBe('yayo還沒有錄音')
+    expect(wrapper.text()).not.toContain('目前發音檔')
+  })
+
+  it('沒有部落名稱的舊魚仍保留目前發音檔的回退', () => {
+    const wrapper = mountSection({ name: 'Aa', audio_url: '/main.m4a', names: [{ name: 'Aa', name_tribes: [] }], audios: [] })
+
+    expect(wrapper.text()).toContain('目前發音檔')
+    expect(wrapper.get('[data-testid="volume"]').attributes('data-url')).toBe('/main.m4a')
+  })
+})

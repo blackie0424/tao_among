@@ -15,6 +15,7 @@ const PUBLIC_ITEM_KEYS = [
     'id',
     'image_url',
     'name',
+    'names', // 清單顯示所有名稱（不含部落標籤），不分角色（#350 AC 20）
 ];
 
 beforeEach(function () {

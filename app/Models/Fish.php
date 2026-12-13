@@ -90,6 +90,12 @@ class Fish extends Model
         return $this->hasMany(FishAudio::class, 'fish_id');
     }
 
+    // 部落對應名稱：每個部落零到多個
+    public function tribeNames()
+    {
+        return $this->hasMany(FishTribeName::class, 'fish_id');
+    }
+
     // 所屬總稱；空值＝未分組
     public function fishGroup(): BelongsTo
     {

@@ -12,6 +12,9 @@
       <AudioRecordForm
         :tribes="tribes"
         :initialTribe="audio.locate"
+        :tribeNames="tribeNames"
+        :initialName="audio.spoken_name"
+        :tribeNamesUrl="`/fish/${fish.id}/tribe-names`"
         :maxSeconds="maxSeconds"
         :requireRecording="false"
         :submitting="submitting"
@@ -55,6 +58,8 @@ const props = defineProps({
   fish: { type: Object, required: true },
   audio: { type: Object, required: true },
   tribes: { type: Array, default: () => [] },
+  // 魚有部落名稱時：{ 部落: [名稱…] }，可同時改部落與名稱；沒有就是 null（名稱不可改）
+  tribeNames: { type: Object, default: null },
   maxSeconds: { type: Number, default: 5 },
 })
 
@@ -63,12 +68,13 @@ const submitting = ref(false)
 const error = ref('')
 const audioPath = computed(() => `/fish/${props.fish.id}/audio/${props.audio.id}`)
 
-// 只能改部落、換音檔；名稱與檔名不可編輯。換音檔時先上傳到暫存，再由編輯請求確認。
-async function save({ tribe, blob, ext, durationMs }) {
+// 改部落（魚有部落名稱時可同時改名稱）、換音檔；檔名不可編輯。換音檔時先上傳到暫存，再由編輯請求確認。
+async function save({ tribe, name, blob, ext, durationMs }) {
   submitting.value = true
   error.value = ''
   try {
     const payload = { tribe }
+    if (props.tribeNames && name) payload.name = name
     if (blob) {
       payload.pending_filename = await uploadPendingAudio(props.fish.id, blob, ext)
       payload.duration_ms = durationMs

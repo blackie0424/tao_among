@@ -32,31 +32,40 @@ class AudioConfirmService
     ) {}
 
     /** 新增一段錄音。同一個暫存檔重送回傳同一筆；用在別隻魚的紀錄上則拒絕。 */
-    public function confirm(Fish $fish, int $userId, string $pendingFilename, ?string $spokenName, string $tribe, int $durationMs): FishAudio
+    public function confirm(Fish $fish, int $userId, string $pendingFilename, ?string $spokenName, string $tribe, int $durationMs, bool $expectsTribeNames = false): FishAudio
     {
         // 名稱與部落不合法就在複製檔案之前拒絕
-        $spokenName = $this->recordings->resolveSpokenName($fish, $spokenName);
+        // （鎖魚後會在交易內再驗證一次；這裡先擋掉，才不用先複製檔案）
+        $spokenName = $this->recordings->resolveSpokenName($fish, $spokenName, $tribe, $expectsTribeNames);
 
         return $this->confirmOnce(
             $userId,
             $pendingFilename,
-            fn (string $finalName) => $this->recordings->create($fish, $spokenName, $tribe, $finalName, $durationMs, $userId),
+            fn (string $finalName) => $this->recordings->create($fish, $spokenName, $tribe, $finalName, $durationMs, $userId, $expectsTribeNames),
             fn (FishAudio $existing) => $existing->fish_id === $fish->id,
         );
     }
 
-    /** 換音檔並同時更新部落（同一個交易，失敗時一起回滾並刪掉已複製的檔）。 */
-    public function replace(FishAudio $audio, int $userId, string $pendingFilename, int $durationMs, string $tribe): FishAudio
+    /** 換音檔並同時更新部落（魚有部落名稱時也可同時改名稱）；同一個交易，失敗時一起回滾並刪掉已複製的檔。 */
+    public function replace(FishAudio $audio, int $userId, string $pendingFilename, int $durationMs, string $tribe, ?string $spokenName = null): FishAudio
     {
         return $this->confirmOnce(
             $userId,
             $pendingFilename,
-            fn (string $finalName) => $this->recordings->updateTribe(
+            fn (string $finalName) => $this->assignTribeAndName(
                 $this->recordings->replaceFile($audio, $finalName, $durationMs),
-                $tribe
+                $tribe,
+                $spokenName
             ),
             fn (FishAudio $existing) => $existing->id === $audio->id,
         );
+    }
+
+    private function assignTribeAndName(FishAudio $audio, string $tribe, ?string $spokenName): FishAudio
+    {
+        return $spokenName !== null
+            ? $this->recordings->assignName($audio, $spokenName, $tribe)
+            : $this->recordings->updateTribe($audio, $tribe);
     }
 
     /**
