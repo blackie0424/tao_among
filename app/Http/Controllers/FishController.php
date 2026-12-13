@@ -26,6 +26,7 @@ class FishController extends Controller
     private const PUBLIC_ITEM_FIELDS = [
         'id',
         'name',
+        'names',
         'image_url',
         'display_image_url',
         'display_image_position',

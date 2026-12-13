@@ -52,15 +52,14 @@
             >
               {{ title }}
             </div>
-            <!-- 其他名稱：每個一行、18px 次要字色；每個名稱獨佔一行，過長就換行 -->
-            <div
-              v-for="name in otherNames"
-              :key="name"
-              data-testid="item-other-name"
-              class="text-elder-body text-elder-subtext break-words"
-            >
-              {{ name }}
-            </div>
+            <!-- 其他名稱：每個一行、18px 次要字色；每個名稱獨佔一行，過長就換行。
+                 名稱之間的「，」只給報讀軟體（sr-only 不佔版面），連結的可及名稱才不會把名稱連在一起 -->
+            <template v-for="(name, index) in otherNames" :key="name">
+              <span class="sr-only">，</span>
+              <div data-testid="item-other-name" class="text-elder-body text-elder-subtext break-words">
+                {{ name }}
+              </div>
+            </template>
           </div>
           <!-- 音檔播放按鈕靠右 (選擇性) -->
           <div v-if="audioUrl" class="ml-2 flex-shrink-0" @click.stop.prevent>

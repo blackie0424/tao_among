@@ -45,8 +45,8 @@ describe('FishCard 的可及名稱與鍵盤停駐點', () => {
     const wrapper = mountCard({ name: '甲、乙', names: ['甲', '乙'] })
 
     expect(wrapper.get('img').attributes('alt')).toBe('')
-    // 兩個名稱各自是獨立的區塊（報讀軟體逐塊念）；這個工具只是把文字接起來
-    expect(accessibleName(wrapper.get('a').element)).toBe('甲乙')
+    // 名稱之間有只給報讀軟體的「，」，不會被念成一個名稱；視覺上名稱各佔一行
+    expect(accessibleName(wrapper.get('a').element)).toBe('甲，乙')
     expect(wrapper.findAll('a [data-testid="item-title"], a [data-testid="item-other-name"]').map((el) => el.text())).toEqual(['甲', '乙'])
     wrapper.unmount()
   })

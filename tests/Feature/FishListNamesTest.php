@@ -92,11 +92,17 @@ it('does not send tribe labels in the list', function () {
     expect($json)->not->toContain('yayo')->not->toContain('name_tribes');
 });
 
-it('keeps tribe names out of the public list (visitors and guest role): its whitelist is unchanged', function () {
-    listFish('Aa', [['yayo', 'Mavaheng']]);
+// 清單的名稱不分角色（規格：清單不顯示部落，所以不需要依角色過濾）：訪客、guest、一般使用者、田調人員看到的名稱一樣
+it('gives visitors, guests and every other role the same names, including a name already removed from fish.name', function (?string $role) {
+    $fish = listFish('Aa、Bb', [['yayo', 'Bb'], ['imowrod', 'Cc']]);
+    // Bb 已經從魚名移除（部落名稱還在）
+    $fish->update(['name' => 'Aa']);
+    if ($role !== null) {
+        $this->actingAs(User::factory()->create(['role' => $role]));
+    }
 
     $items = listItems($this->get('/'));
 
-    expect(array_keys($items[0]))->not->toContain('names');
-    expect(json_encode($items))->not->toContain('Mavaheng')->not->toContain('yayo');
-});
+    expect($items[0]['names'])->toBe(['Aa', 'Cc', 'Bb']);
+    expect(json_encode($items))->not->toContain('yayo')->not->toContain('imowrod')->not->toContain('name_tribes');
+})->with([null, 'guest', 'viewer', 'editor', 'admin']);
