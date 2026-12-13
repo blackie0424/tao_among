@@ -10,13 +10,13 @@
       <h1 class="font-serif text-elder-title text-elder-text">{{ title }}</h1>
       <p class="mb-6 mt-1 text-elder-aux text-elder-subtext">錄新的一段，不會蓋掉已有的錄音</p>
 
-      <p v-if="names.length === 0" class="text-elder-body text-elder-text">
+      <p v-if="names.length === 0 && !tribeNames" class="text-elder-body text-elder-text">
         這隻魚還沒有名稱，請先
         <Link :href="`/fish/${fish.id}/edit`" class="text-brand underline">編輯名稱</Link>。
       </p>
 
       <template v-else>
-        <fieldset v-if="!selectedName" class="mb-6">
+        <fieldset v-if="!tribeNames && !selectedName" class="mb-6">
           <legend class="mb-2 text-elder-body font-bold text-elder-text">要錄哪個名稱</legend>
           <div class="grid grid-cols-1 gap-2">
             <button
@@ -34,6 +34,10 @@
         <AudioRecordForm
           v-else
           :tribes="tribes"
+          :initialTribe="spokenTribe"
+          :tribeNames="tribeNames"
+          :initialName="spokenName"
+          :tribeNamesUrl="`/fish/${fish.id}/tribe-names`"
           :maxSeconds="maxSeconds"
           :submitting="submitting"
           :error="error"
@@ -58,6 +62,9 @@ const props = defineProps({
   fish: { type: Object, required: true },
   names: { type: Array, default: () => [] },
   spokenName: { type: String, default: null },
+  spokenTribe: { type: String, default: null },
+  // 魚有部落名稱時：{ 部落: [名稱…] }，先選部落再選該部落的名稱；沒有就是 null，用 names
+  tribeNames: { type: Object, default: null },
   from: { type: String, default: null },
   tribes: { type: Array, default: () => [] },
   maxSeconds: { type: Number, default: 5 },
@@ -74,14 +81,14 @@ const title = computed(() => `${selectedName.value ?? props.fish.name}・新增�
 const submitting = ref(false)
 const error = ref('')
 
-async function save({ tribe, blob, ext, durationMs }) {
+async function save({ tribe, name, blob, ext, durationMs }) {
   submitting.value = true
   error.value = ''
   try {
     const filename = await uploadPendingAudio(props.fish.id, blob, ext)
     const res = await apiFetch(`/prefix/api/fish/${props.fish.id}/audio/confirm`, {
       method: 'POST',
-      body: JSON.stringify({ filename, spoken_name: selectedName.value, tribe, duration_ms: durationMs }),
+      body: JSON.stringify({ filename, spoken_name: props.tribeNames ? name : selectedName.value, tribe, duration_ms: durationMs }),
     })
     if (!res.ok) {
       const body = await res.json().catch(() => ({}))

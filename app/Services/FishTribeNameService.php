@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Fish;
+use App\Models\FishAudio;
 use App\Models\FishNameBackup;
 use App\Models\FishTribeName;
 use Illuminate\Database\QueryException;
@@ -72,6 +73,7 @@ class FishTribeNameService
             $row = $this->lockedRow($fishId, $nameId, $currentName);
             $this->assertNotDuplicate($fishId, $row->tribe, $newName, $row->id);
             $this->backup($fish);
+            $this->renameRecordings($fishId, $row->tribe, $currentName, $newName);
             $row->update(['name' => $newName]);
 
             return $row;
@@ -246,6 +248,23 @@ class FishTribeNameService
             'add' => array_values(array_filter($snapshot, fn ($r) => ! in_array($key($r), $currentKeys, true))),
             'remove' => array_values(array_filter($current, fn ($r) => ! in_array($key($r), $snapshotKeys, true))),
         ];
+    }
+
+    /**
+     * 部落名稱改字：使用它的錄音（同部落、同名稱）在同一個交易內跟著改名並保留主要發音標記；
+     * 新名稱那一組已有別段主要發音時，被改名的這幾段標記清除（一組最多一段）。
+     */
+    private function renameRecordings(int $fishId, string $tribe, string $oldName, string $newName): void
+    {
+        $audios = FishAudio::where('fish_id', $fishId)->lockForUpdate()->get();
+        $moving = $audios->filter(fn (FishAudio $a) => $a->locate === $tribe && $a->spoken_name === $oldName);
+        if ($moving->isEmpty()) {
+            return;
+        }
+        $targetHasPrimary = $audios->contains(fn (FishAudio $a) => $a->locate === $tribe && $a->spoken_name === $newName && $a->is_primary);
+        foreach ($moving as $audio) {
+            $audio->update(['spoken_name' => $newName, 'is_primary' => $targetHasPrimary ? false : $audio->is_primary]);
+        }
     }
 
     private function mainNameOrNull(Fish $fish): ?string

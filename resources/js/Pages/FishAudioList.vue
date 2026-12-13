@@ -16,14 +16,17 @@
 
       <section
         v-for="group in audioGroups"
-        :key="group.name"
+        :key="groupKey(group)"
         class="mt-6 border-t border-rule pt-4"
         :data-testid="`name-group-${group.name}`"
       >
         <div class="flex items-center justify-between gap-3">
-          <h2 class="font-serif text-elder-name font-bold text-elder-text">{{ group.name }}</h2>
+          <h2 class="font-serif text-elder-name font-bold text-elder-text">
+            <span v-if="group.tribe" class="mr-2 font-sans text-elder-body font-normal capitalize text-elder-subtext" data-testid="group-tribe">{{ group.tribe }}</span
+            >{{ group.name }}
+          </h2>
           <Link
-            :href="`/fish/${fish.id}/audio/create?name=${encodeURIComponent(group.name)}`"
+            :href="createUrl(group)"
             class="inline-flex min-h-touch-secondary items-center bg-brand px-4 text-elder-body font-bold text-white hover:bg-brand-dark"
           >
             ＋ 新增發音
@@ -51,7 +54,7 @@
       </section>
 
       <section v-if="unassignedAudios.length" class="mt-6 border-t border-rule pt-4" data-testid="unassigned">
-        <h2 class="text-elder-body font-bold text-elder-text">未對應名稱</h2>
+        <h2 class="text-elder-body font-bold text-elder-text">{{ tribeMode ? '未對應（部落與名稱）' : '未對應名稱' }}</h2>
         <AudioClipRow
           v-for="audio in unassignedAudios"
           :key="audio.id"
@@ -59,7 +62,38 @@
           :fishId="fish.id"
           :tribes="tribes"
         >
-          <template #extra>
+          <template v-if="tribeMode" #extra>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="text-elder-body text-elder-subtext" data-testid="unmatched-label">
+                {{ audio.locate || '部落不明' }}／{{ audio.spoken_name || '沒有名稱' }}
+              </span>
+              <select
+                v-model="assignTribe[audio.id]"
+                class="min-h-touch-secondary border border-rule-strong bg-paper-raised px-2 text-elder-body"
+                aria-label="改派到部落"
+              >
+                <option :value="undefined" disabled>選部落</option>
+                <option v-for="tribe in tribes" :key="tribe" :value="tribe">{{ tribe }}</option>
+              </select>
+              <select
+                v-model="assignTo[audio.id]"
+                class="min-h-touch-secondary border border-rule-strong bg-paper-raised px-2 text-elder-body"
+                aria-label="改派到名稱"
+              >
+                <option :value="undefined" disabled>選名稱</option>
+                <option v-for="name in namesFor(audio)" :key="name" :value="name">{{ name }}</option>
+              </select>
+              <button
+                type="button"
+                class="min-h-touch-secondary px-2 text-elder-body text-brand underline disabled:opacity-50"
+                :disabled="!assignTribe[audio.id] || !assignTo[audio.id]"
+                @click="assign(audio)"
+              >
+                改派
+              </button>
+            </div>
+          </template>
+          <template v-else #extra>
             <div class="flex items-center gap-2">
               <select
                 v-model="assignTo[audio.id]"
@@ -97,9 +131,20 @@ const props = defineProps({
   audioGroups: { type: Array, default: () => [] },
   unassignedAudios: { type: Array, default: () => [] },
   tribes: { type: Array, default: () => [] },
+  // 魚有部落名稱時為 true：依（部落、名稱）分組，未對應要同時選部落與名稱
+  tribeMode: { type: Boolean, default: false },
+  tribeNames: { type: Object, default: null },
 })
 
 const assignTo = reactive({})
+const assignTribe = reactive({})
+
+const groupKey = (group) => `${group.tribe ?? ''}|${group.name}`
+const createUrl = (group) =>
+  `/fish/${props.fish.id}/audio/create?name=${encodeURIComponent(group.name)}` +
+  (group.tribe ? `&tribe=${encodeURIComponent(group.tribe)}` : '')
+// 改派時名稱只能選所選部落的名稱
+const namesFor = (audio) => props.tribeNames?.[assignTribe[audio.id]] ?? []
 
 // 魚頁目前使用的那一段（主要發音，維持現狀；是否調整見 #174）
 
@@ -114,6 +159,8 @@ function setCurrent(audio) {
 }
 
 function assign(audio) {
-  router.put(`/fish/${props.fish.id}/audio/${audio.id}/name`, { name: assignTo[audio.id] })
+  const payload = { name: assignTo[audio.id] }
+  if (props.tribeMode) payload.tribe = assignTribe[audio.id]
+  router.put(`/fish/${props.fish.id}/audio/${audio.id}/name`, payload)
 }
 </script>

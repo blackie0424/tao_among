@@ -19,6 +19,30 @@
       </div>
     </fieldset>
 
+    <fieldset v-if="tribeNames" data-testid="tribe-name-choice">
+      <legend class="text-elder-body font-bold text-elder-text mb-2">名稱</legend>
+      <p v-if="!selectedTribe" class="text-elder-body text-elder-subtext">請先選部落</p>
+      <p v-else-if="!namesOfSelectedTribe.length" role="alert" class="text-elder-body text-red-700">
+        這個部落還沒有名稱，請先到部落名稱設定
+        <a v-if="tribeNamesUrl" :href="tribeNamesUrl" class="text-brand underline">前往設定</a>
+      </p>
+      <div v-else class="grid grid-cols-1 gap-2" role="radiogroup" aria-label="名稱">
+        <button
+          v-for="name in namesOfSelectedTribe"
+          :key="name"
+          type="button"
+          role="radio"
+          :aria-checked="selectedName === name"
+          :data-name="name"
+          class="min-h-touch-secondary px-3 text-left font-serif text-elder-name"
+          :class="selectedName === name ? 'border-2 border-brand font-bold text-elder-text' : 'border border-rule text-elder-subtext'"
+          @click="selectedName = name"
+        >
+          {{ name }}
+        </button>
+      </div>
+    </fieldset>
+
     <section>
       <h2 class="text-elder-body font-bold text-elder-text mb-2">
         錄音<span class="ml-1 text-elder-aux font-normal text-elder-subtext">（限 {{ maxSeconds }} 秒以內）</span>
@@ -85,6 +109,10 @@ import { useAudioRecorder } from '@/composables/useAudioRecorder.js'
 const props = defineProps({
   tribes: { type: Array, default: () => [] },
   initialTribe: { type: String, default: null },
+  // 魚有部落名稱時：{ 部落: [名稱…] }。先選部落，名稱只能選該部落的；沒有就是 null（不選名稱）
+  tribeNames: { type: Object, default: null },
+  initialName: { type: String, default: null },
+  tribeNamesUrl: { type: String, default: null },
   maxSeconds: { type: Number, default: 5 },
   // 新增一定要錄音；編輯可以只改部落
   requireRecording: { type: Boolean, default: true },
@@ -95,6 +123,14 @@ const props = defineProps({
 const emit = defineEmits(['submit'])
 
 const selectedTribe = ref(props.tribes.includes(props.initialTribe) ? props.initialTribe : null)
+const namesOfSelectedTribe = computed(() => (props.tribeNames && selectedTribe.value ? props.tribeNames[selectedTribe.value] ?? [] : []))
+const selectedName = ref(namesOfSelectedTribe.value.includes(props.initialName) ? props.initialName : null)
+
+// 換部落：原本選的名稱不在新部落就清掉；新部落只有一個名稱就自動選
+watch(selectedTribe, () => {
+  const names = namesOfSelectedTribe.value
+  if (!names.includes(selectedName.value)) selectedName.value = names.length === 1 ? names[0] : null
+})
 const waveCanvas = ref(null)
 const recorder = useAudioRecorder({ maxSeconds: props.maxSeconds, canvasRef: waveCanvas })
 const { isRecording, audioBlob, audioUrl, remaining } = recorder
@@ -115,6 +151,10 @@ function submit() {
     localError.value = '請選擇部落'
     return
   }
+  if (props.tribeNames && !selectedName.value) {
+    localError.value = namesOfSelectedTribe.value.length ? '請選擇名稱' : '這個部落還沒有名稱，請先到部落名稱設定'
+    return
+  }
   if (props.requireRecording && !audioBlob.value) {
     localError.value = '請先錄音'
     return
@@ -122,6 +162,7 @@ function submit() {
   localError.value = ''
   emit('submit', {
     tribe: selectedTribe.value,
+    name: props.tribeNames ? selectedName.value : null,
     blob: audioBlob.value,
     ext: recorder.ext.value,
     // 錄音元件量到的實際秒數；伺服器另外檢查不超過上限

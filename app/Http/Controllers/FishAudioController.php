@@ -50,6 +50,9 @@ class FishAudioController extends BaseController
         return Inertia::render('CreateFishAudio', [
             'fish' => $fishWithUrls,
             'names' => $this->splitter->split($fish->name),
+            // 魚有部落名稱時：各部落的名稱（先選部落，名稱只能選該部落的）；沒有就是 null，照舊用 names
+            'tribeNames' => $this->tribeNamesFor($fish),
+            'spokenTribe' => $request->query('tribe'),
             'spokenName' => $request->query('name'),
             'from' => $request->query('from') === self::FROM_FISH_PAGE ? self::FROM_FISH_PAGE : null,
             'tribes' => config('fish_options.tribes', []),
@@ -68,7 +71,7 @@ class FishAudioController extends BaseController
             $fish->audios->each->makeVisible('recorded_by');
 
             $fishWithUrls = $this->assignFishImage($fish);
-            $grouped = $this->recordings->groupByName($fish);
+            $grouped = $this->recordings->groupsFor($fish);
 
             $this->logOperation('Audio list viewed', [
                 'fish_id' => $fishId,
@@ -77,11 +80,13 @@ class FishAudioController extends BaseController
 
             return Inertia::render('FishAudioList', [
                 'fish' => $fishWithUrls,
+                'tribeMode' => $grouped['tribe_mode'],
                 'audioGroups' => collect($grouped['groups'])
-                    ->map(fn ($audios, $name) => ['name' => $name, 'audios' => $audios->map(fn ($a) => $this->withRecorder($a))->values()])
+                    ->map(fn ($g) => ['tribe' => $g['tribe'], 'name' => $g['name'], 'audios' => $g['audios']->map(fn ($a) => $this->withRecorder($a))->values()])
                     ->values(),
                 'unassignedAudios' => $grouped['unassigned']->map(fn ($a) => $this->withRecorder($a))->values(),
                 'tribes' => config('fish_options.tribes', []),
+                'tribeNames' => $this->tribeNamesFor($fish),
             ]);
         } catch (Exception $e) {
             return $this->handleControllerError($e, '無法載入發音列表');
@@ -110,6 +115,7 @@ class FishAudioController extends BaseController
                 'fish' => $this->assignFishImage($fish),
                 'audio' => $this->withRecorder($audio),
                 'tribes' => config('fish_options.tribes', []),
+                'tribeNames' => $this->tribeNamesFor($fish),
                 'maxSeconds' => FishAudio::MAX_DURATION_MS / 1000,
             ]);
         } catch (Exception $e) {
@@ -132,15 +138,22 @@ class FishAudioController extends BaseController
 
             $validated = $this->validateRequest($request, [
                 'tribe' => ['required', Rule::in(config('fish_options.tribes', []))],
+                'name' => ['nullable', 'string'],
                 'pending_filename' => ['nullable', 'string', 'regex:'.FishAudio::filenamePattern()],
                 'duration_ms' => ['required_with:pending_filename', 'nullable', 'integer', 'min:1', 'max:'.FishAudio::MAX_DURATION_MS],
             ]);
 
-            if (! empty($validated['pending_filename'])) {
-                // 換音檔與改部落在同一個交易內完成（失敗時一起回滾並刪掉已複製的檔）
-                $this->confirmService->replace($audio, $request->user()->id, $validated['pending_filename'], $validated['duration_ms'], $validated['tribe']);
-            } else {
-                $this->recordings->updateTribe($audio, $validated['tribe']);
+            try {
+                if (! empty($validated['pending_filename'])) {
+                    // 換音檔與改部落在同一個交易內完成（失敗時一起回滾並刪掉已複製的檔）
+                    $this->confirmService->replace($audio, $request->user()->id, $validated['pending_filename'], $validated['duration_ms'], $validated['tribe'], $validated['name'] ?? null);
+                } elseif (isset($validated['name'])) {
+                    $this->recordings->assignName($audio, $validated['name'], $validated['tribe']);
+                } else {
+                    $this->recordings->updateTribe($audio, $validated['tribe']);
+                }
+            } catch (InvalidArgumentException $e) {
+                throw ValidationException::withMessages(['tribe' => $e->getMessage()]);
             }
 
             $this->logOperation('Audio updated successfully', ['fish_id' => $fishId, 'audio_id' => $audioId]);
@@ -162,10 +175,13 @@ class FishAudioController extends BaseController
                 'fish_id' => $fishId,
                 'id' => $audioId,
             ], '發音資料');
-            $validated = $this->validateRequest($request, ['name' => ['required', 'string']]);
+            $validated = $this->validateRequest($request, [
+                'name' => ['required', 'string'],
+                'tribe' => ['nullable', Rule::in(config('fish_options.tribes', []))],
+            ]);
 
             try {
-                $this->recordings->assignName($audio, $validated['name']);
+                $this->recordings->assignName($audio, $validated['name'], $validated['tribe'] ?? null);
             } catch (InvalidArgumentException $e) {
                 throw ValidationException::withMessages(['name' => $e->getMessage()]);
             }
@@ -222,6 +238,18 @@ class FishAudioController extends BaseController
         } catch (Exception $e) {
             return $this->handleControllerError($e, '更新魚類發音失敗');
         }
+    }
+
+    /** 魚有部落名稱時：各部落的名稱（依部落順序）；沒有部落名稱的魚回傳 null，畫面照舊用魚名拆出的名稱。 */
+    private function tribeNamesFor(Fish $fish): ?array
+    {
+        if (! $this->recordings->hasTribeNames($fish)) {
+            return null;
+        }
+
+        return collect(config('fish_options.tribes', []))
+            ->mapWithKeys(fn ($tribe) => [$tribe => $this->recordings->namesOfTribe($fish, $tribe)])
+            ->all();
     }
 
     /** 田調人員專用頁面的錄音資料：附錄音者名稱（空＝未記錄）。 */
