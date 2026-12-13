@@ -119,14 +119,10 @@ class FishTribeNameService
         }
     }
 
-    /** 去頭尾空白（與 FishNameSplitter 同一組字元）；空、含「、」、超過長度上限都拒絕 */
+    /** 去頭尾空白（與 FishNameSplitter 同一組字元）；空、超過長度上限拒絕。不拆「、」：一筆就是使用者輸入的完整文字 */
     private function normalize(string $name): string
     {
-        if (str_contains($name, FishNameSplitter::SEPARATOR)) {
-            throw ValidationException::withMessages(['name' => '一筆只能放一個名稱，不可含「、」']);
-        }
-        $parts = $this->splitter->split($name);
-        $clean = $parts[0] ?? '';
+        $clean = $this->splitter->trimEdges($name);
         if ($clean === '') {
             throw ValidationException::withMessages(['name' => '名稱不可為空']);
         }

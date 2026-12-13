@@ -32,11 +32,11 @@
               class="border border-rule rounded px-2 min-h-touch-secondary text-elder-body"
             />
             <button type="button" class="min-h-touch-secondary px-3 rounded bg-brand text-white" @click="saveRename(row)">存檔</button>
-            <button type="button" class="min-h-touch-secondary px-3 underline" @click="editingId = null">取消</button>
+            <button type="button" class="min-h-touch-secondary px-3 underline" @click="cancelRename(row)">取消</button>
           </template>
           <template v-else>
             <span class="text-elder-body">{{ row.name }}</span>
-            <button type="button" class="min-h-touch-secondary px-3 underline text-brand" :aria-label="`改 ${row.name}（${tribe}）`" @click="startRename(row)">改</button>
+            $1 :id="`edit-${row.id}`" $2 ${row.name}（${tribe}）`" @click="startRename(row)">改</button>
             <button type="button" class="min-h-touch-secondary px-3 underline text-red-700" :aria-label="`刪除 ${row.name}（${tribe}）`" @click="remove(row)">刪除</button>
           </template>
         </li>
@@ -67,7 +67,7 @@
 </template>
 
 <script setup>
-import { computed, reactive, ref } from 'vue'
+import { computed, nextTick, reactive, ref } from 'vue'
 import { Link, router, usePage } from '@inertiajs/vue3'
 
 const props = defineProps({
@@ -94,15 +94,28 @@ function useMainName(tribe) {
   router.post(`${base}/main-name`, { tribe }, opts)
 }
 
+function focusById(id) {
+  nextTick(() => document.getElementById(id)?.focus())
+}
+
 function startRename(row) {
   editingId.value = row.id
   editText.value = row.name
+  focusById(`rename-${row.id}`)
+}
+
+function cancelRename(row) {
+  editingId.value = null
+  focusById(`edit-${row.id}`)
 }
 
 function saveRename(row) {
   router.put(`${base}/${row.id}`, { name: editText.value, current_name: row.name }, {
     ...opts,
-    onSuccess: () => { editingId.value = null },
+    onSuccess: () => {
+      editingId.value = null
+      focusById(`edit-${row.id}`)
+    },
   })
 }
 

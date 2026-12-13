@@ -99,14 +99,23 @@ it('trims edge whitespace before comparing and treats case as different', functi
     expect(tribeNameRows($fish))->toBe([['yayo', 'Aa'], ['yayo', 'aa']]);
 });
 
-it('rejects empty, too long and separator-containing names', function (string $name) {
+it('rejects empty and too long names', function (string $name) {
     $fish = Fish::factory()->create();
     $this->actingAs(tribeNameUser('editor'));
 
     $this->post("/fish/{$fish->id}/tribe-names", ['tribe' => 'yayo', 'name' => $name])->assertSessionHasErrors('name');
 
     expect(tribeNameRows($fish))->toBe([]);
-})->with(['empty' => [''], 'spaces' => ['  　 '], 'too long' => [str_repeat('a', 256)], 'separator' => ['Aa、Bb']]);
+})->with(['empty' => [''], 'spaces' => ['  　 '], 'too long' => [str_repeat('a', 256)]]);
+
+it('keeps a name containing the separator as one record', function () {
+    $fish = Fish::factory()->create();
+    $this->actingAs(tribeNameUser('editor'));
+
+    $this->post("/fish/{$fish->id}/tribe-names", ['tribe' => 'yayo', 'name' => 'Aa、Bb'])->assertSessionHasNoErrors();
+
+    expect(tribeNameRows($fish))->toBe([['yayo', 'Aa、Bb']]);
+});
 
 it('accepts a name of exactly 255 characters', function () {
     $fish = Fish::factory()->create();

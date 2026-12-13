@@ -23,7 +23,7 @@ class FishNameSplitter
         return array_values(array_unique(array_filter($parts, fn (string $part) => $part !== '')));
     }
 
-    private function trimEdges(string $part): string
+    public function trimEdges(string $part): string
     {
         return preg_replace('/^'.self::EDGE_WHITESPACE.'|'.self::EDGE_WHITESPACE.'$/u', '', $part) ?? $part;
     }
