@@ -39,27 +39,28 @@
       <!-- 文字資訊區域 -->
       <div :class="isFish ? 'mt-2 border-b border-rule pb-1.5' : 'p-4 bg-white'">
         <div class="flex items-center justify-between min-h-touch-primary">
-          <div class="flex flex-1 min-w-0 items-center">
+          <div class="flex-1 min-w-0">
+            <!-- fish 版：主要名稱 22px 宋體粗體，名稱過長換行（不截斷）；其他版維持單行截斷 -->
             <div
               data-testid="item-title"
-              class="text-elder-name truncate tracking-wide min-w-0"
+              class="text-elder-name tracking-wide min-w-0"
               :class="
                 isFish
-                  ? 'font-serif group-hover:text-brand'
-                  : 'font-semibold group-hover:text-blue-600'
+                  ? 'font-serif font-bold break-words group-hover:text-brand'
+                  : 'truncate font-semibold group-hover:text-blue-600'
               "
             >
               {{ title }}
             </div>
-            <!-- 還有其他名稱：獨立一塊，名稱太長被截斷時「…」不會跟著被截掉；報讀軟體念文字、不念符號 -->
-            <span
-              v-if="hasOtherNames"
-              data-testid="item-other-names"
-              class="ml-1 shrink-0 font-serif text-elder-name font-bold text-brand"
+            <!-- 其他名稱：每個一行、18px 次要字色；每個名稱獨佔一行，過長就換行 -->
+            <div
+              v-for="name in otherNames"
+              :key="name"
+              data-testid="item-other-name"
+              class="text-elder-body text-elder-subtext break-words"
             >
-              <span aria-hidden="true">…</span>
-              <span class="sr-only">，還有其他名稱</span>
-            </span>
+              {{ name }}
+            </div>
           </div>
           <!-- 音檔播放按鈕靠右 (選擇性) -->
           <div v-if="audioUrl" class="ml-2 flex-shrink-0" @click.stop.prevent>
@@ -112,8 +113,8 @@ const props = defineProps({
     type: Number,
     default: 0,
   },
-  // 這筆資料還有其他名稱（例如魚的別名）：標題後面接「…」
-  hasOtherNames: { type: Boolean, default: false },
+  // 這筆資料的其他名稱（例如魚的別名、各部落的叫法）：標題下面每個名稱一行
+  otherNames: { type: Array, default: () => [] },
   // 需要登入或開通才能看詳細頁：點擊不導頁，改 emit blocked 由頁面處理
   gated: { type: Boolean, default: false },
   // 'default'：原樣式（主題頁等）；'fish'：魚清單的博物誌樣式

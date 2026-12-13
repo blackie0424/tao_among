@@ -134,6 +134,7 @@ Route::middleware(['auth', 'browse'])->group(function () {
         Route::get('/fish/{id}/tribe-names', [FishTribeNameController::class, 'edit'])->whereNumber('id')->name('fish.tribe-names.edit');
         Route::post('/fish/{id}/tribe-names', [FishTribeNameController::class, 'store'])->whereNumber('id')->name('fish.tribe-names.store');
         Route::post('/fish/{id}/tribe-names/main-name', [FishTribeNameController::class, 'storeMainName'])->whereNumber('id')->name('fish.tribe-names.main-name');
+        Route::post('/fish/{id}/tribe-names/remove-legacy', [FishTribeNameController::class, 'removeLegacy'])->whereNumber('id')->name('fish.tribe-names.remove-legacy');
         Route::post('/fish/{id}/tribe-names/classify', [FishTribeNameController::class, 'classify'])->whereNumber('id')->name('fish.tribe-names.classify');
         Route::get('/fish/{id}/tribe-names/backups/{backupId}/preview', [FishTribeNameController::class, 'restorePreview'])->whereNumber(['id', 'backupId'])->name('fish.tribe-names.restore-preview');
         Route::post('/fish/{id}/tribe-names/backups/{backupId}/restore', [FishTribeNameController::class, 'restore'])->whereNumber(['id', 'backupId'])->name('fish.tribe-names.restore');

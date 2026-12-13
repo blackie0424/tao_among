@@ -305,3 +305,77 @@ it('keeps names that differ only by case apart when classifying and unclassifyin
     $this->post("/fish/{$fish->id}/tribe-names/classify", ['name' => 'Bb', 'tribes' => []])->assertSessionHasNoErrors();
     expect(namesOf($fish))->toBe([['yayo', 'bb']]);
 });
+
+// ==================== AC 19：從魚名移除 ====================
+
+it('removes a classified legacy name from fish.name after backing up, and keeps the tribe names', function () {
+    $fish = Fish::factory()->create(['name' => 'Aa、Bb、Cc']);
+    FishTribeName::create(['fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => 'Bb']);
+    $this->actingAs(legacyEditor());
+
+    $this->post("/fish/{$fish->id}/tribe-names/remove-legacy", ['name' => 'Bb'])->assertSessionHasNoErrors();
+
+    expect($fish->fresh()->name)->toBe('Aa、Cc');
+    expect(namesOf($fish))->toBe([['yayo', 'Bb']]);
+    $backup = FishNameBackup::where('fish_id', $fish->id)->orderByDesc('id')->first();
+    expect($backup->fish_name)->toBe('Aa、Bb、Cc');
+    $this->get("/fish/{$fish->id}")->assertInertia(fn (Assert $page) => $page
+        ->where('fish.names', fn ($names) => collect($names)->pluck('name')->all() === ['Aa', 'Cc', 'Bb']));
+});
+
+it('refuses to remove a legacy name that is not classified into any tribe yet', function () {
+    $fish = Fish::factory()->create(['name' => 'Aa、Bb']);
+    // 只有大小寫不同的部落名稱不算「已歸類」
+    FishTribeName::create(['fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => 'bb']);
+    $this->actingAs(legacyEditor());
+
+    $this->post("/fish/{$fish->id}/tribe-names/remove-legacy", ['name' => 'Bb'])->assertSessionHasErrors('name');
+
+    expect($fish->fresh()->name)->toBe('Aa、Bb');
+    expect(FishNameBackup::where('fish_id', $fish->id)->count())->toBe(0);
+});
+
+it('never removes the main name, or a name that is not in fish.name any more', function () {
+    $fish = Fish::factory()->create(['name' => 'Aa、Bb']);
+    FishTribeName::create(['fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => 'Aa']);
+    FishTribeName::create(['fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => 'Zz']);
+    $this->actingAs(legacyEditor());
+
+    $this->post("/fish/{$fish->id}/tribe-names/remove-legacy", ['name' => 'Aa'])->assertSessionHasErrors('name');
+    $this->post("/fish/{$fish->id}/tribe-names/remove-legacy", ['name' => 'Zz'])->assertSessionHasErrors('name');
+
+    expect($fish->fresh()->name)->toBe('Aa、Bb');
+});
+
+it('rejects removing the same name twice (stale form)', function () {
+    $fish = Fish::factory()->create(['name' => 'Aa、Bb']);
+    FishTribeName::create(['fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => 'Bb']);
+    $this->actingAs(legacyEditor());
+
+    $this->post("/fish/{$fish->id}/tribe-names/remove-legacy", ['name' => 'Bb'])->assertSessionHasNoErrors();
+    $this->post("/fish/{$fish->id}/tribe-names/remove-legacy", ['name' => 'Bb'])->assertSessionHasErrors('name');
+
+    expect($fish->fresh()->name)->toBe('Aa');
+});
+
+it('forbids viewer and guest on remove-legacy', function (string $role) {
+    $fish = Fish::factory()->create(['name' => 'Aa、Bb']);
+    FishTribeName::create(['fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => 'Bb']);
+    $this->actingAs($role === 'viewer' ? User::factory()->lineViewer()->create() : User::factory()->lineGuest()->create());
+
+    $this->post("/fish/{$fish->id}/tribe-names/remove-legacy", ['name' => 'Bb'])->assertForbidden();
+
+    expect($fish->fresh()->name)->toBe('Aa、Bb');
+})->with(['viewer', 'guest']);
+
+it('can restore a removal from the backup', function () {
+    $fish = Fish::factory()->create(['name' => 'Aa、Bb']);
+    FishTribeName::create(['fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => 'Bb']);
+    $this->actingAs(legacyEditor());
+    $this->post("/fish/{$fish->id}/tribe-names/remove-legacy", ['name' => 'Bb']);
+    $backup = FishNameBackup::where('fish_id', $fish->id)->orderByDesc('id')->first();
+
+    $this->post("/fish/{$fish->id}/tribe-names/backups/{$backup->id}/restore", ['preview_token' => previewTokenOf($this, $fish, $backup)])->assertSessionHasNoErrors();
+
+    expect($fish->fresh()->name)->toBe('Aa、Bb');
+});

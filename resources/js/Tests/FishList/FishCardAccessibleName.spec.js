@@ -41,11 +41,13 @@ const mountCard = (fish) =>
   mount(FishCard, { props: { fish: { id: 7, image_url: '/storage/images/fish.jpg', ...fish } }, attachTo: document.body })
 
 describe('FishCard 的可及名稱與鍵盤停駐點', () => {
-  it('有照片、有其他名稱：連結的可及名稱是「第一個名稱，還有其他名稱」，魚名不重複', () => {
-    const wrapper = mountCard({ name: '甲、乙' })
+  it('有照片、有其他名稱：連結的可及名稱依序念出所有名稱，魚名不重複', () => {
+    const wrapper = mountCard({ name: '甲、乙', names: ['甲', '乙'] })
 
     expect(wrapper.get('img').attributes('alt')).toBe('')
-    expect(accessibleName(wrapper.get('a').element)).toBe('甲，還有其他名稱')
+    // 兩個名稱各自是獨立的區塊（報讀軟體逐塊念）；這個工具只是把文字接起來
+    expect(accessibleName(wrapper.get('a').element)).toBe('甲乙')
+    expect(wrapper.findAll('a [data-testid="item-title"], a [data-testid="item-other-name"]').map((el) => el.text())).toEqual(['甲', '乙'])
     wrapper.unmount()
   })
 
@@ -56,15 +58,15 @@ describe('FishCard 的可及名稱與鍵盤停駐點', () => {
     wrapper.unmount()
   })
 
-  it('沒有音檔：整張卡片只有連結一個鍵盤停駐點，「…」不可聚焦', () => {
+  it('沒有音檔：整張卡片只有連結一個鍵盤停駐點，其他名稱不可聚焦', () => {
     const wrapper = mountCard({ name: '甲、乙' })
 
     expect(wrapper.element.querySelectorAll(FOCUSABLE)).toHaveLength(1)
-    expect(wrapper.get('[data-testid="item-other-names"]').element.querySelector(FOCUSABLE)).toBeNull()
+    expect(wrapper.get('[data-testid="item-other-name"]').element.querySelector(FOCUSABLE)).toBeNull()
     wrapper.unmount()
   })
 
-  it('有音檔：停駐點是連結加播放鈕共 2 個，有沒有「…」都一樣，播放鈕仍可用鍵盤操作', () => {
+  it('有音檔：停駐點是連結加播放鈕共 2 個，有沒有其他名稱都一樣，播放鈕仍可用鍵盤操作', () => {
     const withMarker = mountCard({ name: '甲、乙', audio_url: '/storage/audio/a.mp3' })
     const withoutMarker = mountCard({ name: '甲', audio_url: '/storage/audio/a.mp3' })
 

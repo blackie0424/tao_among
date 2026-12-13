@@ -19,9 +19,12 @@ class FishSearchService implements FishSearchServiceInterface
 {
     protected $fishService;
 
-    public function __construct(FishServiceInterface $fishService)
+    private ?FishTribeNameService $tribeNames = null;
+
+    public function __construct(FishServiceInterface $fishService, ?FishTribeNameService $tribeNames = null)
     {
         $this->fishService = $fishService;
+        $this->tribeNames = $tribeNames;
     }
 
     /**
@@ -260,6 +263,7 @@ class FishSearchService implements FishSearchServiceInterface
             ->with([
                 'tribalClassifications:id,fish_id,tribe,food_category',
                 'displayCaptureRecord:id,image_path,image_position,image_scale',
+                'tribeNames:id,fish_id,tribe,name',
             ])
             ->find($id);
 
@@ -270,6 +274,7 @@ class FishSearchService implements FishSearchServiceInterface
         return [
             'id' => $fish->id,
             'name' => $fish->name,
+            'names' => $this->namesOf($fish),
             'image_url' => $fish->image_url,
             'display_image_url' => $fish->display_image_url,
             'display_image_position' => $fish->displayCaptureRecord?->image_position ?? null,
@@ -611,6 +616,7 @@ class FishSearchService implements FishSearchServiceInterface
             ->select($selects)
             ->with([
                 'displayCaptureRecord:id,image_path,image_position,image_scale', // 預載圖鑑主圖關聯
+                'tribeNames:id,fish_id,tribe,name', // 清單顯示所有名稱（魚頁用同一個函式）
             ]);
     }
 
@@ -645,12 +651,21 @@ class FishSearchService implements FishSearchServiceInterface
         ];
     }
 
+    /** 清單卡片顯示的所有名稱（與魚頁同一個函式）；不帶部落標籤，所以不分角色。 */
+    private function namesOf(Fish $fish): array
+    {
+        $this->tribeNames ??= app(FishTribeNameService::class);
+
+        return array_column($this->tribeNames->displayNames($fish), 'name');
+    }
+
     /** 映射精簡欄位（模型 accessor 提供 image_url、display_image_url 和 audio_url） */
     private function toListItem(Fish $f): array
     {
         return [
             'id' => $f->id,
             'name' => $f->name,
+            'names' => $this->namesOf($f),
             'image_url' => $f->image_url,
             'display_image_url' => $f->display_image_url, // 優先使用圖鑑主圖
             'display_image_position' => $f->displayCaptureRecord?->image_position ?? null,

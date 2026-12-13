@@ -57,6 +57,14 @@ class FishTribeNameController extends Controller
         return back()->with('success', '已更新歸類');
     }
 
+    public function removeLegacy(Request $request, int $id): RedirectResponse
+    {
+        $data = $request->validate(['name' => 'required|string']);
+        $this->service->removeLegacyName($id, $data['name']);
+
+        return back()->with('success', '已從魚名移除');
+    }
+
     public function restorePreview(int $id, int $backupId): JsonResponse
     {
         try {

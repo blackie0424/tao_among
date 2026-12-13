@@ -26,7 +26,23 @@
             {{ tribe }}
           </label>
         </div>
-        <button type="button" class="min-h-touch-secondary px-3 rounded bg-brand text-white" @click="classify(item)">存歸類</button>
+        <div class="flex flex-wrap items-center gap-3">
+          <button type="button" class="min-h-touch-secondary px-3 rounded bg-brand text-white" @click="classify(item)">存歸類</button>
+          <!-- 已經歸到至少一個部落才開放；移除後這個名稱仍在各部落名稱裡，魚頁與清單照樣列出 -->
+          <button
+            type="button"
+            class="min-h-touch-secondary px-3 rounded border border-red-600 text-red-700 disabled:opacity-50"
+            :disabled="!item.tribes.length"
+            :aria-describedby="`remove-hint-${item.name}`"
+            data-testid="remove-legacy"
+            @click="removeLegacy(item)"
+          >
+            從魚名移除
+          </button>
+          <span :id="`remove-hint-${item.name}`" class="text-elder-aux text-elder-subtext">
+            {{ item.tribes.length ? '會先備份，部落名稱不受影響' : '先歸到至少一個部落才能移除' }}
+          </span>
+        </div>
       </fieldset>
     </section>
 
@@ -177,6 +193,12 @@ function saveRename(row) {
       focusById(`edit-${row.id}`)
     },
   })
+}
+
+function removeLegacy(item) {
+  if (!item.tribes.length) return
+  if (!window.confirm(`把「${item.name}」從魚名移除？部落名稱會保留，之後還能從備份還原。`)) return
+  router.post(`${base}/remove-legacy`, { name: item.name }, opts)
 }
 
 function classify(item) {

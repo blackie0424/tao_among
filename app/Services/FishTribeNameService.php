@@ -158,6 +158,27 @@ class FishTribeNameService
         });
     }
 
+    /**
+     * 從魚名移除：把一個舊名稱從 fish.name 拿掉（部落名稱不動，魚頁與清單仍會列出它）。
+     * 主要名稱（第一個）不能移除；舊名稱要至少歸到一個部落（完整字串相同的部落名稱）才可以。先鎖魚並備份。
+     */
+    public function removeLegacyName(int $fishId, string $name): void
+    {
+        DB::transaction(function () use ($fishId, $name) {
+            $fish = Fish::lockForUpdate()->findOrFail($fishId);
+            $names = $this->splitter->split((string) $fish->name);
+            if (! in_array($name, array_slice($names, 1), true)) {
+                throw ValidationException::withMessages(['name' => $names !== [] && $names[0] === $name ? '主要名稱不能從魚名移除' : self::GONE_MESSAGE]);
+            }
+            $classified = FishTribeName::where('fish_id', $fishId)->get(['name'])->contains(fn ($row) => $row->name === $name);
+            if (! $classified) {
+                throw ValidationException::withMessages(['name' => '這個名稱還沒有歸到任何部落，不能從魚名移除']);
+            }
+            $this->backup($fish);
+            $fish->update(['name' => implode(FishNameSplitter::SEPARATOR, array_values(array_filter($names, fn ($n) => $n !== $name)))]);
+        });
+    }
+
     /** 改主要名稱（fish.name）：先鎖魚並備份；目前不含「、」的魚不能存入含「、」的值 */
     public function updateMainName(int $fishId, string $name): Fish
     {

@@ -448,3 +448,50 @@ chung 於 Discord 確認（2026-11-26）。參考 puma.taipei/heart-island 的�
 
 - 一條魚有多個名字、可能同時屬於兩個總稱：第一版只能放一個，由田調人員決定放哪一組。
 - 同種異名的魚是否要合併：另外用既有的合併功能一條一條決定。
+
+## 11. 部落對應名稱（#350）
+
+### 11.1 問題
+
+同一種魚在不同部落常有不同名稱，但魚只有一個名稱欄位（`fish.name`），多個名稱靠「、」串在同一個字串裡，標不出哪個名稱是哪個部落的叫法。錄音有部落欄位（`fish_audios.locate`），但主要發音「每個名稱一段」不分部落；魚頁、錄音、A–Z 索引、「同名」檢視各處面對整串名稱的行為不一致。「大家怎麼說」已能收各部落的說法，但與正式資料完全分開、不回寫。
+
+### 11.2 決定與理由
+
+2026-12-12～13 與 chung 確認；宮城質疑後規格改為 22 條驗收條件、4 步。
+
+| 決定 | 理由 | 沒選的 |
+|---|---|---|
+| 新增 `fish_tribe_names(fish_id, tribe, name)`：每個部落零到多筆，名稱是獨立的文字，不跟著 `fish.name` 變；「用主要名稱」只是把當下的 `fish.name` 複製進去 | 部落名稱是獨立記下的事實，不該因主要名稱改了被動改變；同一組（部落、名稱）只對應一筆，改名、刪除、錄音歸屬都不用額外判斷 | 空值＝「跟主要名稱相同」並跟著變（同組可能對應兩筆） |
+| 唯一性由服務層在鎖魚後以完整字串（`===`）比對，不建資料庫唯一索引 | MySQL 字串比對不分大小寫，會把「Bb」「bb」當成重複；大小寫不同視為不同名稱（與 `FishNameSplitter` 一致） | 唯一索引 |
+| 所有會改名稱、部落名稱、錄音（部落、名稱）、主要發音的入口共用鎖順序：先鎖魚、再鎖錄音，鎖後重讀再驗證（`FishTribeNameService`、`FishAudioRecordingService`、`AudioConfirmService`、`FishController::updateName`、LINE 上傳） | 兩人同時操作時不會留下對不上的配對或兩段主要發音；表單與 LINE 暫存資料過期（名稱已被改、刪，連最後一筆被刪也算）一律拒絕 | 各入口各自驗證 |
+| 舊的「、」名稱不自動轉換：田調人員在編輯頁勾選歸到部落（只新增部落名稱，不改 `fish.name`）；歸類完成後由編輯按「從魚名移除」才拿掉，主要名稱不能移除、沒歸到任何部落不能移除 | 手動搬可以逐條確認；兩個動作分開，魚頁與清單看得到部落名稱前不會有名稱消失 | 一次轉換並自動移除 |
+| 每次改名稱、歸類、刪除、改主要名稱、移除、還原之前備份該魚的 `fish.name` 與全部部落名稱（`fish_name_backups`，每條魚留最近 5 份，不含錄音）；還原前列出將新增、移除、改變的項目並要求確認，確認要帶預覽的 token（鎖後重算差異不同就要求重新預覽），在一個交易內還原；還原前也先備份目前狀態 | 手動搬資料出錯要救得回來；備份不含錄音，因為這些操作不改錄音（錄音隨部落名稱改字而跟著改名不在備份範圍） | 備份含錄音（要處理錄音增刪、檔案、主要發音衝突） |
+| 錄音的（部落、名稱）沿用 `locate`、`spoken_name` 兩欄比對，不加外鍵；對不上任何部落名稱的歸「未對應」（含舊錄音部落為空），由編輯改派，不自動猜；刪除部落名稱後錄音保留、重新新增同一名稱自動對上 | 舊資料與 LINE 流程都靠兩欄；「未對應」「刪除後重新對上」只有用兩欄比對才成立 | 外鍵指向 `fish_tribe_names` |
+| 魚有部落名稱時，主要發音改成每個（部落、名稱）最多一段（未對應的組也可以設，要有名稱）；沒有部落名稱的魚維持每個名稱一段。改派部落或名稱清除主要標記；部落名稱改字時錄音在同一交易內跟著改名並保留標記（新名稱那組已有別段主要發音就清除這組的標記） | 各部落唸法都有代表；沒有部落名稱的魚行為與以前完全一樣 | 全部魚都改成每（部落、名稱）一段 |
+| 魚有部落名稱時，網頁錄音表單與 LINE 都是先選部落、再從該部落的名稱選；該部落沒有名稱時顯示「這個部落還沒有名稱，請先到部落名稱設定」並不能存檔 | 錄音對應到正確的部落與名稱 | LINE 維持先選名稱 |
+| 魚頁、清單的名稱用同一個函式（`FishTribeNameService::displayNames`）：主要名稱在前、接著 `fish.name` 其餘還沒歸類的舊名稱、再來部落名稱，相同文字一次；清單每個名稱各一行、不顯示部落，取代 #348 的「只顯示第一個加…」（chung 2026-12-13 選設計稿版本 2：主要名稱 22px 宋體粗體，其他 18px 次要字色） | 名稱都看得到，搜尋命中別名不必另加小字；搬遷期未歸類的舊名稱不會從魚頁消失（chung 確認） | 只顯示主要名稱＋部落名稱；清單加「符合名稱」小字 |
+| 部落標籤（`name_tribes`）只給田調人員與管理者：列入 `AudioVisibilityService` 的限制欄位，一般使用者的回應裡不存在；標籤是文字，各自帶那一組（部落、名稱）的播放鈕；部落名稱模式不回退到魚的目前發音檔 | 與錄音同一類的資料，後端就不能給；目前發音檔可能是未對應的另一組，播它會繞過部落配對 | 前端隱藏 |
+| 權限沿用 `editor`／`admin`；不新增角色 | 與其他編輯路由一致 | 新角色 |
+| 兩條搜尋路徑（清單 `FishSearchService::paginate`、搜尋頁 `applyNameFilter`）都比對 `fish.name` 或任一部落名稱，規則與以前一致 | 搜尋任一個名稱都找得到這條魚 | 只搜 `fish.name` |
+
+### 11.3 架構
+
+- 資料：`fish_tribe_names(id, fish_id → fish cascade, tribe, name, timestamps)`、`fish_name_backups(id, fish_id → fish cascade, fish_name, tribe_names json, created_by, created_at)`；錄音仍是 `fish_audios(locate, spoken_name, is_primary)`。
+- 編輯頁：`GET /fish/{id}/tribe-names`（`FishTribeNameController`，`Pages/Fish/TribeNames.vue`）；新增、改字、刪除、用主要名稱、歸類（`classify`）、從魚名移除（`remove-legacy`）、還原預覽與還原（`backups/{id}/preview`、`restore`）。寫入全部在 `FishTribeNameService`。
+- 錄音：`FishAudioRecordingService`（`hasTribeNames` 判斷走哪套規則；`resolveSpokenName`、`create`、`updateTribe`、`assignName`、`setPrimary`、`replaceFile`、`delete`、`groupsFor`）、`AudioConfirmService`、`UploadController::confirmAudio`（`tribe_mode` 標記表單開啟時有部落名稱）、`LineBotController` 與 `Services/Line/LineAudioFlowState`（先選部落模式）。畫面：`AudioRecordForm`（先選部落再選名稱，方向鍵）、`CreateFishAudio`、`Fish/EditAudio`、`FishAudioList`（依（部落、名稱）分組與未對應）。
+- 魚頁與清單：`FishController::getFish` 在 `fish.names` 給 `[{name, name_tribes}]`；`FishSearchService` 的清單項目帶 `names`（字串陣列、不帶部落）；前端 `utils/fishSpellings.js` 的 `pickNameRows` 依（部落、名稱）挑錄音，`FishDetailTop`、`FishAudioSection`、`FishCard`／`ItemCard` 顯示。
+
+### 11.4 切分
+
+| 順序 | 內容 | 狀態 |
+|---|---|---|
+| 1 | 部落名稱資料表、服務、編輯頁（驗收 1–5） | 完成 |
+| 2 | 舊名稱歸類、備份與還原、主要名稱限制、搜尋（驗收 6–11） | 完成 |
+| 3 | 錄音依部落名稱、未對應、主要發音、鎖順序（驗收 12–16） | 完成 |
+| 4a | 魚頁名稱與部落標籤（驗收 17–18） | 完成 |
+| 4b | 清單顯示所有名稱、從魚名移除、文件（驗收 19–22） | 完成 |
+
+### 11.5 未定與之後
+
+- 歸類完成後移除清單的「…」標記與拆名稱程式，另開清理 issue。
+- LINE 魚卡「播放發音」的選單（#185）等本項做完再做；依登入者部落顯示不同名稱要先有使用者部落資料，另開 issue。

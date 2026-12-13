@@ -164,3 +164,30 @@ describe('TribeNames 歸類與還原', () => {
     wrapper.unmount()
   })
 })
+
+describe('TribeNames 從魚名移除（#350 AC 19）', () => {
+  beforeEach(() => vi.clearAllMocks())
+  const removeButton = (wrapper, index = 0) => wrapper.findAll('[data-testid="remove-legacy"]')[index]
+
+  it('還沒歸到任何部落的舊名稱：按鈕停用並說明原因，按了也不送出', async () => {
+    const wrapper = mount(TribeNames, { props: { ...baseProps, legacyNames: [{ name: 'Bb', tribes: [] }] } })
+
+    expect(removeButton(wrapper).attributes('disabled')).toBeDefined()
+    expect(wrapper.get('[data-testid="legacy-names"]').text()).toContain('先歸到至少一個部落才能移除')
+    await removeButton(wrapper).trigger('click')
+    expect(mockRouter.post).not.toHaveBeenCalled()
+  })
+
+  it('已歸到部落：確認後送出名稱；取消確認就不送', async () => {
+    const wrapper = mount(TribeNames, { props: baseProps })
+    expect(removeButton(wrapper).attributes('disabled')).toBeUndefined()
+
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(false)
+    await removeButton(wrapper).trigger('click')
+    expect(mockRouter.post).not.toHaveBeenCalled()
+
+    vi.spyOn(window, 'confirm').mockReturnValueOnce(true)
+    await removeButton(wrapper).trigger('click')
+    expect(mockRouter.post).toHaveBeenCalledWith('/fish/7/tribe-names/remove-legacy', { name: 'Bb' }, expect.anything())
+  })
+})

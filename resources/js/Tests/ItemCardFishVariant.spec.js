@@ -171,18 +171,34 @@ describe('ItemCard 照片框寬高比（imageAspect）', () => {
   })
 })
 
-describe('ItemCard 還有其他名稱的標示（hasOtherNames）', () => {
-  it('fish 版傳入 hasOtherNames：名稱後面多一塊「…」，名稱欄文字不變', () => {
-    const wrapper = mountFish({ imageUrl: '/fish.jpg', hasOtherNames: true })
+describe('ItemCard 其他名稱（otherNames，#350 AC 20）', () => {
+  it('fish 版：主要名稱 22px 宋體粗體；其他名稱每個一行、18px 次要字色，沒有「…」', () => {
+    const wrapper = mountFish({ imageUrl: '/fish.jpg', otherNames: ['Bb', 'Cc'] })
 
-    expect(wrapper.get('[data-testid="item-title"]').text()).toBe('飛魚')
-    expect(wrapper.get('[data-testid="item-other-names"]').text()).toContain('還有其他名稱')
+    const title = wrapper.get('[data-testid="item-title"]')
+    expect(title.text()).toBe('飛魚')
+    expect(title.classes()).toEqual(expect.arrayContaining(['font-serif', 'text-elder-name', 'font-bold']))
+    const others = wrapper.findAll('[data-testid="item-other-name"]')
+    expect(others.map((o) => o.text())).toEqual(['Bb', 'Cc'])
+    for (const other of others) {
+      expect(other.classes()).toEqual(expect.arrayContaining(['text-elder-body', 'text-elder-subtext']))
+      expect(other.element.tagName).toBe('DIV') // 每個名稱獨佔一行
+    }
+    expect(wrapper.text()).not.toContain('…')
   })
 
-  it('沒傳或傳 false：沒有「…」，有發音鈕時仍在卡片最右邊', () => {
+  it('名稱過長時換行，不截斷', () => {
+    const wrapper = mountFish({ imageUrl: '/fish.jpg', title: '一個非常非常長的名稱'.repeat(5), otherNames: ['另一個非常長的名稱'.repeat(5)] })
+
+    expect(wrapper.get('[data-testid="item-title"]').classes()).toContain('break-words')
+    expect(wrapper.get('[data-testid="item-title"]').classes()).not.toContain('truncate')
+    expect(wrapper.get('[data-testid="item-other-name"]').classes()).toContain('break-words')
+  })
+
+  it('沒傳 otherNames：只有主要名稱，有發音鈕時仍在卡片最右邊', () => {
     const wrapper = mountFish({ imageUrl: '/fish.jpg', audioUrl: '/a.mp3' })
 
-    expect(wrapper.find('[data-testid="item-other-names"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="item-other-name"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="volume"]').exists()).toBe(true)
   })
 })
