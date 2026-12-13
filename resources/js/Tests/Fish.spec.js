@@ -314,7 +314,7 @@ describe('發音功能依角色顯示', () => {
 })
 
 const expectedActions = [
-  ['basic', '基本', [['編輯名稱', '/fish/1/edit']]],
+  ['basic', '基本', [['編輯名稱', '/fish/1/edit'], ['部落名稱', '/fish/1/tribe-names']]],
   ['local', '地方知識', [['編輯地方知識', '/fish/1/tribal-classifications/create']]],
   ['advanced', '進階知識', [['管理進階知識', '/fish/1/knowledge-list']]],
   ['reference', '文獻知識', [['管理文獻知識', '/fish/1/reference-knowledge']]],
@@ -454,7 +454,7 @@ it('基本 tab 頂部將合併與刪除排在編輯名稱後方並保留間隔',
   expect(danger.get('a[href="/fish/1/merge"]').text()).toBe('合併魚類')
   expect(danger.get('a').classes()).toContain('text-red-700')
   expect(danger.get('button').classes()).toContain('bg-red-600')
-  expect(actions.get('[data-testid="tab-edit-actions"]').text()).toBe('編輯名稱')
+  expect(actions.get('[data-testid="tab-edit-actions"]').text()).toBe('編輯名稱部落名稱')
   expect(actions.element.firstElementChild.dataset.testid).toBe('tab-edit-actions')
   expect(actions.element.children[1].getAttribute('aria-label')).toBe('魚類刪除與合併')
   expect(basic.element.children[0].dataset.testid).toBe('basic-management-actions')
