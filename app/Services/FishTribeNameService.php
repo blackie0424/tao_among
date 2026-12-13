@@ -93,6 +93,30 @@ class FishTribeNameService
         });
     }
 
+    /**
+     * 顯示用的名稱清單（魚頁、清單共用）：主要名稱（fish.name 拆出的第一個）在前，接著 fish.name 其餘的舊名稱，
+     * 再來是部落名稱；相同文字只列一次（大小寫不同視為不同名稱）。每個名稱附所屬的部落（沒有就是空陣列），
+     * 部落依設定的部落順序。沒有部落名稱的魚就是 fish.name 拆出的名稱。
+     *
+     * @return list<array{name: string, name_tribes: list<string>}>
+     */
+    public function displayNames(Fish $fish): array
+    {
+        $rows = $fish->relationLoaded('tribeNames') ? $fish->tribeNames : $fish->tribeNames()->orderBy('id')->get();
+        $order = array_flip(config('fish_options.tribes', []));
+        $rows = $rows->sortBy(fn ($row) => $order[$row->tribe] ?? PHP_INT_MAX)->values();
+
+        $names = $this->splitter->split((string) $fish->name);
+        foreach ($rows as $row) {
+            $names[] = $row->name;
+        }
+
+        return array_map(fn (string $name) => [
+            'name' => $name,
+            'name_tribes' => $rows->filter(fn ($row) => $row->name === $name)->pluck('tribe')->unique()->values()->all(),
+        ], array_values(array_unique($names)));
+    }
+
     /** 舊名稱：fish.name 以「、」拆出的名稱，第一個是主要名稱，其餘為舊名稱；各自附已歸到哪些部落 */
     public function legacyNames(Fish $fish): array
     {

@@ -168,3 +168,34 @@ describe('FishDetailTop 依拼字播放（#159 AC 26）', () => {
     expect(wrapper.find('[data-testid="volume"]').exists()).toBe(false)
   })
 })
+
+describe('FishDetailTop 名稱附部落標籤（#350 AC 17、18）', () => {
+  afterEach(() => mockUsePage.mockReturnValue({ props: { auth: { user: null } } }))
+  const loc = (id, name, tribe) => ({ id, name: `f${id}.m4a`, url: `/f${id}.m4a`, spoken_name: name, locate: tribe })
+  const mountTop = (fish) => mount(FishDetailTop, { props: { fish: { id: 1, image_url: '/a.jpg', audio_url: null, ...fish } } })
+
+  it('魚名那一行：名稱後面接著每個部落標籤，標籤各自帶它那一組的播放鈕；標籤是文字', () => {
+    mockUsePage.mockReturnValue({ props: { auth: { user: { role: 'editor' } } } })
+    const wrapper = mountTop({
+      name: 'Rahet',
+      names: [{ name: 'Rahet', name_tribes: ['yayo', 'imowrod'] }, { name: 'Mavaheng', name_tribes: ['yayo'] }],
+      audios: [loc(4, 'Rahet', 'yayo'), loc(9, 'Rahet', 'imowrod'), loc(5, 'Mavaheng', 'yayo')],
+    })
+
+    const sequence = wrapper.get('h1').findAll('[data-testid="spelling"], [data-testid="tribe-tag"], [data-testid="volume"]').map((el) => {
+      const id = el.attributes('data-testid')
+      return id === 'volume' ? `▶${el.attributes('data-url')}` : el.text()
+    })
+    expect(sequence).toEqual(['Rahet', 'yayo', '▶/f4.m4a', 'imowrod', '▶/f9.m4a', 'Mavaheng', 'yayo', '▶/f5.m4a'])
+  })
+
+  it('標籤沒有錄音時仍顯示標籤（只有文字），一般使用者看不到標籤', () => {
+    mockUsePage.mockReturnValue({ props: { auth: { user: { role: 'editor' } } } })
+    const withTags = mountTop({ name: 'Rahet', names: [{ name: 'Rahet', name_tribes: ['yayo'] }], audios: [] })
+    expect(withTags.get('h1').text()).toBe('Rahetyayo')
+
+    mockUsePage.mockReturnValue({ props: { auth: { user: { role: 'viewer' } } } })
+    const plain = mountTop({ name: 'Rahet', names: [{ name: 'Rahet' }] })
+    expect(plain.find('[data-testid="tribe-tag"]').exists()).toBe(false)
+  })
+})

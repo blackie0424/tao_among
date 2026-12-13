@@ -21,10 +21,15 @@
          <div class="flex min-w-0 items-center gap-3 flex-grow">
            <!-- 多個拼字：拼字後面接著它的播放鈕（拼字 ▶ 拼字 ▶），沒有錄音的拼字只顯示文字 -->
            <h1 v-if="spellingItems.length" class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 break-words font-serif text-elder-title font-bold text-elder-text tracking-tight">
-             <span v-for="({ spelling, audio }, index) in spellingItems" :key="spelling" class="inline-flex min-w-0 items-center gap-1">
+             <span v-for="({ spelling, audio, tags }, index) in spellingItems" :key="spelling" class="inline-flex min-w-0 flex-wrap items-center gap-1">
                <span v-if="index > 0" class="sr-only">、</span>
                <span data-testid="spelling" class="min-w-0 break-words">{{ spelling }}</span>
-               <Volume v-if="audio" :audioUrl="audio.url" :audioId="audio.id" />
+               <!-- 名稱所屬的部落（田調人員與管理者才有）：標籤是文字，各自播那一組（部落、名稱）的錄音 -->
+               <template v-for="tag in tags" :key="tag.tribe">
+                 <span data-testid="tribe-tag" class="rounded border border-rule px-1 font-sans text-elder-aux font-normal capitalize text-elder-subtext">{{ tag.tribe }}</span>
+                 <Volume v-if="tag.audio" :audioUrl="tag.audio.url" :audioId="tag.audio.id" />
+               </template>
+               <Volume v-if="!tags.length && audio" :audioUrl="audio.url" :audioId="audio.id" />
              </span>
            </h1>
            <h1 v-else class="min-w-0 break-words font-serif text-elder-title font-bold text-elder-text tracking-tight">{{ fish.name }}</h1>
@@ -49,7 +54,7 @@
 
 <script setup>
 import Volume from '@/Components/UI/Volume.vue'
-import { pickSpellingRecordings, splitFishName } from '@/utils/fishSpellings'
+import { pickNameRows } from '@/utils/fishSpellings'
 import LazyImage from '@/Components/UI/LazyImage.vue'
 import { usePage, Link } from '@inertiajs/vue3'
 import { computed } from 'vue'
@@ -64,23 +69,23 @@ const page = usePage()
 const user = computed(() => page.props.auth?.user)
 const hasAudioAccess = computed(() => canAccessAudio(user.value?.role))
 
-// 每個拼字播它的主要發音（沒有指定就是最早的一段）。多個拼字：每個拼字後面接著它的鈕；
-// 只有一個名稱：魚名旁一個鈕。所有拼字都對不到錄音（舊資料尚未對應）時，回退到魚的目前發音檔。
-const allRecordings = computed(() => (hasAudioAccess.value ? pickSpellingRecordings(props.fish) : []))
-const spellings = computed(() => splitFishName(props.fish?.name))
-const isMultiSpelling = computed(() => spellings.value.length > 1)
-// [{ spelling, audio }]：魚名的每個拼字，audio 為 null 表示這個拼字沒有錄音
+// 每個名稱一列（見 pickNameRows）：名稱有部落標籤時，名稱後面接著每個標籤與它那一組的播放鈕；
+// 沒有標籤時，多個名稱是「名稱 ▶ 名稱 ▶」，只有一個名稱是魚名旁一個鈕。
+// 所有名稱都對不到錄音（舊資料尚未對應）時，回退到魚的目前發音檔。
+const rows = computed(() => pickNameRows(hasAudioAccess.value ? props.fish : { ...props.fish, audios: [] }))
+const spellings = computed(() => rows.value.map((row) => row.name))
+const hasTags = computed(() => rows.value.some((row) => row.tags.length > 0))
+const hasAnyRecording = computed(() => rows.value.some((row) => row.audio || row.tags.some((tag) => tag.audio)))
+// [{ spelling, audio, tags }]：audio 為 null 表示這個名稱沒有錄音；有標籤時標籤一律顯示（即使還沒有錄音）
 const spellingItems = computed(() => {
-  if (!isMultiSpelling.value || allRecordings.value.length === 0) return []
-  return spellings.value.map((spelling) => ({
-    spelling,
-    audio: allRecordings.value.find((recording) => recording.spelling === spelling)?.audio ?? null,
-  }))
+  const useRows = hasTags.value || (rows.value.length > 1 && hasAnyRecording.value)
+  if (!useRows) return []
+  return rows.value.map((row) => ({ spelling: row.name, audio: row.audio, tags: row.tags }))
 })
 const singleAudioUrl = computed(() => {
   if (!hasAudioAccess.value) return null
-  if (isMultiSpelling.value && allRecordings.value.length > 0) return null // 已改成各拼字一個鈕
-  return allRecordings.value[0]?.audio.url ?? props.fish?.audio_url ?? null
+  if (spellingItems.value.length > 0) return null // 已改成各名稱（與各部落標籤）一個鈕
+  return rows.value.find((row) => row.audio)?.audio.url ?? props.fish?.audio_url ?? null
 })
 const showSingleAudio = computed(() => !!singleAudioUrl.value)
 

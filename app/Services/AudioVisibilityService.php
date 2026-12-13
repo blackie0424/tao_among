@@ -11,6 +11,8 @@ class AudioVisibilityService
         'audio_duration',
         'audio_filename',
         'audios',
+        // 名稱所屬的部落（#350）：和錄音一樣只有田調人員與管理者看得到
+        'name_tribes',
     ];
 
     public function __construct(private readonly PayloadFieldFilter $fieldFilter) {}
