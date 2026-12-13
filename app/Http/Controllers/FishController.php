@@ -281,9 +281,9 @@ class FishController extends Controller
         Log::info('Headers: ', $request->headers->all());
         Log::info('========================');
 
-        $fish = Fish::findOrFail($id);
+        Fish::findOrFail($id);
         $request->validate(['name' => 'required|string|max:255']);
-        $fish->update(['name' => $request->name]);
+        $fish = app(\App\Services\FishTribeNameService::class)->updateMainName((int) $id, $request->name);
 
         Log::info('魚類名稱已更新: '.$fish->name);
 

@@ -48,7 +48,10 @@ class FishSearchService implements FishSearchServiceInterface
     protected function applyNameFilter(Builder $query, array $filters)
     {
         if (! empty($filters['name'])) {
-            $query->where('name', 'like', '%'.$filters['name'].'%');
+            $like = '%'.$filters['name'].'%';
+            // 名稱也比對部落名稱（任一個符合就算）
+            $query->where(fn ($q) => $q->where('name', 'like', $like)
+                ->orWhereHas('tribeNames', fn ($t) => $t->where('name', 'like', $like)));
         }
     }
 
@@ -302,7 +305,10 @@ class FishSearchService implements FishSearchServiceInterface
         // 模糊/等值條件（FR-003）
         if (! empty($filters['name'])) {
             // FR-003 名稱模糊（大小寫不敏感）— 使用 LOWER + LIKE 以支援 SQLite/PG
-            $query->whereRaw('LOWER(name) LIKE ?', ['%'.strtolower($filters['name']).'%']);
+            $like = '%'.strtolower($filters['name']).'%';
+            // 名稱也比對部落名稱（任一個符合就算）
+            $query->where(fn ($q) => $q->whereRaw('LOWER(name) LIKE ?', [$like])
+                ->orWhereHas('tribeNames', fn ($t) => $t->whereRaw('LOWER(name) LIKE ?', [$like])));
         }
         $this->applyListTribalFilters($query, $filters);
         $this->applyListCaptureFilters($query, $filters);

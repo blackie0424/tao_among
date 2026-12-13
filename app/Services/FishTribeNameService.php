@@ -3,7 +3,9 @@
 namespace App\Services;
 
 use App\Models\Fish;
+use App\Models\FishNameBackup;
 use App\Models\FishTribeName;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
 
@@ -35,8 +37,9 @@ class FishTribeNameService
         $name = $this->normalize($name);
 
         return DB::transaction(function () use ($fishId, $tribe, $name) {
-            Fish::lockForUpdate()->findOrFail($fishId);
+            $fish = Fish::lockForUpdate()->findOrFail($fishId);
             $this->assertNotDuplicate($fishId, $tribe, $name, null);
+            $this->backup($fish);
 
             return FishTribeName::create(['fish_id' => $fishId, 'tribe' => $tribe, 'name' => $name]);
         });
@@ -53,6 +56,7 @@ class FishTribeNameService
                 throw ValidationException::withMessages(['name' => '這條魚目前沒有可複製的主要名稱']);
             }
             $this->assertNotDuplicate($fishId, $tribe, $main, null);
+            $this->backup($fish);
 
             return FishTribeName::create(['fish_id' => $fishId, 'tribe' => $tribe, 'name' => $main]);
         });
@@ -63,9 +67,10 @@ class FishTribeNameService
         $newName = $this->normalize($newName);
 
         return DB::transaction(function () use ($fishId, $nameId, $currentName, $newName) {
-            Fish::lockForUpdate()->findOrFail($fishId);
+            $fish = Fish::lockForUpdate()->findOrFail($fishId);
             $row = $this->lockedRow($fishId, $nameId, $currentName);
             $this->assertNotDuplicate($fishId, $row->tribe, $newName, $row->id);
+            $this->backup($fish);
             $row->update(['name' => $newName]);
 
             return $row;
@@ -75,9 +80,143 @@ class FishTribeNameService
     public function delete(int $fishId, int $nameId, string $currentName): void
     {
         DB::transaction(function () use ($fishId, $nameId, $currentName) {
-            Fish::lockForUpdate()->findOrFail($fishId);
-            $this->lockedRow($fishId, $nameId, $currentName)->delete();
+            $fish = Fish::lockForUpdate()->findOrFail($fishId);
+            $row = $this->lockedRow($fishId, $nameId, $currentName);
+            $this->backup($fish);
+            $row->delete();
         });
+    }
+
+    /** 舊名稱：fish.name 以「、」拆出的名稱，第一個是主要名稱，其餘為舊名稱；各自附已歸到哪些部落 */
+    public function legacyNames(Fish $fish): array
+    {
+        $legacy = array_slice($this->splitter->split((string) $fish->name), 1);
+        $rows = FishTribeName::where('fish_id', $fish->id)->orderBy('tribe')->get(['tribe', 'name']);
+
+        return array_map(fn (string $name) => [
+            'name' => $name,
+            'tribes' => $rows->filter(fn ($r) => $r->name === $name)->pluck('tribe')->values()->all(),
+        ], $legacy);
+    }
+
+    /**
+     * 歸類：把一個舊名稱設成「屬於這些部落」。補上沒有的、取消沒勾的（只動這個名稱的部落名稱），不改 fish.name、不動錄音。
+     *
+     * @param  list<string>  $tribes
+     */
+    public function classify(int $fishId, string $name, array $tribes): void
+    {
+        foreach ($tribes as $tribe) {
+            $this->assertTribe($tribe);
+        }
+
+        DB::transaction(function () use ($fishId, $name, $tribes) {
+            $fish = Fish::lockForUpdate()->findOrFail($fishId);
+            if (! in_array($name, array_slice($this->splitter->split((string) $fish->name), 1), true)) {
+                throw ValidationException::withMessages(['name' => self::GONE_MESSAGE]);
+            }
+            $existing = FishTribeName::where('fish_id', $fishId)->where('name', $name)->lockForUpdate()->get();
+            $this->backup($fish);
+
+            foreach ($existing->filter(fn ($r) => ! in_array($r->tribe, $tribes, true)) as $row) {
+                $row->delete();
+            }
+            foreach (array_diff(array_unique($tribes), $existing->pluck('tribe')->all()) as $tribe) {
+                FishTribeName::create(['fish_id' => $fishId, 'tribe' => $tribe, 'name' => $name]);
+            }
+        });
+    }
+
+    /** 改主要名稱（fish.name）：先鎖魚並備份；目前不含「、」的魚不能存入含「、」的值 */
+    public function updateMainName(int $fishId, string $name): Fish
+    {
+        return DB::transaction(function () use ($fishId, $name) {
+            $fish = Fish::lockForUpdate()->findOrFail($fishId);
+            $sep = FishNameSplitter::SEPARATOR;
+            if (str_contains($name, $sep) && ! str_contains((string) $fish->name, $sep)) {
+                throw ValidationException::withMessages(['name' => '主要名稱只能放一個名稱，不可含「、」']);
+            }
+            $this->backup($fish);
+            $fish->update(['name' => $name]);
+
+            return $fish;
+        });
+    }
+
+    /** 還原預覽：還原到這份備份時，魚名怎麼變、哪些部落名稱會新增或移除 */
+    public function restorePreview(int $fishId, int $backupId): array
+    {
+        $fish = Fish::findOrFail($fishId);
+        $backup = $this->backupOf($fishId, $backupId);
+
+        return $this->diff($fish, $backup, FishTribeName::where('fish_id', $fishId)->get(['tribe', 'name'])->map->only(['tribe', 'name'])->all());
+    }
+
+    /** 還原：一個交易內把 fish.name 與部落名稱換成備份的內容（不動錄音）；還原前先備份目前狀態，之後還能退回 */
+    public function restore(int $fishId, int $backupId): void
+    {
+        DB::transaction(function () use ($fishId, $backupId) {
+            $fish = Fish::lockForUpdate()->findOrFail($fishId);
+            $backup = $this->backupOf($fishId, $backupId);
+            $snapshot = $backup->tribe_names;
+            foreach ($snapshot as $item) {
+                $this->assertTribe((string) ($item['tribe'] ?? ''));
+            }
+            $current = FishTribeName::where('fish_id', $fishId)->lockForUpdate()->get();
+            $this->backup($fish);
+
+            $keep = [];
+            foreach ($snapshot as $item) {
+                $match = $current->first(fn ($r) => $r->tribe === $item['tribe'] && $r->name === $item['name'] && ! in_array($r->id, $keep, true));
+                if ($match) {
+                    $keep[] = $match->id;
+                } else {
+                    $keep[] = FishTribeName::create(['fish_id' => $fishId, 'tribe' => $item['tribe'], 'name' => $item['name']])->id;
+                }
+            }
+            FishTribeName::where('fish_id', $fishId)->whereNotIn('id', $keep)->delete();
+            $fish->update(['name' => $backup->fish_name]);
+        });
+    }
+
+    /** 備份：必須在已鎖魚的交易內呼叫。每條魚只留最近 FishNameBackup::KEEP 份 */
+    private function backup(Fish $fish): void
+    {
+        FishNameBackup::create([
+            'fish_id' => $fish->id,
+            'fish_name' => $fish->name,
+            'tribe_names' => FishTribeName::where('fish_id', $fish->id)->orderBy('id')->get(['tribe', 'name'])->map->only(['tribe', 'name'])->all(),
+            'created_by' => Auth::id(),
+            'created_at' => now(),
+        ]);
+        $stale = FishNameBackup::where('fish_id', $fish->id)->orderByDesc('id')->pluck('id')->slice(FishNameBackup::KEEP);
+        if ($stale->isNotEmpty()) {
+            FishNameBackup::whereIn('id', $stale)->delete();
+        }
+    }
+
+    private function backupOf(int $fishId, int $backupId): FishNameBackup
+    {
+        $backup = FishNameBackup::where('fish_id', $fishId)->find($backupId);
+        if (! $backup) {
+            throw ValidationException::withMessages(['backup' => '找不到這份備份（可能已被新的備份擠掉）']);
+        }
+
+        return $backup;
+    }
+
+    private function diff(Fish $fish, FishNameBackup $backup, array $current): array
+    {
+        $key = fn (array $r) => $r['tribe']."\0".$r['name'];
+        $snapshot = array_map(fn ($r) => ['tribe' => $r['tribe'], 'name' => $r['name']], $backup->tribe_names);
+        $currentKeys = array_map($key, $current);
+        $snapshotKeys = array_map($key, $snapshot);
+
+        return [
+            'fish_name' => $fish->name === $backup->fish_name ? null : ['from' => $fish->name, 'to' => $backup->fish_name],
+            'add' => array_values(array_filter($snapshot, fn ($r) => ! in_array($key($r), $currentKeys, true))),
+            'remove' => array_values(array_filter($current, fn ($r) => ! in_array($key($r), $snapshotKeys, true))),
+        ];
     }
 
     private function mainNameOrNull(Fish $fish): ?string

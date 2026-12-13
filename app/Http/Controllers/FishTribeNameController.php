@@ -3,9 +3,12 @@
 namespace App\Http\Controllers;
 
 use App\Models\Fish;
+use App\Models\FishNameBackup;
 use App\Services\FishTribeNameService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -24,6 +27,9 @@ class FishTribeNameController extends Controller
                 ->mapWithKeys(fn (string $tribe) => [$tribe => ($names[$tribe] ?? collect())->values()->map->only(['id', 'name'])->all()])
                 ->all(),
             'canUseMainName' => $this->service->canUseMainName($fish),
+            'legacyNames' => $this->service->legacyNames($fish),
+            'backups' => FishNameBackup::where('fish_id', $fish->id)->orderByDesc('id')->get(['id', 'created_at'])
+                ->map(fn ($b) => ['id' => $b->id, 'created_at' => $b->created_at?->format('Y-m-d H:i')])->all(),
         ]);
     }
 
@@ -41,6 +47,30 @@ class FishTribeNameController extends Controller
         $this->service->useMainName($id, $data['tribe']);
 
         return back()->with('success', '已用主要名稱新增');
+    }
+
+    public function classify(Request $request, int $id): RedirectResponse
+    {
+        $data = $request->validate(['name' => 'required|string', 'tribes' => 'present|array', 'tribes.*' => 'string']);
+        $this->service->classify($id, $data['name'], $data['tribes']);
+
+        return back()->with('success', '已更新歸類');
+    }
+
+    public function restorePreview(int $id, int $backupId): JsonResponse
+    {
+        try {
+            return response()->json($this->service->restorePreview($id, $backupId));
+        } catch (ValidationException $e) {
+            return response()->json(['message' => collect($e->errors())->flatten()->first()], 422);
+        }
+    }
+
+    public function restore(int $id, int $backupId): RedirectResponse
+    {
+        $this->service->restore($id, $backupId);
+
+        return back()->with('success', '已還原');
     }
 
     public function update(Request $request, int $id, int $nameId): RedirectResponse

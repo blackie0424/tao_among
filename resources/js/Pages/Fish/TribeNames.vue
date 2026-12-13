@@ -12,6 +12,24 @@
       {{ errors.name || errors.tribe }}
     </p>
 
+    <section v-if="legacyNames.length" class="mb-6 border border-rule rounded-lg p-4" aria-labelledby="legacy-heading" data-testid="legacy-names">
+      <h2 id="legacy-heading" class="text-elder-body font-bold mb-1">舊名稱（還沒搬完）</h2>
+      <p class="text-elder-subtext mb-3">這些名稱還留在魚名裡。勾選它屬於哪些部落後按「存歸類」；這不會改魚名。</p>
+      <fieldset v-for="item in legacyNames" :key="item.name" class="mb-4">
+        <legend class="text-elder-body font-bold">
+          {{ item.name }}
+          <span v-if="!item.tribes.length" class="font-normal text-elder-subtext">（尚未歸類）</span>
+        </legend>
+        <div class="flex flex-wrap gap-x-4 gap-y-1 my-1">
+          <label v-for="tribe in tribeKeys" :key="tribe" class="inline-flex items-center gap-1 min-h-touch-secondary">
+            <input v-model="selected[item.name]" type="checkbox" :value="tribe" />
+            {{ tribe }}
+          </label>
+        </div>
+        <button type="button" class="min-h-touch-secondary px-3 rounded bg-brand text-white" @click="classify(item)">存歸類</button>
+      </fieldset>
+    </section>
+
     <section
       v-for="(names, tribe) in tribes"
       :key="tribe"
@@ -63,6 +81,38 @@
         </button>
       </div>
     </section>
+
+    <section v-if="backups.length" class="mt-8 border border-rule rounded-lg p-4" aria-labelledby="backup-heading" data-testid="backups">
+      <h2 id="backup-heading" class="text-elder-body font-bold mb-1">還原</h2>
+      <p class="text-elder-subtext mb-2">每次異動前自動備份，保留最近 5 份。還原只改魚名與部落名稱，不改錄音。</p>
+      <ul>
+        <li v-for="b in backups" :key="b.id" class="flex flex-wrap items-center gap-2 py-1">
+          <span>{{ b.created_at }} 之前的狀態</span>
+          <button type="button" class="min-h-touch-secondary px-3 underline text-brand" @click="openPreview(b, $event)">還原到這份…</button>
+        </li>
+      </ul>
+    </section>
+
+    <div v-if="preview" class="fixed inset-0 bg-black/40 flex items-center justify-center p-4" role="dialog" aria-modal="true" aria-labelledby="restore-title" data-testid="restore-dialog" @keydown.esc="closePreview">
+      <div class="bg-white rounded-lg p-4 max-w-lg w-full">
+        <h2 id="restore-title" ref="dialogTitle" tabindex="-1" class="text-elder-body font-bold mb-2">確認還原到 {{ preview.backup.created_at }} 之前</h2>
+        <p v-if="preview.error" role="alert" class="text-red-700">{{ preview.error }}</p>
+        <template v-else>
+          <p v-if="!preview.fish_name && !preview.add.length && !preview.remove.length">目前狀態與這份備份相同，沒有要改的。</p>
+          <p v-if="preview.fish_name">魚名：「{{ preview.fish_name.from }}」→「{{ preview.fish_name.to }}」</p>
+          <ul v-if="preview.add.length" class="mb-1">
+            <li v-for="r in preview.add" :key="`a-${r.tribe}-${r.name}`">新增：{{ r.tribe }}　{{ r.name }}</li>
+          </ul>
+          <ul v-if="preview.remove.length" class="mb-1">
+            <li v-for="r in preview.remove" :key="`r-${r.tribe}-${r.name}`">移除：{{ r.tribe }}　{{ r.name }}</li>
+          </ul>
+        </template>
+        <div class="flex gap-2 mt-3">
+          <button v-if="!preview.error" type="button" class="min-h-touch-secondary px-3 rounded bg-brand text-white" @click="confirmRestore">確認還原</button>
+          <button type="button" class="min-h-touch-secondary px-3 underline" @click="closePreview">取消</button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -74,10 +124,17 @@ const props = defineProps({
   fish: Object,
   tribes: Object,
   canUseMainName: Boolean,
+  legacyNames: { type: Array, default: () => [] },
+  backups: { type: Array, default: () => [] },
 })
 
 const base = `/fish/${props.fish.id}/tribe-names`
 const errors = computed(() => usePage().props.errors || {})
+const tribeKeys = Object.keys(props.tribes)
+const selected = reactive(Object.fromEntries(props.legacyNames.map((l) => [l.name, [...l.tribes]])))
+const preview = ref(null)
+const dialogTitle = ref(null)
+let opener = null
 const newNames = reactive({})
 const editingId = ref(null)
 const editText = ref('')
@@ -117,6 +174,33 @@ function saveRename(row) {
       focusById(`edit-${row.id}`)
     },
   })
+}
+
+function classify(item) {
+  router.post(`${base}/classify`, { name: item.name, tribes: selected[item.name] ?? [] }, opts)
+}
+
+async function openPreview(backup, event) {
+  opener = event?.currentTarget ?? null
+  preview.value = { backup, fish_name: null, add: [], remove: [], error: null }
+  try {
+    const res = await fetch(`${base}/backups/${backup.id}/preview`, { headers: { Accept: 'application/json' } })
+    const data = await res.json()
+    preview.value = res.ok ? { ...preview.value, ...data } : { ...preview.value, error: data.message || '讀不到這份備份' }
+  } catch (e) {
+    preview.value = { ...preview.value, error: '讀不到這份備份' }
+  }
+  await nextTick()
+  dialogTitle.value?.focus()
+}
+
+function closePreview() {
+  preview.value = null
+  nextTick(() => opener?.focus())
+}
+
+function confirmRestore() {
+  router.post(`${base}/backups/${preview.value.backup.id}/restore`, {}, { ...opts, onSuccess: closePreview })
 }
 
 function remove(row) {
