@@ -46,7 +46,10 @@ const props = defineProps({
 // 每個名稱一列（見 pickNameRows）；audio 為 null 表示這個名稱（或這個部落標籤）沒有可播的錄音
 const rows = computed(() => pickNameRows(props.fish))
 const hasAnyRecording = computed(() => rows.value.some((row) => row.audio || row.tags.some((tag) => tag.audio)))
-// 舊資料：錄音都還沒對應到名稱、魚卻有目前發音檔時，沿用一列「目前發音檔」（至少一個名稱有錄音就不用）
-const showCurrentFile = computed(() => !hasAnyRecording.value && !!props.fish.audio_url)
+// 魚有部落名稱（名稱帶部落標籤）時，每一組（部落、名稱）各自顯示有沒有錄音，不回退到魚的目前發音檔：
+// 目前發音檔可能是未對應的另一組錄音，播它就繞過了部落配對。
+const hasTribeNames = computed(() => rows.value.some((row) => row.tags.length > 0))
+// 舊資料（沒有部落名稱）：錄音都還沒對應到名稱、魚卻有目前發音檔時，沿用一列「目前發音檔」（至少一個名稱有錄音就不用）
+const showCurrentFile = computed(() => !hasTribeNames.value && !hasAnyRecording.value && !!props.fish.audio_url)
 const showSpellingRows = computed(() => rows.value.length > 0 && !showCurrentFile.value)
 </script>

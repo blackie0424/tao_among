@@ -130,3 +130,25 @@ describe('發音分頁：名稱附部落標籤時依（部落、名稱）列出�
     expect(wrapper.findAll('[data-testid="spelling"]').map((s) => s.text())).toEqual(['Rahet', 'Mavaheng'])
   })
 })
+
+describe('發音分頁：部落名稱模式不回退到魚的目前發音檔（#350 AC 17）', () => {
+  it('名稱屬 yayo 但該組沒有錄音、魚的目前檔案是未對應的另一段：顯示 yayo「還沒有錄音」，不播那個檔案', () => {
+    const wrapper = mountSection({
+      name: 'Aa',
+      audio_url: '/unmatched.m4a',
+      names: [{ name: 'Aa', name_tribes: ['yayo'] }],
+      audios: [rec(7, 'Other', { locate: 'imowrod' })],
+    })
+
+    expect(wrapper.findAll('[data-testid="volume"]')).toHaveLength(0)
+    expect(wrapper.get('[data-testid="tribe-item"]').text()).toBe('yayo還沒有錄音')
+    expect(wrapper.text()).not.toContain('目前發音檔')
+  })
+
+  it('沒有部落名稱的舊魚仍保留目前發音檔的回退', () => {
+    const wrapper = mountSection({ name: 'Aa', audio_url: '/main.m4a', names: [{ name: 'Aa', name_tribes: [] }], audios: [] })
+
+    expect(wrapper.text()).toContain('目前發音檔')
+    expect(wrapper.get('[data-testid="volume"]').attributes('data-url')).toBe('/main.m4a')
+  })
+})

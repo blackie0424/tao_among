@@ -32,6 +32,13 @@
                <Volume v-if="!tags.length && audio" :audioUrl="audio.url" :audioId="audio.id" />
              </span>
            </h1>
+           <!-- 後端給了名稱清單（主要名稱＋舊名稱＋部落名稱）但沒有標籤與錄音（一般使用者）：名稱照樣全部列出 -->
+           <h1 v-else-if="payloadNames.length" class="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 break-words font-serif text-elder-title font-bold text-elder-text tracking-tight">
+             <span v-for="(name, index) in payloadNames" :key="name" class="inline-flex min-w-0 items-center">
+               <span v-if="index > 0" class="sr-only">、</span>
+               <span data-testid="spelling" class="min-w-0 break-words">{{ name }}</span>
+             </span>
+           </h1>
            <h1 v-else class="min-w-0 break-words font-serif text-elder-title font-bold text-elder-text tracking-tight">{{ fish.name }}</h1>
 
            <!-- Audio Player -->
@@ -74,6 +81,8 @@ const hasAudioAccess = computed(() => canAccessAudio(user.value?.role))
 // 所有名稱都對不到錄音（舊資料尚未對應）時，回退到魚的目前發音檔。
 const rows = computed(() => pickNameRows(hasAudioAccess.value ? props.fish : { ...props.fish, audios: [] }))
 const spellings = computed(() => rows.value.map((row) => row.name))
+// 後端組好的名稱（fish.names）：顯示名稱不依賴標籤與錄音，一般使用者也看得到全部名稱
+const payloadNames = computed(() => (Array.isArray(props.fish?.names) ? props.fish.names.map((item) => item.name) : []))
 const hasTags = computed(() => rows.value.some((row) => row.tags.length > 0))
 const hasAnyRecording = computed(() => rows.value.some((row) => row.audio || row.tags.some((tag) => tag.audio)))
 // [{ spelling, audio, tags }]：audio 為 null 表示這個名稱沒有錄音；有標籤時標籤一律顯示（即使還沒有錄音）

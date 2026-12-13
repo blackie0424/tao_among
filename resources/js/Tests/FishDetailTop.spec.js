@@ -199,3 +199,32 @@ describe('FishDetailTop 名稱附部落標籤（#350 AC 17、18）', () => {
     expect(plain.find('[data-testid="tribe-tag"]').exists()).toBe(false)
   })
 })
+
+describe('FishDetailTop 一般使用者也看得到全部名稱（#350 AC 17、18）', () => {
+  afterEach(() => mockUsePage.mockReturnValue({ props: { auth: { user: null } } }))
+  const mountTop = (fish) => mount(FishDetailTop, { props: { fish: { id: 1, image_url: '/a.jpg', audio_url: null, ...fish } } })
+
+  it('viewer：主要名稱與部落別名都顯示，沒有標籤、沒有播放鈕', () => {
+    mockUsePage.mockReturnValue({ props: { auth: { user: { role: 'viewer' } } } })
+    const wrapper = mountTop({ name: 'Aa', names: [{ name: 'Aa' }, { name: 'Bb' }] })
+
+    expect(wrapper.findAll('[data-testid="spelling"]').map((s) => s.text())).toEqual(['Aa', 'Bb'])
+    expect(wrapper.find('[data-testid="tribe-tag"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="volume"]').exists()).toBe(false)
+  })
+
+  it('viewer：主要名稱是空的、只有部落名稱時，標題仍有名稱', () => {
+    mockUsePage.mockReturnValue({ props: { auth: { user: { role: 'viewer' } } } })
+    const wrapper = mountTop({ name: '', names: [{ name: 'Only' }] })
+
+    expect(wrapper.get('h1').text()).toBe('Only')
+  })
+
+  it('editor 沒有標籤也沒有錄音的舊資料：名稱全列出，魚的目前發音檔仍有一顆播放鈕', () => {
+    mockUsePage.mockReturnValue({ props: { auth: { user: { role: 'editor' } } } })
+    const wrapper = mountTop({ name: 'Aa', names: [{ name: 'Aa', name_tribes: [] }], audio_url: '/main.m4a', audios: [] })
+
+    expect(wrapper.get('h1').text()).toBe('Aa')
+    expect(wrapper.findAll('[data-testid="volume"]').map((v) => v.attributes('data-url'))).toEqual(['/main.m4a'])
+  })
+})
