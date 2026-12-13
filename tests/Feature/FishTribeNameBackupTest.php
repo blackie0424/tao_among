@@ -21,8 +21,12 @@ function previewTokenOf($test, Fish $fish, FishNameBackup $backup): string
 
 function namesOf(Fish $fish): array
 {
-    return FishTribeName::where('fish_id', $fish->id)->orderBy('tribe')->orderBy('name')->get(['tribe', 'name'])
+    // 在 PHP 排序（strcmp，大小寫有別）：MySQL 的 ORDER BY 不分大小寫，同字不同大小寫的順序不固定
+    $rows = FishTribeName::where('fish_id', $fish->id)->get(['tribe', 'name'])
         ->map(fn ($r) => [$r->tribe, $r->name])->all();
+    usort($rows, fn ($a, $b) => strcmp($a[0].'|'.$a[1], $b[0].'|'.$b[1]));
+
+    return $rows;
 }
 
 // ==================== AC 6：舊名稱清單 ====================
