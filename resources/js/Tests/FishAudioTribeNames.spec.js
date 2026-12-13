@@ -192,3 +192,23 @@ describe('管理發音頁：改派與未對應的主要發音', () => {
     expect(router.put).toHaveBeenCalledWith('/fish/4/audio/7/set-base')
   })
 })
+
+describe('未對應錄音的主要標記不誤稱魚頁正在使用（#350 AC 14、15）', () => {
+  it('只寫「此組的主要發音」，不顯示「魚頁目前使用」', () => {
+    wrapper = mount(FishAudioList, {
+      props: {
+        fish: { id: 4, name: 'Rahet' },
+        tribes: TRIBES,
+        tribeMode: true,
+        tribeNames: TRIBE_NAMES,
+        audioGroups: [],
+        unassignedAudios: [{ id: 7, name: 'x.m4a', locate: 'imowrod', spoken_name: 'Old', is_primary: true, url: 'u' }],
+      },
+      global: { stubs },
+    })
+    const unassigned = wrapper.get('[data-testid="unassigned"]')
+    expect(unassigned.get('[data-testid="group-primary"]').text()).toBe('此組的主要發音')
+    expect(unassigned.text()).not.toContain('魚頁目前使用')
+    expect(unassigned.findAll('button').map((b) => b.text())).not.toContain('設為魚頁使用') // 已經是這組的主要發音
+  })
+})

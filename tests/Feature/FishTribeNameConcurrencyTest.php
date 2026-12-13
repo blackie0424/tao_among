@@ -2,6 +2,7 @@
 
 use App\Models\Fish;
 use App\Models\FishAudio;
+use App\Models\FishNameBackup;
 use App\Models\FishTribeName;
 use Illuminate\Foundation\Testing\DatabaseTruncation;
 use Illuminate\Support\Facades\DB;
@@ -72,4 +73,42 @@ it('同時新增同一個部落名稱：只有一筆，另一個回「已存在�
     runConcurrentWorkers([tolerant($add), tolerant($add)]);
 
     expect(FishTribeName::where('fish_id', $fish->id)->count())->toBe(1);
+});
+
+// 「歸類」與「錄音改派」是兩個不同的寫入入口。兩個程序約同時開始（不保證兩種鎖真的交錯），
+// 所以只驗證最後的資料一定是「其中一個先做、另一個後做」的某一種結果，不會出現第三種。
+it('同時取消一個部落的歸類、又把錄音改派到那個部落：結果只會是兩種先後順序之一', function () {
+    skipUnlessMysqlProcesses();
+    $fish = Fish::factory()->create(['name' => 'Aa、Bb']);
+    FishTribeName::create(['fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => 'Bb']);
+    FishTribeName::create(['fish_id' => $fish->id, 'tribe' => 'imowrod', 'name' => 'Bb']);
+    $audio = FishAudio::factory()->create(['fish_id' => $fish->id, 'locate' => 'yayo', 'spoken_name' => 'Bb', 'is_primary' => true]);
+
+    $unclassify = sprintf("app(App\\Services\\FishTribeNameService::class)->classify(%d, 'Bb', ['yayo']);", $fish->id);
+    $reassign = sprintf("app(App\\Services\\FishAudioRecordingService::class)->assignName(App\\Models\\FishAudio::findOrFail(%d), 'Bb', 'imowrod');", $audio->id);
+    runConcurrentWorkers([tolerant($unclassify), tolerant($reassign)]);
+
+    $audio = $audio->fresh();
+    $state = [$audio->locate, $audio->spoken_name, $audio->is_primary];
+    // 改派先：錄音移到 imowrod、主要標記清除，之後 imowrod 的歸類被取消（歸入未對應）
+    // 取消先：改派被擋下，錄音留在 yayo、主要標記保留
+    expect([['imowrod', 'Bb', false], ['yayo', 'Bb', true]])->toContain($state);
+    expect(FishTribeName::where('fish_id', $fish->id)->orderBy('tribe')->get(['tribe', 'name'])->map(fn ($r) => [$r->tribe, $r->name])->all())->toBe([['yayo', 'Bb']]);
+    expect(FishNameBackup::where('fish_id', $fish->id)->count())->toBe(1); // 歸類只備份一次
+});
+
+it('同時新增一個部落的歸類、又把錄音改派到那個部落：結果只會是兩種先後順序之一', function () {
+    skipUnlessMysqlProcesses();
+    $fish = Fish::factory()->create(['name' => 'Aa、Bb']);
+    FishTribeName::create(['fish_id' => $fish->id, 'tribe' => 'yayo', 'name' => 'Bb']);
+    $audio = FishAudio::factory()->create(['fish_id' => $fish->id, 'locate' => 'yayo', 'spoken_name' => 'Bb', 'is_primary' => true]);
+
+    $classify = sprintf("app(App\\Services\\FishTribeNameService::class)->classify(%d, 'Bb', ['yayo', 'imowrod']);", $fish->id);
+    $reassign = sprintf("app(App\\Services\\FishAudioRecordingService::class)->assignName(App\\Models\\FishAudio::findOrFail(%d), 'Bb', 'imowrod');", $audio->id);
+    runConcurrentWorkers([tolerant($classify), tolerant($reassign)]);
+
+    $audio = $audio->fresh();
+    // 歸類先：改派成功，錄音在 imowrod、主要標記清除；改派先：被擋下（imowrod 還沒有這個名稱），錄音留在 yayo
+    expect([['imowrod', 'Bb', false], ['yayo', 'Bb', true]])->toContain([$audio->locate, $audio->spoken_name, $audio->is_primary]);
+    expect(FishTribeName::where('fish_id', $fish->id)->count())->toBe(2);
 });

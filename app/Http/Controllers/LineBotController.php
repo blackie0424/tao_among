@@ -1114,8 +1114,8 @@ class LineBotController extends Controller
         $recordings = app(FishAudioRecordingService::class);
         if ($recordings->hasTribeNames($fish)) {
             app(LineAudioFlowState::class)->beginByTribe($userId, $fish->id);
-            $tribesWithNames = array_values(array_filter(config('fish_options.tribes', []), fn ($t) => $recordings->namesOfTribe($fish, $t) !== []));
-            $this->replyAudioTribeChoices($replyToken, $userId, $fish->id, "🎤 新增發音\n\n請先選擇你來自哪個部落：", $tribesWithNames);
+            // 所有部落都列出：選到還沒有名稱的部落會得到提示（不能存檔），而不是找不到自己的部落
+            $this->replyAudioTribeChoices($replyToken, $userId, $fish->id, "🎤 新增發音\n\n請先選擇你來自哪個部落：");
 
             return;
         }
@@ -1263,8 +1263,8 @@ class LineBotController extends Controller
         $fish = Fish::find($fishId);
         $names = $fish ? app(FishAudioRecordingService::class)->namesOfTribe($fish, $tribe) : [];
         if ($names === []) {
-            $flow->clear($userId);
-            $this->replyPlainText($replyToken, LineAudioFlowState::MESSAGE_NAME_CHANGED);
+            // 流程保留：可以改選別的部落（pending_audio_fish 不清）。這個部落沒有名稱就不能錄音、不能存檔
+            $this->replyPlainText($replyToken, '❌ 這個部落還沒有名稱，請先到部落名稱設定：'.url("/fish/{$fishId}/tribe-names"));
 
             return;
         }

@@ -419,16 +419,14 @@ describe('魚有部落名稱時：先選部落，再選該部落的名稱（#350
         return $fish;
     }
 
-    it('一開始先選部落，只列有名稱的部落', function () {
+    it('一開始先選部落，所有部落都列出（包含還沒有名稱的）', function () {
         $fish = lineTribeFish([['yayo', '甲'], ['imowrod', '乙']]);
 
         $line = (new LineAudioFlowDriver)->postback("action=start_add_audio&fish_id={$fish->id}");
 
         expect($line->last())->toContain('部落')->not->toContain('拼字');
-        expect(collect($line->buttons())->pluck('data')->all())->toBe([
-            "action=select_tribe_for_audio&fish_id={$fish->id}&tribe=imowrod",
-            "action=select_tribe_for_audio&fish_id={$fish->id}&tribe=yayo",
-        ]);
+        expect(collect($line->buttons())->pluck('data')->map(fn ($d) => substr($d, strrpos($d, '=') + 1))->all())
+            ->toBe(['iraraley', 'imowrod', 'ivalino', 'iranmeilek', 'iratay', 'yayo']);
     });
 
     it('部落只有一個名稱：選完部落直接帶入名稱並開始錄音，錄音存入（部落、名稱）', function () {
@@ -460,16 +458,20 @@ describe('魚有部落名稱時：先選部落，再選該部落的名稱（#350
         expect(FishAudio::where('fish_id', $fish->id)->firstOrFail()->only(['locate', 'spoken_name']))->toBe(['locate' => 'yayo', 'spoken_name' => '丙']);
     });
 
-    it('選了沒有名稱的部落：被拒絕，不進入錄音', function () {
+    it('選了還沒有名稱的部落：顯示提示與設定連結，不能錄音、不能存檔；之後改選有名稱的部落可以繼續', function () {
         $fish = lineTribeFish([['yayo', '甲']]);
         $line = new LineAudioFlowDriver;
 
         $line->postback("action=start_add_audio&fish_id={$fish->id}")
             ->postback("action=select_tribe_for_audio&fish_id={$fish->id}&tribe=iratay");
 
-        expect($line->last())->toContain('已變更');
+        expect($line->last())->toContain('這個部落還沒有名稱，請先到部落名稱設定')->toEndWith(url("/fish/{$fish->id}/tribe-names"));
         $line->audio();
         expect(FishAudio::where('fish_id', $fish->id)->count())->toBe(0);
+        expect($line->uploads)->toBe(0);
+
+        $line->postback("action=select_tribe_for_audio&fish_id={$fish->id}&tribe=yayo")->audio();
+        expect(FishAudio::where('fish_id', $fish->id)->firstOrFail()->only(['locate', 'spoken_name']))->toBe(['locate' => 'yayo', 'spoken_name' => '甲']);
     });
 
     it('選完之後部落名稱被改掉：上傳前被擋下並要求重新選擇，不寫入', function () {

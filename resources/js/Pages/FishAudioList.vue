@@ -61,13 +61,14 @@
           :audio="audio"
           :fishId="fish.id"
           :tribes="tribes"
-          :isCurrent="tribeMode && !!audio.is_primary"
         >
           <template v-if="tribeMode" #extra>
             <div class="flex flex-wrap items-center gap-2">
               <span class="text-elder-body text-elder-subtext" data-testid="unmatched-label">
                 {{ audio.locate || '部落不明' }}／{{ audio.spoken_name || '沒有名稱' }}
               </span>
+              <!-- 主要發音只代表這一組（部落、名稱）的主要一段；魚頁實際播哪一段要看這一組有沒有對上部落名稱 -->
+              <span v-if="audio.is_primary" class="text-elder-aux text-elder-subtext" data-testid="group-primary">此組的主要發音</span>
               <button
                 v-if="audio.spoken_name && !audio.is_primary"
                 type="button"
